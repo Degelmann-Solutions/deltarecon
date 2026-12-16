@@ -1,4 +1,7 @@
-"""The derived change manifest of ``contracts/v3/changes.md``.
+"""The manifests the tool writes itself: of a history, and of the elements of one revision.
+
+The derived change manifest of ``contracts/v3/changes.md``
+----------------------------------------------------------
 
 A derivation reads the records of two succeeded runs without enabled changes, the older
 one first, asks the engine for the history between the revisions their release identities
@@ -17,6 +20,20 @@ and which class a touched path has are the engine's answers.
   bytes. The list of changes depends on the two revisions alone.
 - A manifest that cannot be derived raises a :class:`~degelmann.deltarecon.documents.Rejection`;
   nothing is written. The output file must not exist and its folder must.
+
+The element manifest
+--------------------
+:func:`derive_elements` asks the engine for the files one revision changes, has
+:mod:`degelmann.deltarecon.elements` split them, and writes one change per element, realised as a
+``revision_element``, a type the engine declares. The manifest has no member ``history``: a run
+enables any subset of it whose prerequisites are enabled.
+
+- ``base_release`` is the label the caller gives the state before the revision, and
+  ``manifest_id`` is ``elements-<revision before>-<revision>``.
+- The manifest names each element by its path and its line ranges and holds no line of a file and
+  no log message, no timestamp, and no path of the machine. The same revision and label give the
+  same bytes.
+- Before it is written, all elements together must give the files after the revision, byte for byte.
 """
 from __future__ import annotations
 
@@ -25,9 +42,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import changes as changes_contract
-from .documents import CHANGES_SCHEMA, CONTRACT_VERSION, Rejection, write_document
-from .protocol import Engine, History, UsageError
+from .documents import CHANGES_SCHEMA, CONTRACT_VERSION, Rejection, schema_errors, write_document
+from .elements import REVISION_ELEMENT, split, subset_contents
+from .protocol import Engine, History, RevisionFiles, UsageError
 from .replay import RecordedRun, read_recorded_run, refuse_target_only
+from .run import request_stage
 
 REVISION = "revision"
 CLASS_ORDER = ("data", "parameter", "code")
@@ -83,19 +102,38 @@ def description(message: str, revision: str) -> str:
     return message.rstrip("\r\n") or revision
 
 
+def _check_source(source) -> None:
+    if not isinstance(source, str) or not HISTORY_SOURCE.fullmatch(source):
+        raise RuntimeError(f"the engine returns a history source that is not a lower-case identifier: "
+                           f"{source!r}")
+
+
+def _check_classes(classes) -> None:
+    unknown = sorted(set(classes) - set(CLASS_ORDER))
+    if unknown:
+        raise RuntimeError(f"the engine returns a class the changes contract does not define: {unknown[0]}")
+
+
+def _new_manifest(output: Path | str) -> Path:
+    """The path of a manifest to write: a file that does not exist, in a folder that does."""
+    output = Path(output).resolve()
+    if output.exists():
+        raise UsageError(f"{output} exists already; no file is overwritten")
+    if not output.parent.is_dir():
+        raise UsageError(f"the folder {output.parent} does not exist; the manifest is written into an "
+                         "existing folder")
+    return output
+
+
 def build_manifest(history: History, stage: str, base_release: str, determines, rest: list[dict]) -> dict:
     """The manifest of a history: one change per revision, chained by one prerequisite each."""
-    if not isinstance(history.source, str) or not HISTORY_SOURCE.fullmatch(history.source):
-        raise RuntimeError(f"the engine returns a history source that is not a lower-case identifier: "
-                           f"{history.source!r}")
+    _check_source(history.source)
     ids = [revision.id for revision in history.revisions]
     if ids and (ids[-1] != history.newer or history.older in ids) or (not ids and history.older != history.newer):
         raise RuntimeError("the engine returns a history that does not lead from the older to the newer revision")
     changes = []
     for index, revision in enumerate(history.revisions):
-        unknown = sorted(set(revision.classes) - set(CLASS_ORDER))
-        if unknown:
-            raise RuntimeError(f"the engine returns a class the changes contract does not define: {unknown[0]}")
+        _check_classes(revision.classes)
         changes.append({
             "id": revision.id,
             "class": [name for name in CLASS_ORDER if name in revision.classes],
@@ -116,13 +154,8 @@ def build_manifest(history: History, stage: str, base_release: str, determines, 
 def derive(older_record: Path | str, newer_record: Path | str, output: Path | str, engine: Engine,
            repositories: Path | str | None = None) -> DeriveResult:
     """Derive the change manifest between two recorded runs and write it to ``output``."""
-    output = Path(output).resolve()
+    output = _new_manifest(output)
     repositories = engine.repositories_folder(repositories)
-    if output.exists():
-        raise UsageError(f"{output} exists already; no file is overwritten")
-    if not output.parent.is_dir():
-        raise UsageError(f"the folder {output.parent} does not exist; the manifest is written into an "
-                         "existing folder")
     older = read_derive_input(older_record, engine.stages)
     newer = read_derive_input(newer_record, engine.stages)
     stage = older.record["stage"]
@@ -136,3 +169,61 @@ def derive(older_record: Path | str, newer_record: Path | str, output: Path | st
     changes_contract.check_manifest_rules(manifest)
     write_document(output, manifest, CHANGES_SCHEMA)
     return DeriveResult(output, manifest)
+
+
+# --- the elements of one revision -------------------------------------------------------
+
+
+@dataclass
+class ElementsResult:
+    manifest_path: Path
+    manifest: dict = field(repr=False)
+    files: RevisionFiles = field(repr=False)  # the two revisions, the files, and the paths left out
+
+
+def build_element_manifest(files: RevisionFiles, stage: str, base_release: str) -> dict:
+    """The manifest of the elements of one revision, once all of them together give its files.
+
+    Raises :class:`UsageError` when the revision yields no element or one that no manifest can hold.
+    """
+    _check_source(files.source)
+    _check_classes(file.change_class for file in files.files)
+    paths = [file.path for file in files.files]
+    if len(set(paths)) != len(paths) or set(paths) & set(files.left_out):
+        raise RuntimeError(f"the engine returns a path of the revision {files.revision} more than once")
+    changes = split(files)
+    if not changes:
+        raise UsageError(f"the revision {files.revision} yields no element: it changes the content of no file that "
+                         "has a class and that the engine uses for the stage")
+    contents = subset_contents(changes, files.source, lambda revision: files,
+                               {file.path: file.before for file in files.files}.get)
+    if contents != {file.path: file.after for file in files.files if file.before != file.after}:
+        raise RuntimeError(f"the elements of the revision {files.revision} together do not give its files")
+    return {
+        "document": "change_manifest", "contract_version": CONTRACT_VERSION, "stage": stage,
+        "manifest_id": f"elements-{files.before}-{files.revision}", "base_release": base_release,
+        "changes": changes,
+    }
+
+
+def derive_elements(engine: Engine, output: Path | str, *, stage: str | None, label: str, revision: str,
+                    repositories: Path | str | None = None) -> ElementsResult:
+    """Split the revision ``revision`` names into its elements and write their manifest to ``output``.
+
+    The base release of the manifest is the state before the revision, under the label ``label``.
+    Without ``stage`` the manifest is of the engine's only stage.
+    """
+    output = _new_manifest(output)
+    revision_files = getattr(engine, "revision_files", None)
+    if revision_files is None or REVISION_ELEMENT not in engine.realisations:
+        raise UsageError("the engine does not split a revision into elements: it does not offer the operation "
+                         f"revision_files or does not declare the realisation type {REVISION_ELEMENT}")
+    stage = request_stage(stage, engine.stages)
+    files = revision_files(stage, revision, engine.repositories_folder(repositories))
+    manifest = build_element_manifest(files, stage, label)
+    errors = schema_errors(manifest, CHANGES_SCHEMA)
+    if errors:
+        raise UsageError(f"the manifest would violate its schema at {errors[0]}")
+    changes_contract.check_manifest_rules(manifest)
+    write_document(output, manifest, CHANGES_SCHEMA)
+    return ElementsResult(output, manifest, files)
