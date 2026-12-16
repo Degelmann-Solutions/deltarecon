@@ -45,7 +45,9 @@ class UsageError(Exception):
     state request a walk or a search builds, would violate its schema; an output exists already;
     a number of workers is not a whole number of at least 1; a switch is given without the
     switch or the value it needs; an option has a value it does not take; the engine a command
-    selects cannot be loaded or called; or the history of a clone is cut off. It writes no document and is not a :class:`Rejection`.
+    selects cannot be loaded or called, or does not offer the operation the command needs; a
+    revision yields no element, or one no manifest can hold; or the history of a clone is cut off.
+    It writes no document and is not a :class:`Rejection`.
     """
 
 
@@ -134,6 +136,29 @@ class History:
     revisions: tuple[Revision, ...]  # the main line after ``older`` up to ``newer``, oldest first
 
 
+@dataclass(frozen=True)
+class ChangedFile:
+    """One file a revision adds, deletes, or alters, with its bytes on both sides."""
+
+    path: str             # with forward slashes, relative to the root of the history
+    change_class: str     # the class of the path: data, parameter, or code
+    before: bytes | None  # the bytes before the revision, ``None`` for a file it adds
+    after: bytes | None   # the bytes after the revision, ``None`` for a file it deletes
+
+
+@dataclass(frozen=True)
+class RevisionFiles:
+    """What one revision changes against the revision before it on the main line."""
+
+    source: str                      # the kind of history, as in :class:`History`
+    before: str                      # the full identifier of the revision before
+    revision: str                    # the full identifier of the revision
+    files: tuple[ChangedFile, ...]   # the changed files the engine uses for the stage, each path once
+    # The other paths the revision touches: without a class, not used for the stage, or with the
+    # same bytes on both sides, as when only the mode of a file changed.
+    left_out: tuple[str, ...]
+
+
 class Engine(Protocol):
     """A calculation engine behind the run contract.
 
@@ -142,8 +167,8 @@ class Engine(Protocol):
     ``degelmann.deltarecon.engines.reference_model:ReferenceModel``, and calls the class with
     the worker count alone: ``cls()`` when the command is given no ``--workers``, so the engine
     takes its count from the environment itself; ``cls(N)`` with ``--workers N``; and ``cls(1)``
-    for ``request`` and ``derive``, which project no model point. The core does not read
-    ``DELTARECON_WORKERS``. An engine that has no use for workers accepts the argument and
+    for ``request``, ``derive``, and ``elements``, which project no model point. The core does not
+    read ``DELTARECON_WORKERS``. An engine that has no use for workers accepts the argument and
     ignores it.
 
     ``request`` writes the release identity :meth:`describe` gives for the revision and the engine
@@ -155,6 +180,11 @@ class Engine(Protocol):
     what the engine restores a release from, given ``--repositories`` or the library argument, and
     passes the folder it returns to the other operations. The core looks up no folder itself, so
     each engine finds its own history.
+
+    One operation is optional: ``revision_files``, described at the end of this class. An engine
+    offers it together with the realisation type ``revision_element``, and ``elements`` then splits
+    a revision into changes a run can enable one by one. An engine without it works with every
+    other command.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -234,6 +264,15 @@ class Engine(Protocol):
         enabled revision. ``hold`` names the kinds of release reference it then takes from
         ``release`` instead of from that revision; each is a kind of ``holdable``.
 
+        For changes of the type ``revision_element``, which only an engine that declares the type
+        receives, the state is the one ``release`` names with the enabled elements of one revision
+        applied to its files. The engine takes the new content of each touched file from
+        :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
+        is faulty or does not fit the release. It passes a function that reads a file of the
+        release, and that function returns the content the run computes from: a table that a state
+        holds twice, in a package and as input data, is read from the input data. A run with
+        elements raises a :class:`UsageError` when the history at hand is cut off.
+
         The engine realises revisions of its own history source only: an enabled change of the
         type ``revision`` whose ``source`` is not the engine's is a change it cannot realise,
         and it raises a :class:`Rejection` with ``unsupported_realisation`` before it restores
@@ -279,3 +318,14 @@ class Engine(Protocol):
         Raises a :class:`Rejection` with ``unknown_reference`` when ``base`` names no state
         the engine can read.
         """
+
+    # An engine may also offer ``revision_files(stage, revision, repositories)``: the
+    # :class:`RevisionFiles` of the revision ``revision`` names, as :meth:`describe` reads a name,
+    # for the stage ``stage``. The revision before it is the one before it on the main line; a merge
+    # of the source ``git`` is read against its first parent. The engine reads the files and their
+    # classes; the core splits them into elements, see :mod:`degelmann.deltarecon.elements`. Renames
+    # are not detected: a moved file is one deleted and one added file. Nothing is restored and
+    # nothing is written. It raises a :class:`Rejection` with ``unknown_reference`` when the history
+    # holds no such revision or none before it, and a :class:`UsageError` when the history at hand
+    # is cut off. An engine that offers it declares ``revision_element`` in ``realisations`` and
+    # realises it in :meth:`open`.

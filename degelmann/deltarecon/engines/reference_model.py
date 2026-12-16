@@ -3,10 +3,11 @@
 This is the only module that imports modelx and the only one that reads the clone, with
 dulwich; no module of the package starts a process, so no installed Git is needed. It checks
 the release identity, restores the state of the named revisions to a scratch folder,
-applies the enabled text patches there, lists the model points, projects a selection,
-maps the model's variables to the quantity names of the domain reference, reports
-failures, and builds the parameter inventory. It also reads the history between two
-revisions: the main line, the log messages, and the classes of the touched paths. The
+applies the enabled text patches or elements of a revision there, lists the model points,
+projects a selection, maps the model's variables to the quantity names of the domain
+reference, reports failures, and builds the parameter inventory. It also reads the history
+between two revisions (the main line, the log messages, and the classes of the touched
+paths) and the files one revision changes. The
 clone it reads is never written: no checkout, no worktree, no fetch, and no modelx writer. On the
 computation path ``export`` the one modelx writer it calls, ``mx.export_model``, writes into the
 scratch folder of the run.
@@ -58,8 +59,9 @@ import of the exported package that fails ends the run with the outcome ``error`
 
 Within one engine object the package exported for a state is kept, keyed by the files of the
 product folder (the model point table as laid over it), and copied into a later state with the
-same files instead of being exported again; a state with text patches is always exported. The
-copies lie in a temporary folder that lives no longer than the engine object.
+same files instead of being exported again; a state with text patches or elements of a revision
+is always exported. The copies lie in a temporary folder that lives no longer than the engine
+object.
 
 A recorded ``engine_version`` of another value, of another engine or of a run made before
 the paths existed, names the path ``export`` when its first comma-separated part ends with
@@ -123,6 +125,14 @@ revision as state commit, the revision or the held input-data commit as input-da
 the label of the base identity, and the present engine version of the computation path the
 base identity names.
 
+A change of the type ``revision_element`` names a part of one commit, see
+:mod:`degelmann.deltarecon.elements`. The enabled elements of one commit are applied to the files
+of the release of the request before they are written, the model point table being that of the
+input-data commit. Each file an element touches must be, in that release, the file before the
+commit; no other file is compared. ``revision_files`` gives the files of a commit that differ from
+its first parent and have a class, see "History". A path without a class, and one whose mode alone
+changed, is left out.
+
 History
 -------
 The revision of a release identity is the state commit. The history between two
@@ -167,8 +177,9 @@ from dulwich.repo import Repo
 
 from .. import changes as changes_contract
 from ..compare import target_window
-from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, History, ModelPointFailure, Rejection, Revision,
-                        StageDeclaration, UsageError)
+from ..elements import REVISION_ELEMENT, subset_contents
+from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, ChangedFile, History, ModelPointFailure, Rejection,
+                        Revision, RevisionFiles, StageDeclaration, UsageError)
 from ..run import from_worker_outcome, worker_outcome
 from ..workers import ordered_map, worker_count
 
@@ -614,30 +625,43 @@ def missing_release_files(files, input_files=None) -> list[str]:
                      if name not in files]
 
 
-def export_tree(clone: Path, files: dict[str, str], target: Path) -> None:
-    """Write the files of a tree into the new folder ``target``, byte for byte.
+def file_contents(clone: Path, files: dict[str, str], paths) -> dict[str, bytes]:
+    """The bytes of the files ``paths`` of a tree, by path, read from the object store.
 
-    The blobs are read from the object store. Neither the working tree nor an archive is
-    used, so no line-ending setting and no export attribute of the clone alters a byte.
+    Neither the working tree nor an archive is used, so no line-ending setting and no export
+    attribute of the clone alters a byte.
     """
-    paths = sorted(files)
-    target = target.resolve()
-    for path in paths:  # on Windows a path such as ``D:/x`` leaves the folder it is joined to
-        if target not in target.joinpath(*path.split("/")).resolve().parents:
-            raise Rejection("unknown_reference", f"The revision holds {path}, which is not a path "
-                            "inside the restored state.")
-    contents = []
+    contents = {}
     with _reading(clone, f"The files of the revision cannot be read from {clone}.") as repository:
         for path in paths:
             found = _object(repository.object_store, files[path])
             if found is None or found[0] != "blob":
                 raise Rejection("unknown_reference", f"The clone at {clone} does not hold the file {path} "
                                 "of the revision.")
-            contents.append(found[1])
-    for path, content in zip(paths, contents):
+            contents[path] = found[1]
+    return contents
+
+
+def export_tree(clone: Path, files: dict[str, str], target: Path,
+                changed: dict[str, bytes | None] | None = None) -> None:
+    """Write the files of a tree into the new folder ``target``, byte for byte.
+
+    ``changed`` holds the content of the files that differ from the tree, by path, ``None`` for a
+    file that is not written; a folder without a file is not created.
+    """
+    changed = changed or {}
+    kept = [path for path in files if path not in changed]
+    paths = sorted(kept + [path for path, content in changed.items() if content is not None])
+    target = target.resolve()
+    for path in paths:  # on Windows a path such as ``D:/x`` leaves the folder it is joined to
+        if target not in target.joinpath(*path.split("/")).resolve().parents:
+            raise Rejection("unknown_reference", f"The revision holds {path}, which is not a path "
+                            "inside the restored state.")
+    contents = {**file_contents(clone, files, sorted(kept)), **changed}
+    for path in paths:
         file = target.joinpath(*path.split("/"))
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(content)
+        file.write_bytes(contents[path])
 
 
 def _plain(value):
@@ -1003,7 +1027,7 @@ class ReferenceModel:
 
     # The stage of the domain reference of the pack, under the pair the pack reserves for it.
     stages = {STAGE: StageDeclaration(LIABILITY_CASHFLOW, tuple(STAGE_QUANTITIES[STAGE]))}
-    realisations = frozenset({changes_contract.TEXT_PATCH, changes_contract.REVISION})
+    realisations = frozenset({changes_contract.TEXT_PATCH, changes_contract.REVISION, REVISION_ELEMENT})
     determines = DETERMINED_KINDS
     holdable = {"input_data": frozenset({"data"})}  # the model point table, the class ``data``
 
@@ -1127,6 +1151,29 @@ class ReferenceModel:
             revisions.append(Revision(revision, message, frozenset(classes)))
         return History(SOURCE, old, new, tuple(revisions))
 
+    def revision_files(self, stage: str, revision: str, repositories: Path) -> RevisionFiles:
+        """The files the commit ``revision`` names changes against its first parent.
+
+        ``revision`` is read as :func:`resolve_revision` reads it. A path without a class, and one whose
+        bytes are the same in both commits, is left out. Both trees are read as a run restores them, so a
+        commit that holds another entry than a regular file is refused with ``unknown_reference``.
+        """
+        clone = find_clone(repositories)
+        _refuse_cut_off_history(clone)
+        commit = resolve_revision(revision, repositories)
+        line = main_line(clone, commit)
+        if len(line) == 1:
+            raise Rejection("unknown_reference", f"The commit {commit} is the first one of the history; there is no "
+                            "state before it.")
+        parent = line[1]
+        before, after = read_tree(clone, parent), read_tree(clone, commit)
+        touched = touched_paths(clone, parent, commit)
+        split = [path for path in touched if path_class(path) is not None and before.get(path) != after.get(path)]
+        old, new = (file_contents(clone, tree, [path for path in split if path in tree]) for tree in (before, after))
+        return RevisionFiles(SOURCE, parent, commit,
+                             tuple(ChangedFile(path, path_class(path), old.get(path), new.get(path)) for path in split),
+                             tuple(path for path in touched if path not in split))
+
     @contextmanager
     def open(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
              repositories: Path, hold=frozenset()):
@@ -1140,7 +1187,14 @@ class ReferenceModel:
         path = release_path(release)
         revisions = [c["realisation"]["revision"] for c in enabled
                      if c["realisation"]["type"] == changes_contract.REVISION]
-        patches = [c for c in enabled if c["realisation"]["type"] != changes_contract.REVISION]
+        patches = [c for c in enabled if c["realisation"]["type"] == changes_contract.TEXT_PATCH]
+
+        def base_content(name: str) -> bytes | None:
+            return file_contents(clone, files, [name])[name] if name in files else None
+
+        # The content of the files the enabled elements of a commit touch; empty without an element.
+        changed = subset_contents(enabled, SOURCE, lambda name: self.revision_files(stage, name, repositories),
+                                  base_content)
         if revisions:  # the state after the last enabled revision; the request's state is the base
             _, input_revision = parse_identity(release)
             last = revisions[-1]
@@ -1151,8 +1205,9 @@ class ReferenceModel:
         with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX) as scratch:
             state = Path(scratch) / CLONE_NAME
             state.mkdir()
-            # The model point table of the input-data commit lies over the restored tree.
-            export_tree(clone, files, state)
+            # The model point table of the input-data commit lies over the restored tree, and the
+            # content the enabled elements give over both.
+            export_tree(clone, files, state, changed)
             if patches:
                 changes_contract.apply_changes(state, patches, manifest_dir)
             model = _read_model(state / PRODUCT_FOLDER)
@@ -1161,9 +1216,9 @@ class ReferenceModel:
                     yield ReferenceModelSession(model, workers=self.workers, state=state)
                 else:
                     # No fallback: an export or an import that fails ends the run with an error. The
-                    # package of an unpatched product folder is exported once per engine object; a
-                    # patched one is exported anew, neither cached nor kept.
-                    key, cached, keep = (None, None, None) if patches else self._export_slot(files)
+                    # package of an unpatched product folder is exported once per engine object; one with
+                    # text patches or elements is exported anew, neither cached nor kept.
+                    key, cached, keep = (None, None, None) if patches or changed else self._export_slot(files)
                     with _exported(model, state / PRODUCT_FOLDER, cached,
                                    keep if cached is None else None) as exported:
                         if key is not None and cached is None:

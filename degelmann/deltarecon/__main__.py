@@ -14,6 +14,8 @@
     uv run python -m degelmann.deltarecon search runs/n-full/run-record.json \\
         runs/new-full/run-record.json --quantity Bruttobeitrag --periods 0-59 \\
         --walk runs/walk --output runs/search
+    uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
+        --label before --output runs/elements.json
     uv run python -m degelmann.deltarecon quickstart
 
 ``request`` writes a run request with the complete release identity the engine describes for
@@ -98,11 +100,27 @@ The comparison kept for a contribution is then on the target only: a full state,
 reused walk state, is compared through its target view ``<state>.target/``, a derived response
 and export that is no run. The result and the run record name the switch.
 
+``elements`` splits the revision ``--revision`` names, as the engine reads it, into its elements
+(a hunk of a file with three context lines, or a whole file that is added, deleted, or not UTF-8)
+and writes them as a change manifest on the state before the revision, whose label is ``--label``;
+a merge is split against its first parent. ``--stage`` is that of ``request``. It prints the state
+before the revision, each element with its id, class, path, and line ranges, and the paths left
+out, which have no class, are not used for the stage, or keep their bytes; it prints and stores no line of a file. The
+same revision and label give the same bytes. The folder of ``--output`` must exist. Any subset of
+the elements runs through ``request`` with the printed state before as ``--revision``, the same
+``--label``, ``--manifest``, and ``--enable``, and then ``run``: without an element enabled the
+state is the one before the revision, with every element the one after it on the paths split. An
+element whose file in the release is not the file before the revision is rejected with
+``invalid_manifest``. A revision without a state before it, or one the history does not hold, is
+rejected with ``unknown_reference``; a revision that yields no element, a path with a control
+character, an added file that takes the place of a path left out, and an engine that does not
+offer the split are usage errors; nothing is written then.
+
 ``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
 computes with single-threaded BLAS. The count changes no byte of any document and is not
-recorded. ``request`` and ``derive`` project no point and do not
+recorded. ``request``, ``derive``, and ``elements`` project no point and do not
 read the variable.
 
 ``quickstart`` is the guided quick start: it runs ``request``, ``run``, ``regression``, ``derive``
@@ -124,16 +142,17 @@ with ``de`` or ``German``, else English. It exits with 0 when every step has its
 1 when one has another (the demo prints the output of that step and stops), 2 when the folder
 exists already, and 130 when it is interrupted.
 
-``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, and ``search`` load the
-engine class ``--engine MODULE:CLASS`` names, else the one the environment variable
-``DELTARECON_ENGINE`` names, else ``degelmann.deltarecon.engines.reference_model:ReferenceModel``,
-the reference model. ``--engine-path DIR``, else the folder ``DELTARECON_ENGINE_PATH`` names, is
+``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, and
+``elements`` load the engine class ``--engine MODULE:CLASS`` names, else the one the environment
+variable ``DELTARECON_ENGINE`` names, else
+``degelmann.deltarecon.engines.reference_model:ReferenceModel``, the reference model.
+``--engine-path DIR``, else the folder ``DELTARECON_ENGINE_PATH`` names, is
 put on the import path before the class is loaded; the variable is read only when no ``--engine``
 is given, so ``--engine`` alone decides the engine. An option wins over its variable, and an empty
 variable counts as unset. The class is called with the worker count alone: with no argument when
 the command is given no ``--workers``, so the engine takes its count from the environment itself,
-with ``N`` for ``--workers N``, and with 1 for ``request`` and ``derive``. A selection that is not
-of the form ``MODULE:CLASS`` with an absolute module name, a module that is not found or whose
+with ``N`` for ``--workers N``, and with 1 for ``request``, ``derive``, and ``elements``. A
+selection that is not of the form ``MODULE:CLASS`` with an absolute module name, a module that is not found or whose
 import raises ``ImportError``, an attribute the module does not hold or that is not a class, a
 protocol or abstract class, a class that cannot be called with the worker count, and an engine path
 that is not a folder are usage errors. ``compare`` and ``quickstart`` take no such option, and
@@ -169,13 +188,13 @@ reproduced, also with missed contributions; 1 for a failed or rejected
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
 comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
-manifest that cannot be derived, a walk that is refused, stops, or leaves a revision
-unattributed because state 0 or the last state does not run or is not reproduced, a
-search that is refused or stops, a request of a stage the engine does not declare, and a
-request or regression whose revision, release, or clone the repositories do not hold; 2
-when the command cannot start, for example because an output exists already, an engine
-option is not taken, a request names no ``--stage`` and the engine declares several stages,
-or the history of the clone is cut off.
+manifest that cannot be derived, a revision without a state before it, a walk that is refused,
+stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
+search that is refused or stops, a request or a split of a stage the engine does not declare,
+and a request, regression, or split whose revision, release, or clone the repositories do not
+hold; 2 when the command cannot start, for example because an output exists already, an engine
+option is not taken, a request or a split names no ``--stage`` and the engine declares several
+stages, a revision yields no element, or the history of the clone is cut off.
 """
 from __future__ import annotations
 
@@ -188,7 +207,7 @@ from pathlib import Path
 from . import quickstart
 from .documents import Rejection
 from .compare import CompareResult, compare
-from .derive import derive
+from .derive import derive, derive_elements
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
 from .search import TARGET_ONLY, search
 from .walk import walk
@@ -234,11 +253,18 @@ def worker_option(text: str) -> int:
     return value
 
 
+def say(line: str) -> None:
+    """Print a line whose text comes from a document or a history: what the command wrote stays
+    written, so a character stdout cannot encode must not end it."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(line.encode(encoding, "replace").decode(encoding, "replace"))
+
+
 def print_diagnostic(diagnostic: dict) -> None:
-    print(f"diagnostic: {diagnostic['code']}: {diagnostic['message']}")
+    say(f"diagnostic: {diagnostic['code']}: {diagnostic['message']}")
     for member, label in (("model_point_ids", "model points"), ("change_ids", "changes")):
         if diagnostic.get(member):
-            print(f"  {label}: {', '.join(diagnostic[member])}")
+            say(f"  {label}: {', '.join(diagnostic[member])}")
 
 
 def engine_option(text: str) -> tuple[str, str]:
@@ -423,14 +449,33 @@ def command_derive(args) -> int:
         return 1
     history = result.manifest["history"]
     print(f"derive: {len(result.manifest['changes'])} changes from {history['from']} to {history['to']}")
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
     for change in result.manifest["changes"]:
-        line = (f"  {change['id']} [{', '.join(change['class']) or 'no class'}] "
-                f"{change['description'].splitlines()[0]}")
-        # The manifest is written; a character stdout cannot encode must not end the command.
-        print(line.encode(encoding, "replace").decode(encoding, "replace"))
+        say(f"  {change['id']} [{', '.join(change['class']) or 'no class'}] "
+            f"{change['description'].splitlines()[0]}")
     kinds = [entry["kind"] for entry in history["remainder"]]
     print(f"remainder: {', '.join(kinds) if kinds else 'none'}")
+    print(f"manifest: {os.path.relpath(result.manifest_path)}")
+    return 0
+
+
+def command_elements(args) -> int:
+    try:
+        # One worker: the split projects no point, so DELTARECON_WORKERS does not concern it.
+        result = derive_elements(engine(1), Path(args.output), stage=args.stage, label=args.label,
+                                 revision=args.revision, repositories=args.repositories)
+    except Rejection as rejection:  # nothing is written
+        print("elements: rejected")
+        print_diagnostic(rejection.diagnostic())
+        return 1
+    files, changes = result.files, result.manifest["changes"]
+    say(f"elements: {len(changes)} of {files.revision}")
+    say(f"state before: {files.before}")
+    for change in changes:
+        say(f"  {change['id']} [{change['class']}] {change['description']}")
+    say(f"left out: {len(files.left_out) or 'none'}")
+    for path in files.left_out:
+        # No id holds such a path, so it may hold a control character, which would start another line.
+        say(f"  {path if path.isprintable() else ascii(path)}")
     print(f"manifest: {os.path.relpath(result.manifest_path)}")
     return 0
 
@@ -448,11 +493,6 @@ def command_walk(args) -> int:
         print_diagnostic(rejection.diagnostic())
         return 1
     result = done.result
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-
-    def say(line: str) -> None:  # the result is written; a character stdout cannot encode must not end it
-        print(line.encode(encoding, "replace").decode(encoding, "replace"))
-
     say(f"walk: {'every revision attributed' if done.attributed else 'not every revision attributed'}; "
         f"{len(result['states'])} states run, {len(result['steps'])} steps")
     ends = result["ends"]
@@ -497,11 +537,6 @@ def command_search(args) -> int:
         print_diagnostic(rejection.diagnostic())
         return 1
     result = done.result
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-
-    def say(line: str) -> None:  # the result is written; a character stdout cannot encode must not end it
-        print(line.encode(encoding, "replace").decode(encoding, "replace"))
-
     runs = result["runs"]
     reused = f"{runs['reused']} reused from the walk, " if "reused" in runs else ""
     say(f"search: {'searched' if done.searched else 'stopped'}; {runs['search']} states run, {reused}"
@@ -604,6 +639,21 @@ def main(argv: list[str] | None = None) -> int:
                          help="path of the manifest to write; its folder must exist")
     history.set_defaults(handler=command_derive)
 
+    splitter = commands.add_parser("elements", help="split one revision into its elements and write them as a "
+                                                    "change manifest on the state before it")
+    splitter.add_argument("--revision", required=True, metavar="REVISION",
+                          help="the revision to split, a name the engine reads; for the reference model a commit "
+                               "of the clone of its repository, named by a full or abbreviated hash, a branch, "
+                               "a tag, or HEAD (no suffix such as HEAD~1)")
+    splitter.add_argument("--label", required=True,
+                          help="label of the state before the revision, the base release of the manifest; a request "
+                               "that enables elements names that state with the same label")
+    splitter.add_argument("--stage", help="the stage of the manifest, one the engine declares "
+                                          "(default: the engine's only stage)")
+    splitter.add_argument("--output", required=True,
+                          help="path of the manifest to write; its folder must exist")
+    splitter.set_defaults(handler=command_elements)
+
     stepper = commands.add_parser("walk", help="run every state between two recorded runs and attribute "
                                                "the deviation to revisions")
     stepper.add_argument("older_record", help="the record of a succeeded full run without enabled changes")
@@ -647,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
                              help="the number of worker processes that project the model points of a "
                                   f"state (default: {WORKERS_VARIABLE}, else one per processor)")
 
-    for command in (request, run, again, regress, history, stepper, halver):
+    for command in (request, run, again, regress, history, splitter, stepper, halver):
         command.add_argument("--engine", metavar="MODULE:CLASS",
                              help="the engine class to load (default: the one "
                                   f"{ENGINE_VARIABLE} names, else the reference model)")
@@ -664,7 +714,7 @@ def main(argv: list[str] | None = None) -> int:
                                   "release names: export, through the modelx export of the model (default), "
                                   "or modelx, through modelx itself; a run never falls back to the other")
 
-    for command in (request, run, again, regress, history, stepper, halver, guided):
+    for command in (request, run, again, regress, history, splitter, stepper, halver, guided):
         command.add_argument("--repositories", metavar="DIR",
                              help="folder that holds what the engine restores a release from; for the "
                                   "reference model, the folder that holds the clone of the reference model "

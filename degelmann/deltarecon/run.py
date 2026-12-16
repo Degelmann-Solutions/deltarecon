@@ -69,6 +69,20 @@ def check_supported_stage(stage: str, stages) -> None:
         raise Rejection("unsupported_stage", f"The stage {stage} is not supported.")
 
 
+def request_stage(stage: str | None, stages) -> str:
+    """The stage a command names, once it is among ``stages``; without one the engine's only stage.
+
+    Raises :class:`UsageError` when none is named and the engine declares several.
+    """
+    if stage is not None:
+        check_supported_stage(stage, stages)
+        return stage
+    declared = list(stages)
+    if len(declared) != 1:
+        raise UsageError(f"the engine declares the stages {', '.join(declared)}; name one with --stage")
+    return declared[0]
+
+
 def worker_outcome(call, *arguments) -> tuple[str, object]:
     """The outcome of ``call(*arguments)`` in a form a worker process returns: ``("ok", value)``, or
     ``("failed", message)`` when it raises :class:`ModelPointFailure`. Any other exception propagates."""
@@ -453,13 +467,7 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
             raise UsageError("the manifest must be a file in the folder of the request or below it")
         changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
                                "sha256": sha256_file(manifest)}
-    declared = list(engine.stages)
-    if stage is None:
-        if len(declared) != 1:
-            raise UsageError(f"the engine declares the stages {', '.join(declared)}; name one with --stage")
-        stage = declared[0]
-    else:
-        check_supported_stage(stage, engine.stages)
+    stage = request_stage(stage, engine.stages)
     # Called directly: a usage error and a rejection of the engine keep their meaning.
     described = engine.describe(stage, label, revision, options, repositories)
     release = {"label": label, "references": described["references"]}

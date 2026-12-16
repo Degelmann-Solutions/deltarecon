@@ -246,7 +246,8 @@ def test_without_the_option_the_engine_names_the_repositories_folder(world, engi
     sys.modules.pop("stub_engine_world", None)
 
 
-@pytest.mark.parametrize("command", ["request", "run", "replay", "regression", "derive", "walk", "search"])
+@pytest.mark.parametrize("command", ["request", "run", "replay", "regression", "derive", "walk", "search",
+                                     "elements"])
 def test_every_command_that_uses_an_engine_takes_the_options(command, capsys):
     with pytest.raises(SystemExit):
         command_line.main([command, "--help"])
