@@ -130,7 +130,7 @@ def require_clone(clone: Path = CLONE, revision: str = START) -> None:
 
 
 # The modules that stamp the contract version on the documents they write.
-WRITER_MODULES = ("run", "compare", "signature", "derive", "walk", "search")
+WRITER_MODULES = ("run", "compare", "signature", "derive", "walk", "search", "attributes")
 
 
 @contextmanager

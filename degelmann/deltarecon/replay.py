@@ -6,7 +6,7 @@ record, and compares the recorded run, as the left side, with the repeated run, 
 right side, through the compare procedure of ``contracts/v3/compare.md``. Without a
 tolerance profile the comparison is exact.
 
-- The replay repeats runs recorded under contract version 2.0, 3.0, 3.1, 3.2, or 3.3. A run record written
+- The replay repeats runs recorded under contract version 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4. A run record written
   under 1.0 is read by ``regression``, ``derive``, ``walk``, and ``search``, but it is not
   replayed: the replay rejects it with ``unsupported_version`` (``contracts/v3/README.md``,
   "Version compatibility").
@@ -23,7 +23,7 @@ tolerance profile the comparison is exact.
 - A recorded run with the outcome ``error`` has no export. It is repeated, nothing is
   compared, and it is ``reproduced_exactly`` when the new response is byte for byte the
   recorded one, else ``not_reproduced``; for a run recorded under 2.0, 3.0, or 3.1 apart from
-  ``contract_version`` and ``domain_reference``, under 3.2 apart from ``contract_version``. The
+  ``contract_version`` and ``domain_reference``, under 3.2 or 3.3 apart from ``contract_version``. The
   replay record lists the new response only.
 - A record whose response names another domain reference than the engine declares for its
   stage is refused with ``domain_reference_mismatch``, and one of a stage other than
@@ -49,7 +49,7 @@ from .protocol import Engine, StageDeclaration, UsageError
 from .run import RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_supported_stage, run_record, run_request
 
 # The contract versions of the run records a replay repeats; a 1.0 record is not replayed.
-REPLAY_VERSIONS = ("2.0", "3.0", "3.1", "3.2", "3.3")
+REPLAY_VERSIONS = ("2.0", "3.0", "3.1", "3.2", "3.3", "3.4")
 REPLAY_FOLDER = "replay"
 REPLAY_RECORD_NAME = "replay-record.json"
 REPLAY_COMPARE_REQUEST_NAME = "replay-compare.request.json"
@@ -100,11 +100,13 @@ class ReplayResult:
     response_path: Path | None = None  # the response of the repeated run
 
 
-def _one(entries: list[dict], role: str, required: bool = True) -> dict | None:
+def listed_artifact(entries: list[dict], role: str, required: bool = True, what: str = "a run") -> dict | None:
+    """The one artifact of ``entries``, the inputs or outputs of a record of ``what``, with the role ``role``;
+    ``None`` when it is not ``required`` and absent."""
     found = [entry["artifact"] for entry in entries if entry["role"] == role]
     if len(found) > 1 or (required and not found):
         raise Rejection("schema_violation",
-                        f"The record of a run lists exactly one artifact with the role {role}.")
+                        f"The record of {what} lists exactly one artifact with the role {role}.")
     return found[0] if found else None
 
 
@@ -198,10 +200,10 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
     # Rule 15: every artifact of the record exists and has the stated hash.
     for entry in record["inputs"] + record["outputs"]:
         check_artifact(folder, entry["artifact"])
-    request_ref = _one(record["inputs"], "request")
-    manifest_ref = _one(record["inputs"], "change_manifest", required=False)
-    response_ref = _one(record["outputs"], "response")
-    export_ref = _one(record["outputs"], "export", required=record["outcome"] == "succeeded")
+    request_ref = listed_artifact(record["inputs"], "request")
+    manifest_ref = listed_artifact(record["inputs"], "change_manifest", required=False)
+    response_ref = listed_artifact(record["outputs"], "response")
+    export_ref = listed_artifact(record["outputs"], "export", required=record["outcome"] == "succeeded")
     if "/" in request_ref["path"] or "/" in response_ref["path"]:
         raise UsageError("the request and the response of the run must sit beside its record")
 
@@ -360,8 +362,8 @@ def _replay_of_an_error(recorded: RecordedRun, result, replay_record_path: Path)
     The repeated response must equal the recorded one byte for byte. For a run recorded under 2.0,
     3.0, or 3.1 the two may differ in ``contract_version`` and ``domain_reference`` only: the member
     ``domain_reference`` is removed from the repeated response and the recorded version is set in it,
-    its members in their order, before the bytes are compared. For a run recorded under 3.2 they may
-    differ in ``contract_version`` only.
+    its members in their order, before the bytes are compared. For a run recorded under 3.2 or 3.3 they
+    may differ in ``contract_version`` only.
     """
     folder = recorded.folder
     repeated = result.response_path.read_bytes()

@@ -7,7 +7,7 @@ applies the enabled text patches or elements of a revision there, lists the mode
 projects a selection, maps the model's variables to the quantity names of the domain
 reference, reports failures, and builds the parameter inventory. It also reads the history
 between two revisions (the main line, the log messages, and the classes of the touched
-paths) and the files one revision changes. The
+paths), the files one revision changes, and the model point table of a state. The
 clone it reads is never written: no checkout, no worktree, no fetch, and no modelx writer. On the
 computation path ``export`` the one modelx writer it calls, ``mx.export_model``, writes into the
 scratch folder of the run.
@@ -133,6 +133,21 @@ commit; no other file is compared. ``revision_files`` gives the files of a commi
 its first parent and have a class, see "History". A path without a class, and one whose mode alone
 changed, is left out.
 
+Model point tables
+------------------
+``model_point_tables`` gives the model point table of the state ``open`` restores for the same
+arguments, without reading the model: ``model_point_table.csv`` of the input-data commit, of the last
+enabled revision, or of the held input-data commit, with the content the enabled elements or text
+patches give it. It reads the release identity of any engine version, as ``state_release`` does.
+The table is named ``model_point_table``. Its columns stand as in the file, with the model point id
+``policy_id`` first; their kinds were confirmed by the owner on 2026-12-17: ``policy_id`` and
+``point_id`` are keys; ``sex``, ``smoker``, ``smoker2``, ``premium_form``, ``prem_freq``,
+``benefit_schedule_id``, ``nvg_schedule_id``, ``surplus_form``, ``mort_table_id``, and ``lives`` are
+categories; ``issue_age``, ``issue_age2``, ``sum_assured``, ``policy_term``, ``prem_term``,
+``rating_factor``, and ``duration_y`` are numbers; ``issue_date`` is a date. A value is the text of
+the file. The placeholders of an absent second life, ``smoker2`` ``-`` and ``issue_age2`` ``0``, are
+missing values and are given as empty text.
+
 History
 -------
 The revision of a release identity is the state commit. The history between two
@@ -152,7 +167,9 @@ of the user or the system changes the result.
 """
 from __future__ import annotations
 
+import csv
 import importlib.util
+import io
 import os
 import platform
 import re
@@ -178,8 +195,8 @@ from dulwich.repo import Repo
 from .. import changes as changes_contract
 from ..compare import target_window
 from ..elements import REVISION_ELEMENT, subset_contents
-from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, ChangedFile, History, ModelPointFailure, Rejection,
-                        Revision, RevisionFiles, StageDeclaration, UsageError)
+from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, ChangedFile, History, ModelPointFailure, ModelPointTable,
+                        Rejection, Revision, RevisionFiles, StageDeclaration, TableColumn, UsageError)
 from ..run import from_worker_outcome, worker_outcome
 from ..workers import ordered_map, worker_count
 
@@ -534,6 +551,55 @@ def read_tree(clone: Path, revision: str) -> dict[str, str]:
 
 
 MODEL_POINT_PATH = f"{PRODUCT_FOLDER}/{MODEL_POINT_FILE}"
+
+
+# --- the model point table ------------------------------------------------------------
+
+# The name of the one model point table of a state, as ``model_point_tables`` gives it.
+MODEL_POINT_TABLE = "model_point_table"
+# The kind of each column of the model point table, as the owner confirmed them on 2026-12-17 for the
+# 20 columns the table has in every commit that touches it. ``policy_id``, the model point id, stands first.
+COLUMN_KINDS = {
+    "policy_id": "key", "point_id": "key",
+    "sex": "category", "smoker": "category", "smoker2": "category", "premium_form": "category",
+    "prem_freq": "category", "benefit_schedule_id": "category", "nvg_schedule_id": "category",
+    "surplus_form": "category", "mort_table_id": "category", "lives": "category",
+    "issue_age": "number", "issue_age2": "number", "sum_assured": "number", "policy_term": "number",
+    "prem_term": "number", "rating_factor": "number", "duration_y": "number",
+    "issue_date": "date",
+}
+# The placeholders of an absent second life, by column: given as missing values, as empty text.
+PLACEHOLDERS = {"smoker2": "-", "issue_age2": "0"}
+
+
+def model_point_table(content: bytes) -> ModelPointTable:
+    """The model point table of a state from the bytes of ``model_point_table.csv``.
+
+    The columns stand as in the file, with ``policy_id`` moved to the front, each with its kind of
+    :data:`COLUMN_KINDS`; every value is the text of the file, and a placeholder of :data:`PLACEHOLDERS`
+    is given as the missing value, the empty text. A blank line is skipped.
+    Raises a ``RuntimeError`` for a column without a kind, for a table without ``policy_id``, and for a
+    row with another number of fields than the header.
+    """
+    rows = [row for row in csv.reader(io.StringIO(content.decode("utf-8"), newline="")) if row]
+    if not rows:
+        raise RuntimeError(f"{MODEL_POINT_PATH} holds no header")
+    header, body = rows[0], rows[1:]
+    if MODEL_POINT_ID_COLUMN not in header:
+        raise RuntimeError(f"{MODEL_POINT_PATH} holds no column {MODEL_POINT_ID_COLUMN}")
+    undeclared = [name for name in header if name not in COLUMN_KINDS]
+    if undeclared:
+        raise RuntimeError(f"{MODEL_POINT_PATH} holds the column {undeclared[0]!r}, for which the reference model "
+                           "declares no kind")
+    order = [header.index(MODEL_POINT_ID_COLUMN)] + [i for i, name in enumerate(header)
+                                                    if name != MODEL_POINT_ID_COLUMN]
+    for number, row in enumerate(body, start=2):
+        if len(row) != len(header):
+            raise RuntimeError(f"the row {number} of {MODEL_POINT_PATH} holds {len(row)} fields, its header "
+                               f"{len(header)}")
+    columns = tuple(TableColumn(header[i], COLUMN_KINDS[header[i]]) for i in order)
+    values = tuple(tuple("" if PLACEHOLDERS.get(header[i]) == row[i] else row[i] for i in order) for row in body)
+    return ModelPointTable(MODEL_POINT_TABLE, columns, values)
 
 
 # --- the history ----------------------------------------------------------------------
@@ -1174,17 +1240,26 @@ class ReferenceModel:
                              tuple(ChangedFile(path, path_class(path), old.get(path), new.get(path)) for path in split),
                              tuple(path for path in touched if path not in split))
 
-    @contextmanager
-    def open(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
-             repositories: Path, hold=frozenset()):
+    def _state_files(self, stage: str, release: dict, enabled: list[dict], repositories: Path, hold,
+                     identity) -> tuple[Path, dict[str, str], dict[str, bytes | None], list[dict]]:
+        """The clone, the files of the state the arguments of :meth:`open` name (path and blob id), the
+        content the enabled elements of a commit give (empty without an element), and the enabled text
+        patches, which are applied to a written tree only.
+
+        ``identity`` reads the state revision and the input-data revision of ``release``: :meth:`open`
+        passes :func:`parse_identity`, which names this engine alone, and :meth:`model_point_tables`
+        :func:`recorded_identity`, which reads the identity of any engine version. A state after a
+        revision that cannot be restored raises a ``RuntimeError``: the request is accepted.
+        """
         # A revision of another history source is a change this engine cannot realise (rule 11).
         foreign = [c["id"] for c in enabled
                    if c["realisation"]["type"] == changes_contract.REVISION and c["realisation"]["source"] != SOURCE]
         if foreign:
             raise Rejection("unsupported_realisation", f"The change {foreign[0]} is a revision of another history "
                             f"source than {SOURCE}, which the reference model cannot realise.", change_ids=foreign)
-        clone, files = self._locate(release, repositories)
-        path = release_path(release)
+        revision, input_revision = identity(release)
+        clone = find_clone(repositories)
+        files = self._files(clone, revision, input_revision)
         revisions = [c["realisation"]["revision"] for c in enabled
                      if c["realisation"]["type"] == changes_contract.REVISION]
         patches = [c for c in enabled if c["realisation"]["type"] == changes_contract.TEXT_PATCH]
@@ -1196,12 +1271,44 @@ class ReferenceModel:
         changed = subset_contents(enabled, SOURCE, lambda name: self.revision_files(stage, name, repositories),
                                   base_content)
         if revisions:  # the state after the last enabled revision; the request's state is the base
-            _, input_revision = parse_identity(release)
             last = revisions[-1]
             try:
                 files = self._files(clone, last, input_revision if "input_data" in hold else last)
             except Rejection as rejection:  # the request is accepted; the state cannot be restored
                 raise RuntimeError(rejection.message) from None
+        return clone, files, changed, patches
+
+    def model_point_tables(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
+                           repositories: Path, hold=frozenset()) -> tuple[ModelPointTable, ...]:
+        """The model point table of the state :meth:`open` restores for the same arguments; see "Model point
+        tables". The identity is read as :func:`recorded_identity` reads it, so a release recorded by any
+        engine version is read. No model is read. With text patches the tree is written to a scratch folder
+        and patched, as :meth:`open` does, and the table is read from there; otherwise from the object store,
+        or from the content the enabled elements give it."""
+        clone, files, changed, patches = self._state_files(stage, release, enabled, repositories, hold,
+                                                           recorded_identity)
+        if patches:
+            with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX) as scratch:
+                state = Path(scratch) / CLONE_NAME
+                state.mkdir()
+                export_tree(clone, files, state, changed)
+                changes_contract.apply_changes(state, patches, manifest_dir)
+                table = state.joinpath(*MODEL_POINT_PATH.split("/"))
+                content = table.read_bytes() if table.is_file() else None
+        elif MODEL_POINT_PATH in changed:
+            content = changed[MODEL_POINT_PATH]
+        else:
+            content = file_contents(clone, files, [MODEL_POINT_PATH])[MODEL_POINT_PATH]
+        if content is None:
+            raise RuntimeError(f"the state holds no {MODEL_POINT_PATH}")
+        return (model_point_table(content),)
+
+    @contextmanager
+    def open(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
+             repositories: Path, hold=frozenset()):
+        clone, files, changed, patches = self._state_files(stage, release, enabled, repositories, hold,
+                                                           parse_identity)
+        path = release_path(release)
         with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX) as scratch:
             state = Path(scratch) / CLONE_NAME
             state.mkdir()

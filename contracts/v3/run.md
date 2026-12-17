@@ -3,6 +3,8 @@
 Version 3 of the stage contracts, see [README.md](README.md). The run contract
 fixes how a caller asks an engine to run one stage for one release, what the
 engine returns, how the results are exported, and what the run record holds.
+Since 3.4 it also fixes how the [model point tables](#model-point-tables) of
+the state a run read are written.
 
 Schemas: [schemas/run.schema.json](schemas/run.schema.json) and
 [schemas/run-record.schema.json](schemas/run-record.schema.json).
@@ -12,7 +14,7 @@ Schemas: [schemas/run.schema.json](schemas/run.schema.json) and
 ```json
 {
   "document": "run_request",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "run_id": "run-n-subset-changes",
   "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
@@ -41,7 +43,7 @@ are is the engine's declaration in the response, see rule 7. A request with
 `target` asks for the target alone, see [Target-only run](#target-only-run).
 
 Schema assertions: all members above but `changes.hold` and `target` are
-present; `contract_version` is `3.0`, `3.1`, `3.2`, or `3.3`;
+present; `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, or `3.4`;
 the references are not empty; the enabled ids are distinct; the manifest is
 present when a change is enabled; `changes.hold`, when present, names at least
 one kind and no kind twice; `target`, when present, names at least one quantity
@@ -155,7 +157,7 @@ A response with the outcome `succeeded`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-subset-changes",
@@ -266,7 +268,7 @@ If the engine cannot calculate a selected model point, the run has failed:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-failed-run",
@@ -296,7 +298,7 @@ request names, the run ends with the outcome `error`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-full",
@@ -338,7 +340,7 @@ If the engine does not accept a request, it answers with the outcome `rejected`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-unknown-model-point",
@@ -369,7 +371,7 @@ envelope for every deterministic procedure, not only for a stage run:
 ```json
 {
   "document": "run_record",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "record_id": "record-6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
   "procedure": { "type": "run" },
@@ -445,3 +447,108 @@ Reader rules:
 A run is reproduced when the criterion in [compare.md](compare.md#replay-criterion)
 holds: exactly, at the decimal places the replay states, or within the tolerances it states. This version specifies the criterion and the record. It does not specify
 a replay procedure.
+
+## Model point tables
+
+A run reads a state: the release of its request with the enabled changes of
+every type applied and the held kinds taken from the release. The model point
+tables of that state are the tables in which it holds what it knows about its
+model points, such as a contract record, a location, or an account, as the
+engine reads them. An engine may give them; no engine is required to, and a run
+neither writes nor reads them. The document `model_point_tables`, a type of
+version 3.4, lists them for one run:
+
+```json
+{
+  "document": "model_point_tables",
+  "contract_version": "3.4",
+  "stage": "liability_cashflow",
+  "run_id": "run-n-full",
+  "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
+  "changes": { "enabled": [] },
+  "tables": [
+    {
+      "name": "model_points",
+      "data": { "path": "model_points.csv", "sha256": "…" },
+      "columns": [ { "name": "model_point_id", "kind": "key" }, { "name": "issue_age", "kind": "number" }, { "name": "sex", "kind": "category" } ],
+      "links": []
+    },
+    {
+      "name": "riders",
+      "data": { "path": "riders.csv", "sha256": "…" },
+      "columns": [ { "name": "model_point_id", "kind": "key" }, { "name": "rider", "kind": "key" }, { "name": "start_date", "kind": "date" } ],
+      "links": ["model_point_id"]
+    }
+  ]
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder of the response, as there; it is no artifact of this document. |
+| `tables` | The tables, the first one first. |
+| `name` | The name of a table: a lower-case identifier, unique within the document. |
+| `data` | The CSV file of the table, by artifact reference with its byte hash. |
+| `columns` | The columns of the file, in its order, each with its name and kind. |
+| `links` | The key columns by which the rows of a further table belong to the model points. Empty for the first table. |
+
+A column has one of four kinds:
+
+| Kind | Values |
+|---|---|
+| `category` | Text. Two values are the same when their texts are equal, code point by code point. |
+| `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as it is. |
+| `date` | A calendar date, written `YYYY-MM-DD`. |
+| `key` | Text that names a row or links rows. A key column is never an attribute. |
+
+Every column that is not a key is an attribute of the model points. Which kind
+a column has, and which values of a source are placeholders of an absent value,
+is the engine's statement per table.
+
+The file of a table follows the [CSV profile](README.md#csv-profile) with one
+exception: a field may be empty. An empty field is the missing value, which is
+a value of its own. The header is the column names, in the order of
+`columns`; each further line is one row with one field per column. Every value
+is text as it stands in the source the engine reads. Where the source holds a
+placeholder of an absent value, the engine gives the missing value. The rows
+stand in the order of the source.
+
+- The first column of the first table is a key column that holds the model
+  point id. Each id stands in one row, and every model point of the run's
+  response has its row. The table may hold more model points, such as those a
+  subset run left out.
+- A further table names in `links` key columns that the first table also has.
+  A row of it belongs to every model point whose row of the first table holds
+  the same values in these columns; a row with the missing value in one of them
+  belongs to none. A model point may have several rows of a further table, or
+  none.
+
+Schema assertions: all members above are present; `contract_version` is
+`3.4`, and no other version; `tables` holds at least one table, and a table at
+least one column; a name is a lower-case identifier; a kind is one of the
+four; `links` names no column twice.
+
+Reader rules:
+
+18. Every `data` file exists and has the stated hash, see
+    [README.md](README.md#artifact-references-and-byte-hashes).
+19. No two tables have the same name, and no table names a column twice. The
+    first table names no link, and its first column is a key column. A further
+    table names at least one link, and every column it names in `links` is a
+    key column of it and of the first table.
+20. Each file can be read under the CSV profile with the exception above, its
+    header is the names of `columns` in their order, and every row has one
+    field per column.
+21. The first column of the first table holds no missing value and no id twice.
+    Read together with the response of the run, it holds every model point id
+    of the response.
+22. Every value of a `number` column is the missing value or a number under the
+    reader grammar of the number format, and every value of a `date` column is
+    the missing value or a calendar date `YYYY-MM-DD`.
+
+A reader rejects a document that breaks rule 18 with `artifact_missing` or
+`artifact_hash_mismatch`, and one that breaks rules 19 to 22 with
+`invalid_model_point_table`. A writer writes the document only when its tables
+pass them. The document holds no time and no generated identifier, so the same
+state gives the same files. A [breakdown result](compare.md#breakdown-result)
+reads the tables of the states of two compared runs.

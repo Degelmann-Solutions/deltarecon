@@ -25,7 +25,8 @@ The element manifest
 --------------------
 :func:`derive_elements` asks the engine for the files one revision changes, has
 :mod:`degelmann.deltarecon.elements` split them, and writes one change per element, realised as a
-``revision_element``, a type the engine declares. The manifest has no member ``history``: a run
+``revision_element`` of the revision-element profile of ``contracts/v3/changes.md`` (contract 3.4; under 3.3 a
+type the engine declared). The manifest has no member ``history``: a run
 enables any subset of it whose prerequisites are enabled.
 
 - ``base_release`` is the label the caller gives the state before the revision, and
@@ -114,15 +115,21 @@ def _check_classes(classes) -> None:
         raise RuntimeError(f"the engine returns a class the changes contract does not define: {unknown[0]}")
 
 
-def _new_manifest(output: Path | str) -> Path:
-    """The path of a manifest to write: a file that does not exist, in a folder that does."""
+def new_file(output: Path | str, what: str) -> Path:
+    """The path of a file to write: one that does not exist, in a folder that does. ``what`` names the
+    file in the message, for example ``the manifest``."""
     output = Path(output).resolve()
     if output.exists():
         raise UsageError(f"{output} exists already; no file is overwritten")
     if not output.parent.is_dir():
-        raise UsageError(f"the folder {output.parent} does not exist; the manifest is written into an "
+        raise UsageError(f"the folder {output.parent} does not exist; {what} is written into an "
                          "existing folder")
     return output
+
+
+def _new_manifest(output: Path | str) -> Path:
+    """The path of a manifest to write: a file that does not exist, in a folder that does."""
+    return new_file(output, "the manifest")
 
 
 def build_manifest(history: History, stage: str, base_release: str, determines, rest: list[dict]) -> dict:

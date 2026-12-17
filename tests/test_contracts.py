@@ -42,6 +42,7 @@ MATRIX_ROWS = {
     "model-point-failure", "incompatible-compare", "coverage-difference",
     "tolerance-boundary", "parameter-diff", "change-combination", "signature-table",
     "derived-manifest", "engine-error", "non-finite-difference", "deviation-file", "walk", "search",
+    "model-point-tables", "breakdown",
 }
 # Rows whose behaviour is a rejection, and the outcome an example of the row must have.
 EXPECTED_BY_ROW = {
@@ -155,7 +156,10 @@ def test_schema_references_resolve_locally():
 
 
 def test_schema_objects_are_closed():
-    """Every object shape forbids unknown members, except the extensible realisation.
+    """Every object shape forbids unknown members, except the extensible realisation: its types
+    ``text_patch`` and ``revision``, and in a document of 3.4 ``revision_element``, have closed shapes of
+    their own, and every other type an engine declares stays open. The two document types of 3.4 are
+    closed throughout.
 
     A map from name to a closed shape, such as per_quantity, counts as closed.
     """
@@ -327,7 +331,8 @@ def test_derived_example_follows_the_rules_and_orders_of_a_derived_manifest():
 
 def test_changes_contract_states_the_revision_profile_and_the_derived_manifest():
     text = (PACK / "changes.md").read_text("utf-8")
-    assert {"revision-profile", "derived-manifest", "text-patch-reference-profile"} <= anchors(text)
+    assert {"revision-profile", "derived-manifest", "text-patch-reference-profile",
+            "revision-element-profile"} <= anchors(text)
     # The text-patch profile keeps one class per change; a revision is never split.
     assert "One change has one class" in text and "A revision is never split" in text
     assert "Version 1 defines one type" not in text and "Only the type `text_patch` has a closed shape" not in text
@@ -571,11 +576,160 @@ def test_readme_states_the_changes_from_3_2():
                   "descriptive statement", "`unsupported_realisation`", "No diagnostic\n  code is added",
                   "Nothing else changes", "`contract_version` only"):
         assert named in section, named
-    assert "The contract version is the string `3.3`" in readme
     assert "an enabled revision whose source is not the engine's" in readme  # the matrix row change-combination
     changes_text = (PACK / "changes.md").read_text("utf-8")
     assert "The pack defines\n  `git`, whose main line is the chain of first parents" in changes_text
     assert "A writer of 3.0, 3.1,\n  or 3.2 writes only `git`." in changes_text
+
+
+def test_readme_states_the_changes_from_3_3():
+    """Contract 3.4: the two document types, the realisation type revision_element, its closed shape in 3.4
+    documents only, the diagnostic, the CSV exception, and nothing else."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    assert readme.index("### Changes from 3.3") < readme.index("### Changes from 3.2")
+    section = readme.split("### Changes from 3.3")[1].split("### Changes from 3.2")[0]
+    for named in ("`model_point_tables`", "`breakdown_result`", "`revision_element`", "carry `3.4` only",
+                  "names no cause", "a minor version narrows nothing", "`invalid_model_point_table`",
+                  "an empty field", "Nothing else changes", "`contract_version` only"):
+        assert named in section, named
+    assert "The contract version is the string `3.4`" in readme
+    assert "| `invalid_model_point_table` |" in readme
+    for row in ("model-point-tables", "breakdown"):
+        assert f"| `{row}` |" in readme
+    assert "{ \"type\": \"revision_element\"" in (PACK / "changes.md").read_text("utf-8")
+    assert "\n## Model point tables\n" in (PACK / "run.md").read_text("utf-8")
+    assert "\n## Breakdown result\n" in (PACK / "compare.md").read_text("utf-8")
+
+
+def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
+    """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.4."""
+    for path in EXAMPLES.rglob("*.json"):
+        if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
+            continue
+        document = strict_json(path)
+        if document.get("document") in ("model_point_tables", "breakdown_result"):
+            assert document["contract_version"] == "3.4", path
+        elif "contract_version" in document:
+            assert document["contract_version"] == "3.0", path
+
+
+def tables_example() -> dict:
+    return json.loads((EXAMPLES / "reference" / "full-run.model-points.json").read_text("utf-8"))
+
+
+def breakdown_example() -> dict:
+    return json.loads((EXAMPLES / "reference" / "compare.breakdown.json").read_text("utf-8"))
+
+
+def first_table(document: dict, **members) -> dict:
+    for name, value in members.items():
+        if value is None:
+            del document["tables"][0][name]
+        else:
+            document["tables"][0][name] = value
+    return document
+
+
+TABLES_SHAPES = {
+    "example": (lambda: tables_example(), True),
+    "under-3.3": (lambda: {**tables_example(), "contract_version": "3.3"}, False),
+    "without-tables": (lambda: {**tables_example(), "tables": []}, False),
+    "without-links": (lambda: first_table(tables_example(), links=None), False),
+    "a-link-twice": (lambda: first_table(tables_example(), links=["model_point_id", "model_point_id"]), False),
+    "a-capital-name": (lambda: first_table(tables_example(), name="Model_points"), False),
+    "an-unknown-kind": (lambda: first_table(tables_example(), columns=[{"name": "model_point_id", "kind": "text"}]),
+                        False),
+    "without-columns": (lambda: first_table(tables_example(), columns=[]), False),
+    "a-further-member": (lambda: first_table(tables_example(), rows=3), False),
+    "a-domain-reference": (lambda: {**tables_example(), "domain_reference": {"id": "x", "version": "1"}}, False),
+}
+
+
+@pytest.mark.parametrize("name", sorted(TABLES_SHAPES))
+def test_model_point_tables_schema(name):
+    build, valid = TABLES_SHAPES[name]
+    errors = list(validator("run.schema.json").iter_errors(build()))
+    assert (not errors) == valid, errors[:1]
+
+
+def first_line(document: dict, **members) -> dict:
+    line = document["groups"][0]["lines"][0]
+    for name, value in members.items():
+        if value is None:
+            del line[name]
+        else:
+            line[name] = value
+    return document
+
+
+def without_attribute(document: dict) -> dict:
+    del document["attribute"]
+    for group in document["groups"]:
+        del group["detail"]
+    return document
+
+
+BREAKDOWN_SHAPES = {
+    "example": (lambda: breakdown_example(), True),
+    "without-attribute": (lambda: without_attribute(breakdown_example()), True),
+    "under-3.3": (lambda: {**breakdown_example(), "contract_version": "3.3"}, False),
+    "attribute-without-detail": (lambda: {**without_attribute(breakdown_example()),
+                                          "attribute": breakdown_example()["attribute"]}, False),
+    "detail-without-attribute": (lambda: {k: v for k, v in breakdown_example().items() if k != "attribute"}, False),
+    "a-number-with-values": (lambda: first_line(breakdown_example(), values=["35"]), False),
+    "a-number-without-a-range": (lambda: first_line(breakdown_example(), range=None), False),
+    "a-number-of-missing-values": (lambda: first_line(breakdown_example(), range=None, missing=True), True),
+    "a-category-with-a-range": (lambda: first_line(breakdown_example(), kind="category", values=["35"]), False),
+    "a-key": (lambda: first_line(breakdown_example(), kind="key"), False),
+    "no-point": (lambda: first_line(breakdown_example(), points=0), False),
+    "a-cause": (lambda: first_line(breakdown_example(), cause="the instalment loading"), False),
+    "a-sum-not-in-writer-form": (lambda: _with_sum(breakdown_example(), "1.0"), False),
+    "a-sum-as-a-number": (lambda: _with_sum(breakdown_example(), 1), False),
+    "a-difference-of-both-kinds": (lambda: {**breakdown_example(), "differing": [
+        {"table": "model_points", "attribute": "sex", "points": 1, "side": "left"}]}, False),
+    "a-difference-of-one-side": (lambda: {**breakdown_example(), "differing": [
+        {"table": "model_points", "attribute": "sex", "side": "right"}]}, True),
+    "lines-of-no-added-point": (lambda: {**breakdown_example(), "added": {
+        "count": 0, "lines": breakdown_example()["removed"]["lines"]}}, False),
+}
+
+
+def _with_sum(document: dict, value) -> dict:
+    document["groups"][0]["detail"][0]["sums"][0]["sum"] = value
+    return document
+
+
+@pytest.mark.parametrize("name", sorted(BREAKDOWN_SHAPES))
+def test_breakdown_result_schema(name):
+    build, valid = BREAKDOWN_SHAPES[name]
+    errors = list(validator("compare.schema.json").iter_errors(build()))
+    assert (not errors) == valid, errors[:1]
+
+
+ELEMENT = {"type": "revision_element", "source": "git", "revision": "0123456789abcdef0123456789abcdef01234567",
+           "path": "pack/rules.txt", "old": {"start": 10, "count": 7}, "new": {"start": 10, "count": 8}}
+
+
+@pytest.mark.parametrize("realisation, closed_valid", [
+    (ELEMENT, True),
+    ({k: v for k, v in ELEMENT.items() if k not in ("old", "new")}, True),  # the whole file
+    ({**ELEMENT, "new": {"start": 1, "count": 0}}, True),
+    ({k: v for k, v in ELEMENT.items() if k != "new"}, False),
+    ({k: v for k, v in ELEMENT.items() if k != "path"}, False),
+    ({**ELEMENT, "note": "x"}, False),
+    ({**ELEMENT, "old": {"start": 0, "count": 7}}, False),
+    ({**ELEMENT, "old": {"start": 1, "count": -1}}, False),
+    ({**ELEMENT, "old": {"start": 1}}, False),
+    ({**ELEMENT, "source": "Git"}, False),
+])
+def test_the_element_is_closed_in_a_manifest_of_3_4_and_open_before(realisation, closed_valid):
+    """Contract 3.4 closes the type revision_element; a manifest of 3.0 to 3.3 keeps the open form of a type the
+    engine declares, so a minor version narrows nothing."""
+    manifest = first_change(authored_manifest(), realisation=dict(realisation), **{"class": "code"})
+    for version in ("3.0", "3.3"):
+        assert not list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": version}))
+    errors = list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": "3.4"}))
+    assert (not errors) == closed_valid, errors[:1]
 
 
 def test_the_examples_name_no_domain_reference():
@@ -603,7 +757,7 @@ def test_index_names_every_case_once_and_completely():
         if example["expected"] != "accept":
             assert re.fullmatch(r"[a-z][a-z0-9_]*", example["diagnostic"]), example["id"]
             assert f"`{example['diagnostic']}`" in (PACK / "README.md").read_text("utf-8")
-        for path in [d["path"] for d in example["documents"]] + example["exports"]:
+        for path in [d["path"] for d in example["documents"]] + example["exports"] + example.get("tables", []):
             assert path.startswith("negative/" + example["id"] + "/") == (
                 example["expected"] != "accept"), path
 
@@ -623,7 +777,7 @@ def test_index_covers_every_matrix_row():
 
 def test_index_lists_every_example_folder_and_file():
     listed = {path for example in cases()
-              for path in [d["path"] for d in example["documents"]] + example["exports"]}
+              for path in [d["path"] for d in example["documents"]] + example["exports"] + example.get("tables", [])}
     for path in listed:
         assert (EXAMPLES / path).is_file(), path
     negative = {p.name for p in (EXAMPLES / "negative").iterdir()}
@@ -651,8 +805,9 @@ def test_readme_capability_map_names_existing_cases_and_sections():
     rows = [line for line in table.splitlines() if line.startswith("| ") and "---" not in line][1:]
     assert [row.split("|")[1].strip() for row in rows] == [
         "Stage identity", "Subset runs", "Per-model-point export", "Parameter diff", "Signature table",
-        "Derived manifest", "Walk", "Search"]
-    assert f"{['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'][len(rows)]} capabilities must be" in readme
+        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown"]
+    assert f"{['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][len(rows)]} " \
+        "capabilities must be" in readme
     sections = {name: anchors((PACK / name).read_text("utf-8")) for name in TEXT_FILES}
     for row in rows:
         _, _, specified, examples, _ = row.split("|")
@@ -724,12 +879,12 @@ def test_each_version_has_its_own_schemas():
         for other in versions:
             if other != version:
                 assert list(validator("run.schema.json", other).iter_errors(request)), (version, other)
-    # Versions 3.1, 3.2, and 3.3 are minor versions of the pack of 3.0: its schemas read all four, the
-    # earlier packs none.
-    for minor in ("3.1", "3.2", "3.3"):
+    # Versions 3.1 to 3.4 are minor versions of the pack of 3.0: its schemas read all five, the earlier
+    # packs none.
+    for minor in ("3.1", "3.2", "3.3", "3.4"):
         request = {**strict_json(ROOT / "contracts" / "v3" / "examples" / "reference" / "full-run.request.json"),
                    "contract_version": minor}
-        for reader in ("3.0", "3.1", "3.2", "3.3"):
+        for reader in ("3.0", "3.1", "3.2", "3.3", "3.4"):
             assert not list(validator("run.schema.json", reader).iter_errors(request)), (minor, reader)
         for other in ("1.0", "2.0"):
             assert list(validator("run.schema.json", other).iter_errors(request)), (minor, other)

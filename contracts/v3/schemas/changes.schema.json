@@ -20,27 +20,49 @@
           "items": { "$ref": "#/$defs/change" }
         }
       },
-      "if": { "required": ["history"] },
-      "then": {
-        "description": "A derived manifest: it may hold no change, and every change is one revision of the history.",
-        "properties": {
-          "changes": { "items": { "$ref": "#/$defs/derived_change" } }
-        }
-      },
-      "else": {
-        "description": "An authored manifest: at least one change, every change has at least one class, and no change is realised as a revision.",
-        "properties": {
-          "changes": {
-            "minItems": 1,
-            "items": {
-              "properties": {
-                "class": { "not": { "type": "array", "maxItems": 0 } },
-                "realisation": { "not": { "required": ["type"], "properties": { "type": { "const": "revision" } } } }
+      "allOf": [
+        {
+          "if": { "required": ["history"] },
+          "then": {
+            "description": "A derived manifest: it may hold no change, and every change is one revision of the history.",
+            "properties": {
+              "changes": { "items": { "$ref": "#/$defs/derived_change" } }
+            }
+          },
+          "else": {
+            "description": "An authored manifest: at least one change, every change has at least one class, and no change is realised as a revision.",
+            "properties": {
+              "changes": {
+                "minItems": 1,
+                "items": {
+                  "properties": {
+                    "class": { "not": { "type": "array", "maxItems": 0 } },
+                    "realisation": { "not": { "required": ["type"], "properties": { "type": { "const": "revision" } } } }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["contract_version"], "properties": { "contract_version": { "const": "3.4" } } },
+          "then": {
+            "description": "Since 3.4 the type revision_element is closed. A document of 3.0 to 3.3 keeps it open, as a type the engine declares.",
+            "properties": {
+              "changes": {
+                "items": {
+                  "properties": {
+                    "realisation": {
+                      "if": { "properties": { "type": { "const": "revision_element" } } },
+                      "then": { "$ref": "#/$defs/revision_element" }
+                    }
+                  }
+                }
               }
             }
           }
         }
-      }
+      ]
     },
     "history": {
       "description": "Where a derived manifest comes from: the two revisions, the kinds of release reference a revision fixes, and the references of other kinds that differ between the two results.",
@@ -129,7 +151,7 @@
       "items": { "$ref": "common.schema.json#/$defs/id" }
     },
     "realisation": {
-      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed; every other type is declared by the engine and may carry its own members.",
+      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed, and revision_element in a document of 3.4; every other type is declared by the engine and may carry its own members.",
       "type": "object",
       "required": ["type"],
       "properties": {
@@ -173,6 +195,31 @@
         "type": { "const": "revision" },
         "source": { "$ref": "#/$defs/history_source" },
         "revision": { "$ref": "common.schema.json#/$defs/id" }
+      }
+    },
+    "revision_element": {
+      "description": "Revision-element profile: a part of one revision, one hunk of a file or a whole file, which the engine applies to the files of the release of the request. Closed in a document of 3.4.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "revision", "path"],
+      "dependentRequired": { "old": ["new"], "new": ["old"] },
+      "properties": {
+        "type": { "const": "revision_element" },
+        "source": { "$ref": "#/$defs/history_source" },
+        "revision": { "$ref": "common.schema.json#/$defs/id" },
+        "path": { "$ref": "common.schema.json#/$defs/id" },
+        "old": { "$ref": "#/$defs/line_range" },
+        "new": { "$ref": "#/$defs/line_range" }
+      }
+    },
+    "line_range": {
+      "description": "Lines of one side of a file: the first, counted from 1, and how many.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "count"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 1 },
+        "count": { "type": "integer", "minimum": 0 }
       }
     }
   }

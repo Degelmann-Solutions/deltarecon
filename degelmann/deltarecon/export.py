@@ -81,7 +81,7 @@ def read_number(text: str, source: str = "export") -> float:
 # --- writer -------------------------------------------------------------------------
 
 
-def _field(text: str) -> str:
+def csv_field(text: str) -> str:
     if any(mark in text for mark in (",", '"', "\n", "\r")):
         return '"' + text.replace('"', '""') + '"'
     return text
@@ -89,11 +89,11 @@ def _field(text: str) -> str:
 
 def export_bytes(quantity_names: list[str], rows) -> bytes:
     """The export of ``rows``, each ``(model_point_id, period, values)``, in writer order."""
-    lines = [",".join(_field(name) for name in KEY_COLUMNS + list(quantity_names))]
+    lines = [",".join(csv_field(name) for name in KEY_COLUMNS + list(quantity_names))]
     for model_point_id, period, values in sorted(rows, key=lambda row: (row[0], row[1])):
         if len(values) != len(quantity_names):
             raise ValueError("a row does not hold one value per quantity")
-        lines.append(",".join([_field(model_point_id), str(int(period))]
+        lines.append(",".join([csv_field(model_point_id), str(int(period))]
                               + [format_number(value) for value in values]))
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -109,8 +109,8 @@ def deviation_bytes(deviations: list[dict]) -> bytes:
     """
     lines = [",".join(DEVIATION_COLUMNS)]
     for deviation in deviations:
-        lines.append(",".join([_field(deviation["model_point_id"]), str(int(deviation["period"])),
-                               _field(deviation["quantity"]), format_number(deviation["left"]),
+        lines.append(",".join([csv_field(deviation["model_point_id"]), str(int(deviation["period"])),
+                               csv_field(deviation["quantity"]), format_number(deviation["left"]),
                                format_number(deviation["right"])]))
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -161,7 +161,7 @@ def _csv_rows(path: Path, source: str) -> list[list[str]]:
         rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
     except (UnicodeDecodeError, csv.Error) as exc:
         raise Rejection("export_format", f"The {source} is not CSV under the CSV profile: {exc}.") from None
-    if "".join(",".join(_field(field) for field in row) + "\n" for row in rows) != text:
+    if "".join(",".join(csv_field(field) for field in row) + "\n" for row in rows) != text:
         raise Rejection("export_format", f"A field of the {source} is quoted otherwise than the CSV profile states.")
     return rows
 
