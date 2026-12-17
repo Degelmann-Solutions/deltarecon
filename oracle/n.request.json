@@ -1,6 +1,6 @@
 {
   "document": "run_request",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "run_id": "oracle-n",
   "release": {
