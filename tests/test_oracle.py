@@ -12,7 +12,8 @@ repeats one by one on the fixed model; its last three commits changed no result.
 The fast tests check the published files: the renewed requests are those of the 3.3 archive with
 contract version 3.4, and those of the 2.0 archive with contract version 3.4, the engine version of
 the export path under Python 3.14.9, and the two ends of the new chain in place of release N and
-``ab5dc79``, and the archived files stay well formed. The reproduction runs both requests and the
+``ab5dc79``, and the archived files stay well formed; one of them checks the set-back against the 3.3
+archive, described below, on a small folder. The reproduction runs both requests and the
 walk on all 350 model points, and is skipped unless it is asked for: ``DELTARECON_ORACLE=1``.
 Besides the renewed hashes it checks every listed file against the 3.3 archive and every signature
 table against the three older archives. Against the 3.3 archive each listed file, the walk result
@@ -275,6 +276,28 @@ def test_the_published_hashes_differ_from_those_of_the_3_3_archive():
 def test_archive_holds_the_four_files_of_the_oracle_only(archive):
     assert sorted(path.name for path in archive.iterdir()) == \
         ["REPRODUCTIONS.md", "SHA256SUMS", "n.request.json", "n1.request.json"]
+
+
+def test_a_file_set_back_names_the_hashes_of_the_documents_it_references_set_back(tmp_path):
+    """The set-back of the 3.3 check on a small folder: a document that references a document in a
+    subfolder and a CSV file; set back to 3.4 it keeps its bytes."""
+    (tmp_path / "state-00").mkdir()
+    response = {"contract_version": PUBLISHED_VERSION, "outcome": "succeeded"}
+    (tmp_path / "state-00" / "response.json").write_bytes(document_bytes(response))
+    (tmp_path / "step-01.compare.deviations.csv").write_bytes(b"model_point_id,period,quantity,left,right\n")
+    deviations = {"path": "step-01.compare.deviations.csv",
+                  "sha256": sha256_bytes((tmp_path / "step-01.compare.deviations.csv").read_bytes())}
+    result = {"contract_version": PUBLISHED_VERSION,
+              "states": [{"response": {"path": "state-00/response.json",
+                                       "sha256": sha256_bytes(document_bytes(response))}}],
+              "deviations": deviations}
+    (tmp_path / WALK_RESULT).write_bytes(document_bytes(result))
+    assert under_3_3(tmp_path, WALK_RESULT) == document_bytes(
+        {**result, "contract_version": "3.3",
+         "states": [{"response": {"path": "state-00/response.json",
+                                  "sha256": sha256_bytes(document_bytes({**response, "contract_version": "3.3"}))}}],
+         "deviations": deviations})
+    assert set_back_deep(tmp_path / WALK_RESULT, PUBLISHED_VERSION) == (tmp_path / WALK_RESULT).read_bytes()
 
 
 @pytest.mark.skipif(os.environ.get("DELTARECON_ORACLE") != "1",
