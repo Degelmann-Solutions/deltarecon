@@ -4,6 +4,8 @@ Version 3 of the stage contracts, see [README.md](README.md). The compare
 contract fixes how the results of two runs of one stage are compared coordinate
 by coordinate, how the deviations are condensed into a signature table, how the
 parameters of the two runs are compared, and when a run counts as reproduced.
+Since 3.4 it also fixes how a comparison is broken down by the attributes of its
+model points, the [breakdown result](#breakdown-result).
 
 Schema: [schemas/compare.schema.json](schemas/compare.schema.json).
 
@@ -17,7 +19,7 @@ or the recorded one. The output is the [compare result](#compare-result), the
 ```json
 {
   "document": "compare_request",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": {
@@ -99,7 +101,7 @@ file, no coverage lists, and no parameter diff.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "compare_id": "compare-unit-mismatch",
   "outcome": "incompatible",
@@ -257,7 +259,7 @@ only.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "outcome": "compared",
@@ -361,7 +363,7 @@ comparison without deviation.
 ```json
 {
   "document": "signature_table",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": { "run_id": "run-n-full", "release_label": "N" },
@@ -445,6 +447,134 @@ Not in version 3: groups of model points that show the same pattern, and a
 judgement whether two signature tables show the same pattern. Sums of the
 differences per quantity are part of the walk result, see
 [localise.md](localise.md#contribution).
+
+## Breakdown result
+
+A breakdown result breaks one compare result with the outcome `compared` and its
+deviation file down by the attributes of the model points: for each group of
+quantities that deviate for the same model points, which values of which
+attribute these points have, and how many compared model points have such a
+value. It is a document of its own, with the type `breakdown_result`, a type of
+version 3.4. It is derived from the compare result, its deviation file, the two
+run responses the compare request names, and the
+[model point tables](run.md#model-point-tables) of the state of each response,
+and from nothing else: no export is read and nothing runs.
+
+The example is the breakdown of the reference comparison by the attribute
+`sex`, shortened to one line of each list, see
+[examples/reference/compare.breakdown.json](examples/reference/compare.breakdown.json):
+
+```json
+{
+  "document": "breakdown_result",
+  "contract_version": "3.4",
+  "stage": "liability_cashflow",
+  "compare_id": "compare-n-full-vs-subset-changes",
+  "sha256": { "result": "…", "deviations": "…" },
+  "left": "run-n-full",
+  "right": "run-n-subset-changes",
+  "compared": 2,
+  "attribute": { "table": "model_points", "name": "sex", "kind": "category" },
+  "groups": [
+    {
+      "quantities": ["Anzahl Verträge", "Beitragsverrechnung", "garantierte Todesfallleistung", "Netto-Cashflow"],
+      "deviating": 1,
+      "lines": [ { "table": "model_points", "attribute": "issue_age", "kind": "number", "points": 1, "range": { "from": "35", "to": "35" }, "missing": false } ],
+      "detail": [ { "value": "M", "points": 1, "deviating": 1, "sums": [ { "quantity": "Netto-Cashflow", "sum": "-6" } ] } ]
+    }
+  ],
+  "differing": [],
+  "added": { "count": 0, "lines": [] },
+  "removed": { "count": 1, "lines": [ { "table": "model_points", "attribute": "sex", "kind": "category", "points": 2, "values": ["M"], "missing": false } ] }
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `stage`, `compare_id` | Those of the compare result. |
+| `sha256` | The byte hashes of the compare result and of its deviation file. |
+| `left`, `right` | The run ids of the two compared runs. |
+| `compared` | The number of compared model points. |
+| `attribute` | Optional: the attribute of a breakdown by one attribute, with its table and kind. |
+| `groups` | The groups of deviating quantities, see below. |
+| `differing` | The attributes whose value differs between the two runs, see below. |
+| `added`, `removed` | The added and the removed model points: their number, and their lines. |
+
+The model points:
+
+- A model point that both responses name in `model_points` is **compared**,
+  also when some of its periods are on one side only. One the right response
+  names alone is **added**, one the left response names alone **removed**.
+- The attributes of the left run, the older one by convention, describe the
+  compared and the removed points, those of the right run the added points.
+  A table may hold further model points; their rows are not read.
+- A model point has, for an attribute of the first table, the value of its row.
+  For an attribute of a further table it has the value of each of its rows; a
+  point without a row of that table has the missing value.
+
+The groups:
+
+- For each quantity, the model points of its rows in the deviation file.
+  Quantities with the same model points form one group, its `quantities` in the
+  order of `quantities` of the compare result. `deviating` is the number of
+  these points.
+- Groups stand by `deviating`, the largest first, then by the position of their
+  first quantity in the compare result.
+
+The lines of a group:
+
+- One line per attribute of the left run. For a `category` it holds the
+  `values` the deviating points have, ordered by Unicode code point; for a
+  `number` or a `date` the `range` from the least to the greatest of these
+  values, by decimal value or by date, each end written as its text (of several
+  texts of one decimal value, the least by code point). `missing` is true when a
+  deviating point has the missing value.
+- `points` is the number of compared model points that have one of the values,
+  or a value inside the range, its ends included, or, when `missing` is true,
+  the missing value. A point with several rows of a further table counts when
+  one of them has such a value. A range is taken as it is: it counts every
+  point whose value lies inside it, also one of a value no deviating point has.
+- An attribute whose `points` is the number of compared points confines
+  nothing and has no line. The lines stand by `points`, the smallest first, then
+  in column order: the columns of the first table, then those of each further
+  table, in the order of the tables. A line whose `points` equals `deviating`
+  holds exactly the deviating points.
+- `added` and `removed` hold the lines of the added points among the model
+  points of the right response, and of the removed points among those of the
+  left response, made in the same way; `count` is the number of these points.
+
+`differing` names the attributes in which the input data of the two runs
+differ: for an attribute both runs have, by table and column name, the number
+of compared model points whose values differ between the two, when there is
+one, as `points`; for an attribute one run has alone, its `side`, `left` or
+`right`. The values of a point are compared as a set: two texts of one decimal
+value of a `number` are the same. The entries stand in the column order of the
+left run, then those of the attributes the right run has alone, in its column
+order.
+
+A breakdown by one attribute names it in `attribute`, an attribute of the left
+run, and gives each group a `detail`: one entry per value that a compared point
+has, with `points`, the number of compared points that have it, `deviating`,
+the number of deviating points of the group that have it, and `sums`: per
+quantity of the group the sum of right minus left over the rows of the
+deviation file of the points that have the value, every period, undiscounted.
+The sum is the exact sum rounded once to the nearest binary64 value, ties to
+even, written as text in the writer form of the [number format](README.md#number-format);
+it is absent when it is not a finite number. A point with several rows of a
+further table counts under each of its values. The entries stand by value, as
+the lines order them; the missing value, `null`, stands last.
+
+The breakdown states counts, values, and ranges. It names no cause: that a value
+holds exactly the deviating points is a finding about the data, not an
+explanation of the deviation. It holds no timestamp, so the same compare
+result, deviation file, responses, and tables give the same breakdown.
+
+Schema assertions: all members but `attribute` are present; `contract_version`
+is `3.4`, and no other version; a line of a `category` holds `values` and no
+`range`, a line of a `number` or a `date` no `values`; a line without a value
+or range has `missing` true; `points` is at least 1; an entry of `differing`
+holds `points` or `side`; a group holds `detail` exactly when the result holds
+`attribute`; a sum is in writer form.
 
 ## Parameter model
 
@@ -555,8 +685,8 @@ side, reports no deviation.
   under 2.0, 3.0, or 3.1 the two responses may differ in `contract_version` and
   `domain_reference` only: the member `domain_reference` is removed from the
   repeated response and the recorded version is set in it, with its members in
-  their order, before the bytes are compared. For a run recorded under 3.2 they
-  may differ in `contract_version` only: the recorded version is set in the
+  their order, before the bytes are compared. For a run recorded under 3.2 or 3.3
+  they may differ in `contract_version` only: the recorded version is set in the
   repeated response before the bytes are compared.
 - The repeated run uses the release identity that the run record holds, and
   the enabled changes and the selection of the request that the record lists.

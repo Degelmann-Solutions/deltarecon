@@ -7,7 +7,8 @@
     { "$ref": "#/$defs/run_response_succeeded" },
     { "$ref": "#/$defs/run_response_failed" },
     { "$ref": "#/$defs/run_response_error" },
-    { "$ref": "#/$defs/run_response_rejected" }
+    { "$ref": "#/$defs/run_response_rejected" },
+    { "$ref": "#/$defs/model_point_tables" }
   ],
   "$defs": {
     "run_request": {
@@ -136,6 +137,59 @@
         "run_id": { "$ref": "common.schema.json#/$defs/id" },
         "outcome": { "const": "rejected" },
         "diagnostics": { "$ref": "common.schema.json#/$defs/diagnostics" }
+      }
+    },
+    "model_point_tables": {
+      "description": "The model point tables of the state a succeeded run read, each a CSV file whose columns have a kind. A type of version 3.4 only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "contract_version", "stage", "run_id", "release", "changes", "tables"],
+      "properties": {
+        "document": { "const": "model_point_tables" },
+        "contract_version": { "const": "3.4" },
+        "stage": { "$ref": "common.schema.json#/$defs/stage" },
+        "run_id": { "$ref": "common.schema.json#/$defs/id" },
+        "release": { "$ref": "common.schema.json#/$defs/release" },
+        "changes": { "$ref": "common.schema.json#/$defs/change_set" },
+        "tables": {
+          "description": "The tables, the first one first: its first column holds the model point id.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/model_point_table" }
+        }
+      }
+    },
+    "model_point_table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "data", "columns", "links"],
+      "properties": {
+        "name": {
+          "description": "A lower-case identifier.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "data": { "$ref": "common.schema.json#/$defs/artifact" },
+        "columns": {
+          "description": "The columns in the order of the file, each with its kind.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "kind"],
+            "properties": {
+              "name": { "$ref": "common.schema.json#/$defs/id" },
+              "kind": { "enum": ["category", "number", "date", "key"] }
+            }
+          }
+        },
+        "links": {
+          "description": "The key columns by which a further table links to the first one; empty for the first table.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/id" }
+        }
       }
     }
   }

@@ -159,6 +159,36 @@ class RevisionFiles:
     left_out: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class TableColumn:
+    """One column of a model point table, with the kind the engine declares for it."""
+
+    name: str
+    # ``category``, ``number``, ``date``, or ``key``. A key column is never an attribute; the other
+    # three are attributes of the model points. Which kind a column has is the engine's statement
+    # per table, fixed when its adapter is built.
+    kind: str
+
+
+@dataclass(frozen=True)
+class ModelPointTable:
+    """One table of the model points of a release state, as the state holds it.
+
+    ``rows`` hold one value per column, in column order, as text as it stands in the source; an
+    empty text is a missing value, and the engine gives a placeholder of an absent value as one. A
+    number is text under the reader grammar of the number format, such as ``35``, ``0.5``, or ``2e3``;
+    a date is ``YYYY-MM-DD``. The first column of the first table
+    is a key column that holds the model point id, each id once. A further table names in ``links``
+    the key columns, which the first table also has, by which its rows belong to a model point: a
+    row belongs to every model point whose values in these columns are the row's.
+    """
+
+    name: str                            # a lower-case identifier, the name of its file
+    columns: tuple[TableColumn, ...]
+    rows: tuple[tuple[str, ...], ...]
+    links: tuple[str, ...] = ()           # empty for the first table
+
+
 class Engine(Protocol):
     """A calculation engine behind the run contract.
 
@@ -167,7 +197,8 @@ class Engine(Protocol):
     ``degelmann.deltarecon.engines.reference_model:ReferenceModel``, and calls the class with
     the worker count alone: ``cls()`` when the command is given no ``--workers``, so the engine
     takes its count from the environment itself; ``cls(N)`` with ``--workers N``; and ``cls(1)``
-    for ``request``, ``derive``, and ``elements``, which project no model point. The core does not
+    for ``request``, ``derive``, ``elements``, ``model-points``, and ``breakdown``, which project no
+    model point. The core does not
     read ``DELTARECON_WORKERS``. An engine that has no use for workers accepts the argument and
     ignores it.
 
@@ -181,10 +212,12 @@ class Engine(Protocol):
     passes the folder it returns to the other operations. The core looks up no folder itself, so
     each engine finds its own history.
 
-    One operation is optional: ``revision_files``, described at the end of this class. An engine
-    offers it together with the realisation type ``revision_element``, and ``elements`` then splits
-    a revision into changes a run can enable one by one. An engine without it works with every
-    other command.
+    Two operations are optional, both described at the end of this class. ``revision_files``: an
+    engine offers it together with the realisation type ``revision_element``, and ``elements`` then
+    splits a revision into changes a run can enable one by one. ``model_point_tables``: with it
+    ``model-points`` writes the model point tables of a recorded run, and ``breakdown`` breaks a
+    comparison down by the attributes of its model points. An engine without one of them works with
+    every other command.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -329,3 +362,13 @@ class Engine(Protocol):
     # holds no such revision or none before it, and a :class:`UsageError` when the history at hand
     # is cut off. An engine that offers it declares ``revision_element`` in ``realisations`` and
     # realises it in :meth:`open`.
+    #
+    # An engine may also offer ``model_point_tables(stage, release, enabled, manifest_dir,
+    # repositories, hold)``: the :class:`ModelPointTable` objects of the release state :meth:`open`
+    # restores for the same arguments, the first one first, as the run reads them: the release, the
+    # enabled changes of every type, and the held kinds. ``release`` is a recorded release identity of
+    # any engine version or computation path, so the state is named as :meth:`state_release` and
+    # :meth:`input_revision` read one; it reads no model. Nothing is written but a scratch folder
+    # where a change needs one, as :meth:`open` writes it. It raises a :class:`Rejection` as
+    # :meth:`open` does; any other exception is a fault of the engine, and the command that called
+    # it writes nothing.

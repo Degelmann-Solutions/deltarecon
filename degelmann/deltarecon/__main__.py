@@ -16,6 +16,9 @@
         --walk runs/walk --output runs/search
     uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
         --label before --output runs/elements.json
+    uv run python -m degelmann.deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points
+    uv run python -m degelmann.deltarecon breakdown runs/regression-n/compare.run-record.json \\
+        --output runs/regression-n.breakdown.json
     uv run python -m degelmann.deltarecon quickstart
 
 ``request`` writes a run request with the complete release identity the engine describes for
@@ -41,9 +44,9 @@ and the repeated run, and writes ``replay-compare.request.json``,
 compared, and ``replay-record.json``. A recorded run with the outcome ``error`` is
 repeated and its response compared byte for byte, apart from ``contract_version`` and
 ``domain_reference`` for a run recorded under 2.0, 3.0, or 3.1 and apart from ``contract_version`` for
-one recorded under 3.2; nothing else is compared. The record must name one of the present engine
+one recorded under 3.2 or 3.3; nothing else is compared. The record must name one of the present engine
 versions, and the replay repeats the run on the computation path it names. A run record written under
-contract version 2.0, 3.0, 3.1, 3.2, or 3.3 is replayed; one written
+contract version 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is replayed; one written
 under 1.0 is rejected with ``unsupported_version``.
 
 ``compare`` compares the two runs a compare request names and writes
@@ -116,12 +119,41 @@ rejected with ``unknown_reference``; a revision that yields no element, a path w
 character, an added file that takes the place of a path left out, and an engine that does not
 offer the split are usage errors; nothing is written then.
 
+``model-points`` reads the record of a succeeded run and writes the model point tables of the state
+the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
+``--output``: one CSV file per table, ``<table>.csv``, and ``model-points.json``, which names each
+table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
+``number``, ``date``, or ``key``), and the key columns by which a further table links to the first.
+A value is text as it stands in the source, and an empty field is a missing value. The tables come
+from the optional engine operation ``model_point_tables``; no model point is projected, and the
+release of any engine version is read. The same record gives the same bytes.
+
+``breakdown`` reads the record of a comparison with the outcome ``compared``, its result and its
+deviation file, asks the engine for the model point tables of the states of both compared
+responses, and writes the breakdown result to the new file ``--output`` in an existing folder: per
+group of quantities that deviate for the same model points, the attributes of the older side by the
+number of compared model points that have a value of the deviating ones (a category value, or a value
+in the range of a number or a date, or no value when a deviating point has none), the fewest first;
+an attribute every compared point has such a value of is left out. It also names the attributes whose
+value differs between the two sides, and breaks the added and the removed model points down over the
+points of the newer and the older side. ``--attribute NAME`` adds, per group and per value of that
+attribute, the compared points, the deviating ones, and per quantity the sum of right minus left over
+the deviation file. It prints the breakdown and states counts, values, and ranges only. The same
+comparison gives the same bytes.
+
+An engine that does not offer ``model_point_tables``, tables that break a rule (a table name that is no
+lower-case identifier, a column without a declared kind, a first column that is not a key, a model
+point id of the run missing from the first table or held twice, a link column the first table lacks, a
+number or date that is not one), the record of another procedure, a comparison without the outcome
+``compared``, and an attribute the older side does not have are usage errors; a record or a document
+that breaks a reader rule is rejected with its diagnostic. Nothing is written then.
+
 ``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
 computes with single-threaded BLAS. The count changes no byte of any document and is not
-recorded. ``request``, ``derive``, and ``elements`` project no point and do not
-read the variable.
+recorded. ``request``, ``derive``, ``elements``, ``model-points``, and ``breakdown`` project no
+point and do not read the variable.
 
 ``quickstart`` is the guided quick start: it runs ``request``, ``run``, ``regression``, ``derive``
 and ``search`` of the quick start, without ``replay``, on the same two revisions in the new folder
@@ -142,8 +174,8 @@ with ``de`` or ``German``, else English. It exits with 0 when every step has its
 1 when one has another (the demo prints the output of that step and stops), 2 when the folder
 exists already, and 130 when it is interrupted.
 
-``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, and
-``elements`` load the engine class ``--engine MODULE:CLASS`` names, else the one the environment
+``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, ``elements``,
+``model-points``, and ``breakdown`` load the engine class ``--engine MODULE:CLASS`` names, else the one the environment
 variable ``DELTARECON_ENGINE`` names, else
 ``degelmann.deltarecon.engines.reference_model:ReferenceModel``, the reference model.
 ``--engine-path DIR``, else the folder ``DELTARECON_ENGINE_PATH`` names, is
@@ -151,7 +183,8 @@ put on the import path before the class is loaded; the variable is read only whe
 is given, so ``--engine`` alone decides the engine. An option wins over its variable, and an empty
 variable counts as unset. The class is called with the worker count alone: with no argument when
 the command is given no ``--workers``, so the engine takes its count from the environment itself,
-with ``N`` for ``--workers N``, and with 1 for ``request``, ``derive``, and ``elements``. A
+with ``N`` for ``--workers N``, and with 1 for ``request``, ``derive``, ``elements``,
+``model-points``, and ``breakdown``. A
 selection that is not of the form ``MODULE:CLASS`` with an absolute module name, a module that is not found or whose
 import raises ``ImportError``, an attribute the module does not hold or that is not a class, a
 protocol or abstract class, a class that cannot be called with the worker count, and an engine path
@@ -182,7 +215,8 @@ where ``--output`` or the path of a request or record names them, relative to th
 directory; neither the option nor the variable moves them.
 
 Exit status: 0 for a succeeded run, a reproduced replay, a comparison or a regression run
-without deviation, a written request, a written manifest, or a walk that attributes every
+without deviation, a written request, a written manifest, written model point tables, a written
+breakdown, or a walk that attributes every
 revision, also with findings of intermediate states, or a search whose two ends ran and are
 reproduced, also with missed contributions; 1 for a failed or rejected
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
@@ -191,10 +225,12 @@ shows a deviation or a coverage difference, is incompatible, or is rejected, a
 manifest that cannot be derived, a revision without a state before it, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
 search that is refused or stops, a request or a split of a stage the engine does not declare,
-and a request, regression, or split whose revision, release, or clone the repositories do not
-hold; 2 when the command cannot start, for example because an output exists already, an engine
-option is not taken, a request or a split names no ``--stage`` and the engine declares several
-stages, a revision yields no element, or the history of the clone is cut off.
+a request, regression, or split whose revision, release, or clone the repositories do not
+hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
+cannot start, for example because an output exists already, an engine option is not taken, a
+request or a split names no ``--stage`` and the engine declares several stages, a revision yields
+no element, the history of the clone is cut off, or the engine does not give model point tables or
+gives faulty ones.
 """
 from __future__ import annotations
 
@@ -205,6 +241,7 @@ import sys
 from pathlib import Path
 
 from . import quickstart
+from .attributes import breakdown, model_points, render
 from .documents import Rejection
 from .compare import CompareResult, compare
 from .derive import derive, derive_elements
@@ -480,6 +517,39 @@ def command_elements(args) -> int:
     return 0
 
 
+def command_model_points(args) -> int:
+    try:
+        # One worker: the tables are read, no model point is projected.
+        result = model_points(Path(args.run_record), Path(args.output), engine(1), args.repositories)
+    except Rejection as rejection:  # nothing is written
+        print("model-points: rejected")
+        print_diagnostic(rejection.diagnostic())
+        return 1
+    document = result.document
+    tables = document["tables"]
+    say(f"model-points: {len(tables)} table{'' if len(tables) == 1 else 's'} of the run {document['run_id']}")
+    for table in tables:
+        links = f", linked by {', '.join(table['links'])}" if table["links"] else ""
+        say(f"  {table['name']}: {result.rows[table['name']]} rows, {len(table['columns'])} columns{links}")
+    print(f"model point tables: {os.path.relpath(result.document_path)}")
+    return 0
+
+
+def command_breakdown(args) -> int:
+    try:
+        # One worker: the tables are read, no model point is projected.
+        result = breakdown(Path(args.compare_record), Path(args.output), engine(1), args.repositories,
+                           args.attribute)
+    except Rejection as rejection:  # nothing is written
+        print("breakdown: rejected")
+        print_diagnostic(rejection.diagnostic())
+        return 1
+    for line in render(result.document, result.name):
+        say(line)
+    print(f"breakdown: {os.path.relpath(result.path)}")
+    return 0
+
+
 def _number(value) -> str:
     return "not finite" if value is None else f"{value:.12g}"
 
@@ -654,6 +724,20 @@ def main(argv: list[str] | None = None) -> int:
                           help="path of the manifest to write; its folder must exist")
     splitter.set_defaults(handler=command_elements)
 
+    tabler = commands.add_parser("model-points", help="write the model point tables of the state of a recorded run")
+    tabler.add_argument("run_record", help="the record of a succeeded run")
+    tabler.add_argument("--output", required=True, help="the folder to write; it must not exist")
+    tabler.set_defaults(handler=command_model_points)
+
+    breaker = commands.add_parser("breakdown", help="break a comparison down by the attributes of its model points")
+    breaker.add_argument("compare_record", help="the record of a comparison with the outcome compared")
+    breaker.add_argument("--output", required=True,
+                         help="path of the breakdown result to write; its folder must exist")
+    breaker.add_argument("--attribute", metavar="NAME",
+                         help="an attribute of the older side, a column name or TABLE.COLUMN: per value of it the "
+                              "model points, the deviating ones, and per quantity the sum of right minus left")
+    breaker.set_defaults(handler=command_breakdown)
+
     stepper = commands.add_parser("walk", help="run every state between two recorded runs and attribute "
                                                "the deviation to revisions")
     stepper.add_argument("older_record", help="the record of a succeeded full run without enabled changes")
@@ -697,7 +781,7 @@ def main(argv: list[str] | None = None) -> int:
                              help="the number of worker processes that project the model points of a "
                                   f"state (default: {WORKERS_VARIABLE}, else one per processor)")
 
-    for command in (request, run, again, regress, history, splitter, stepper, halver):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver):
         command.add_argument("--engine", metavar="MODULE:CLASS",
                              help="the engine class to load (default: the one "
                                   f"{ENGINE_VARIABLE} names, else the reference model)")
@@ -714,7 +798,7 @@ def main(argv: list[str] | None = None) -> int:
                                   "release names: export, through the modelx export of the model (default), "
                                   "or modelx, through modelx itself; a run never falls back to the other")
 
-    for command in (request, run, again, regress, history, splitter, stepper, halver, guided):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, guided):
         command.add_argument("--repositories", metavar="DIR",
                              help="folder that holds what the engine restores a release from; for the "
                                   "reference model, the folder that holds the clone of the reference model "

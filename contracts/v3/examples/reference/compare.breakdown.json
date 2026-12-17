@@ -1,0 +1,197 @@
+{
+  "document": "breakdown_result",
+  "contract_version": "3.4",
+  "stage": "liability_cashflow",
+  "compare_id": "compare-n-full-vs-subset-changes",
+  "sha256": {
+    "result": "3df772b5e00d24b9275a802ecb260c61f47c3f900c08d1a48780b68d270bf419",
+    "deviations": "6a71ec4a393849be82d34b622a72766c61d866f2a283fee6d51aab80a47d1d9f"
+  },
+  "left": "run-n-full",
+  "right": "run-n-subset-changes",
+  "compared": 2,
+  "attribute": {
+    "table": "model_points",
+    "name": "sex",
+    "kind": "category"
+  },
+  "groups": [
+    {
+      "quantities": [
+        "Anzahl Verträge",
+        "Beitragsverrechnung",
+        "garantierte Todesfallleistung",
+        "Netto-Cashflow"
+      ],
+      "deviating": 1,
+      "lines": [
+        {
+          "table": "model_points",
+          "attribute": "issue_age",
+          "kind": "number",
+          "points": 1,
+          "range": {
+            "from": "35",
+            "to": "35"
+          },
+          "missing": false
+        },
+        {
+          "table": "model_points",
+          "attribute": "sex",
+          "kind": "category",
+          "points": 1,
+          "values": [
+            "M"
+          ],
+          "missing": false
+        },
+        {
+          "table": "model_points",
+          "attribute": "sum_assured",
+          "kind": "number",
+          "points": 1,
+          "range": {
+            "from": "300000",
+            "to": "300000"
+          },
+          "missing": false
+        },
+        {
+          "table": "model_points",
+          "attribute": "policy_term_years",
+          "kind": "number",
+          "points": 1,
+          "range": {
+            "from": "25",
+            "to": "25"
+          },
+          "missing": false
+        },
+        {
+          "table": "model_points",
+          "attribute": "completed_years",
+          "kind": "number",
+          "points": 1,
+          "range": {
+            "from": "0",
+            "to": "0"
+          },
+          "missing": false
+        }
+      ],
+      "detail": [
+        {
+          "value": "F",
+          "points": 1,
+          "deviating": 0,
+          "sums": [
+            {
+              "quantity": "Anzahl Verträge",
+              "sum": "0"
+            },
+            {
+              "quantity": "Beitragsverrechnung",
+              "sum": "0"
+            },
+            {
+              "quantity": "garantierte Todesfallleistung",
+              "sum": "0"
+            },
+            {
+              "quantity": "Netto-Cashflow",
+              "sum": "0"
+            }
+          ]
+        },
+        {
+          "value": "M",
+          "points": 1,
+          "deviating": 1,
+          "sums": [
+            {
+              "quantity": "Anzahl Verträge",
+              "sum": "0.000500000000000056"
+            },
+            {
+              "quantity": "Beitragsverrechnung",
+              "sum": "1"
+            },
+            {
+              "quantity": "garantierte Todesfallleistung",
+              "sum": "6"
+            },
+            {
+              "quantity": "Netto-Cashflow",
+              "sum": "-6"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "differing": [],
+  "added": {
+    "count": 0,
+    "lines": []
+  },
+  "removed": {
+    "count": 1,
+    "lines": [
+      {
+        "table": "model_points",
+        "attribute": "issue_age",
+        "kind": "number",
+        "points": 1,
+        "range": {
+          "from": "50",
+          "to": "50"
+        },
+        "missing": false
+      },
+      {
+        "table": "model_points",
+        "attribute": "sum_assured",
+        "kind": "number",
+        "points": 1,
+        "range": {
+          "from": "100000",
+          "to": "100000"
+        },
+        "missing": false
+      },
+      {
+        "table": "model_points",
+        "attribute": "policy_term_years",
+        "kind": "number",
+        "points": 1,
+        "range": {
+          "from": "10",
+          "to": "10"
+        },
+        "missing": false
+      },
+      {
+        "table": "model_points",
+        "attribute": "sex",
+        "kind": "category",
+        "points": 2,
+        "values": [
+          "M"
+        ],
+        "missing": false
+      },
+      {
+        "table": "model_points",
+        "attribute": "completed_years",
+        "kind": "number",
+        "points": 2,
+        "range": {
+          "from": "0",
+          "to": "0"
+        },
+        "missing": false
+      }
+    ]
+  }
+}

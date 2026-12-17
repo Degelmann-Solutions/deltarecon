@@ -6,7 +6,9 @@ The split and the content of a subset are tested on files written in the test. W
 restores and what it refuses is tested on a throw-away repository without a model: the engine stops
 there before it reads the model. One revision on a throw-away clone of the reference model checks that
 the subset runs export what the states before and after the revision export. Every revision of
-``delib-history`` is split and put together again.
+``delib-history`` is split and put together again. Contract 3.4 closes the shape of the type in a manifest of
+3.4; a manifest written under 3.3 is read and run as before (the row "Element manifest written under 3.3" of the
+plan "Model point tables and the breakdown of a comparison by attribute").
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ import pytest
 from degelmann.deltarecon import derive as derive_module
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.derive import build_element_manifest, derive_elements
-from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, document_bytes, read_document
+from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, document_bytes, read_document, schema_errors
 from degelmann.deltarecon.elements import REVISION_ELEMENT, split, subset_contents
 from degelmann.deltarecon.engines import reference_model
 from degelmann.deltarecon.engines.reference_model import MODEL_POINT_PATH, PARAMETER_TABLES, ReferenceModel
@@ -33,7 +35,8 @@ from degelmann.deltarecon.run import run_request, write_request
 
 from conftest import (CLONE, CLONE_NAME, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, POINT_TABLE, PRODUCT_FOLDER,
                       REPOSITORIES, ROOT, StubEngine, assert_documents_valid, branch, change, clone_state, commit,
-                      committed, edit_file, empty_repository, git, merge, patch_text, stored, throwaway)
+                      committed, edit_file, empty_repository, git, merge, patch_text, stored, throwaway,
+                      written_under)
 
 # --- the split and the subset, on files written here ----------------------------------
 
@@ -309,7 +312,7 @@ def test_every_subset_restores_the_files_before_with_the_enabled_elements(small,
     manifest = read_document(tmp_path / "elements.json", CHANGES_SCHEMA)
     assert manifest == result.manifest and result.manifest_path == tmp_path / "elements.json"
     changes = manifest["changes"]
-    assert "history" not in manifest and manifest["contract_version"] == "3.3"
+    assert "history" not in manifest and manifest["contract_version"] == "3.4"
     assert (manifest["manifest_id"], manifest["base_release"]) == (f"elements-{before}-{revision}", "N")
     assert [(c["realisation"]["path"], c["class"]) for c in changes] == [
         (CODE, "code"), (CODE, "code"), (LAPSE_TABLE, "parameter"), (MODEL_POINT_PATH, "data"),
@@ -449,15 +452,53 @@ BROKEN = {
 }
 
 
-@pytest.mark.parametrize("alter", BROKEN.values(), ids=BROKEN)
-def test_a_broken_realisation_is_rejected_before_the_core_starts(small, reading, tmp_path, alter):
+# The broken realisations that the closed shape of contract 3.4 refuses before the engine sees them.
+SHAPE_REFUSED = {"no source", "no revision", "no path", "path is a number", "source is a list", "revision is an object",
+                 "no old", "no new", "old is a list", "old without count", "start is a string", "count is a boolean",
+                 "a further member of a range", "a further member", "an empty name", "start is 0",
+                 "start is negative"}
+
+
+@pytest.mark.parametrize("version", ["3.3", "3.4"])
+@pytest.mark.parametrize("case", BROKEN)
+def test_a_broken_realisation_is_rejected_before_the_core_starts(small, reading, tmp_path, case, version):
+    """In a manifest of 3.3 the type is one the engine declares, and the engine refuses a broken element with
+    ``invalid_manifest``, naming it. In a manifest of 3.4 the closed shape of the type refuses a broken shape
+    first, with ``schema_violation``; what the shape does not see, the engine refuses as under 3.3."""
     repositories, clone, before, revision = small
-    manifest = elements(repositories, tmp_path / "elements.json", revision).manifest
-    enabled = alter(manifest, small)
+    manifest = {**elements(repositories, tmp_path / "elements.json", revision).manifest, "contract_version": version}
+    enabled = BROKEN[case](manifest, small)
     result = run_elements(repositories, tmp_path / "run", before, manifest, enabled)
-    assert refusal(result) == ("invalid_manifest", enabled)
+    if version == "3.4" and case in SHAPE_REFUSED:
+        assert result.outcome == "rejected"
+        assert [d["code"] for d in result.response["diagnostics"]] == ["schema_violation"]
+    else:
+        assert refusal(result) == ("invalid_manifest", enabled)
+    assert bool(schema_errors(manifest, CHANGES_SCHEMA)) == (version == "3.4" and case in SHAPE_REFUSED)
     assert reading == [] and not (tmp_path / "run" / "results.csv").exists()
     assert_documents_valid(tmp_path / "run")
+
+
+def test_an_element_manifest_written_under_3_3_is_read_and_run_as_before(small, reading, tmp_path):
+    """Contract 3.4: a manifest of elements written under 3.3 keeps the open form, is read, and every subset of it
+    restores the state a manifest written under 3.4 restores; a new one carries 3.4 and passes the closed shape."""
+    repositories, clone, before, revision = small
+    with written_under("3.3"):
+        earlier = elements(repositories, tmp_path / "earlier.json", revision).manifest
+    manifest = elements(repositories, tmp_path / "elements.json", revision).manifest
+    assert (earlier["contract_version"], manifest["contract_version"]) == ("3.3", "3.4")
+    assert {**earlier, "contract_version": "3.4"} == manifest
+    assert read_document(tmp_path / "earlier.json", CHANGES_SCHEMA) == earlier
+    assert not schema_errors(manifest, CHANGES_SCHEMA) and not schema_errors(earlier, CHANGES_SCHEMA)
+    ids = [change["id"] for change in manifest["changes"]]
+    for subset_ids in ([], ids[:1], ids):
+        states = []
+        for name, document in (("earlier", earlier), ("present", manifest)):
+            result = run_elements(repositories, tmp_path / f"{name}-{len(subset_ids)}", before, document, subset_ids)
+            # The engine reads no model here: the run ends when the state is restored.
+            assert result.outcome == "error" and "Restored" in result.response["diagnostics"][0]["message"]
+            states.append(reading[-1])
+        assert states[0] == states[1]
 
 
 def test_a_line_without_a_line_end_stands_at_the_end_only():

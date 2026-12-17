@@ -30,6 +30,9 @@ of the earlier chain, and the step numbers, run ids and labels are unchanged; a 
 no revision. The archived walk results are not compared, because they hold the hashes of the
 responses of their own contract version, and the 2.0 one also the revisions. The pinned hashes are
 never rewritten to make a test pass.
+
+The tool writes contract version 3.4; the oracle stays on 3.3 until it is renewed under 3.4. Until then the
+reproduction writes under 3.3 (:func:`conftest.written_under`), the version the oracle was published in.
 """
 from __future__ import annotations
 
@@ -46,7 +49,8 @@ from degelmann.deltarecon.compare import first_periods, read_result_deviations
 from degelmann.deltarecon.documents import RUN_SCHEMA, document_bytes, parse_document, read_document
 from degelmann.deltarecon.signature import signature_table
 
-from conftest import CLONE, NEWER, RELEASE_N, REPOSITORIES, ROOT, START, export_coordinates, git, require_clone
+from conftest import (CLONE, NEWER, RELEASE_N, REPOSITORIES, ROOT, START, export_coordinates, git, require_clone,
+                      written_under)
 
 ORACLE = ROOT / "oracle"
 PUBLISHED_VERSION = "3.3"
@@ -241,14 +245,15 @@ def test_reference_walk_reproduces_every_published_hash(monkeypatch, tmp_path):
     monkeypatch.chdir(ROOT)
     records = []
     walk = tmp_path / "oracle-walk"
-    for name, (run_id, _, _) in sorted(REQUESTS.items()):
-        request = tmp_path / run_id / "request.json"
-        request.parent.mkdir()
-        shutil.copyfile(ORACLE / name, request)
-        assert main(["run", str(request), "--repositories", str(REPOSITORIES)]) == 0
-        records.append(str(request.parent / "run-record.json"))
-    assert main(["walk", *records, "--tolerance", str(PROFILE), "--output", str(walk),
-                 "--repositories", str(REPOSITORIES)]) == 0
+    with written_under(PUBLISHED_VERSION):  # the oracle stays on 3.3 until it is renewed under 3.4
+        for name, (run_id, _, _) in sorted(REQUESTS.items()):
+            request = tmp_path / run_id / "request.json"
+            request.parent.mkdir()
+            shutil.copyfile(ORACLE / name, request)
+            assert main(["run", str(request), "--repositories", str(REPOSITORIES)]) == 0
+            records.append(str(request.parent / "run-record.json"))
+        assert main(["walk", *records, "--tolerance", str(PROFILE), "--output", str(walk),
+                     "--repositories", str(REPOSITORIES)]) == 0
     written = {path.name for path in walk.glob("*.signature-table.json")} | {WALK_RESULT}
     hashes = listed_hashes()
     assert set(hashes) == written

@@ -6,7 +6,8 @@
     { "$ref": "#/$defs/compare_request" },
     { "$ref": "#/$defs/compare_result_compared" },
     { "$ref": "#/$defs/compare_result_not_compared" },
-    { "$ref": "#/$defs/signature_table" }
+    { "$ref": "#/$defs/signature_table" },
+    { "$ref": "#/$defs/breakdown_result" }
   ],
   "$defs": {
     "tolerance_pair": {
@@ -329,6 +330,178 @@
           "items": { "$ref": "#/$defs/signature_row" }
         }
       }
+    },
+    "attribute_kind": {
+      "description": "The kind of a column that is an attribute: every kind but key.",
+      "enum": ["category", "number", "date"]
+    },
+    "table_name": {
+      "description": "The name of a model point table, a lower-case identifier.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "table_value": {
+      "description": "A value of a model point table as it stands in its file. The missing value has no text.",
+      "type": "string",
+      "minLength": 1
+    },
+    "breakdown_line": {
+      "description": "One attribute of the deviating, added, or removed model points: the values they have, as a list for a category and as a range for a number or a date, whether one of them has no value, and the number of model points of the group's universe that have such a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "attribute", "kind", "points", "missing"],
+      "properties": {
+        "table": { "$ref": "#/$defs/table_name" },
+        "attribute": { "$ref": "common.schema.json#/$defs/id" },
+        "kind": { "$ref": "#/$defs/attribute_kind" },
+        "points": { "type": "integer", "minimum": 1 },
+        "values": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/table_value" }
+        },
+        "range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": { "$ref": "#/$defs/table_value" },
+            "to": { "$ref": "#/$defs/table_value" }
+          }
+        },
+        "missing": { "type": "boolean" }
+      },
+      "if": { "properties": { "kind": { "const": "category" } } },
+      "then": {
+        "required": ["values"],
+        "not": { "required": ["range"] },
+        "anyOf": [
+          { "properties": { "values": { "minItems": 1 } } },
+          { "properties": { "missing": { "const": true } } }
+        ]
+      },
+      "else": {
+        "not": { "required": ["values"] },
+        "anyOf": [
+          { "required": ["range"] },
+          { "properties": { "missing": { "const": true } } }
+        ]
+      }
+    },
+    "breakdown_detail": {
+      "description": "One value of the attribute of a breakdown by one attribute: the compared model points that have it, the deviating ones, and per quantity of the group the sum of right minus left over the rows of the deviation file of these points, in the writer form of the number format; the sum is absent when it is not a finite number. The missing value is null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "points", "deviating", "sums"],
+      "properties": {
+        "value": { "anyOf": [{ "$ref": "#/$defs/table_value" }, { "type": "null" }] },
+        "points": { "type": "integer", "minimum": 1 },
+        "deviating": { "type": "integer", "minimum": 0 },
+        "sums": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["quantity"],
+            "properties": {
+              "quantity": { "$ref": "common.schema.json#/$defs/quantity_name" },
+              "sum": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?(e-?[1-9][0-9]*)?$" }
+            }
+          }
+        }
+      }
+    },
+    "breakdown_group": {
+      "description": "The quantities that deviate for the same model points, in domain order, the number of these points, and the lines of the attributes that confine them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quantities", "deviating", "lines"],
+      "properties": {
+        "quantities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/quantity_name" }
+        },
+        "deviating": { "type": "integer", "minimum": 1 },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/breakdown_line" } },
+        "detail": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/breakdown_detail" } }
+      }
+    },
+    "breakdown_side": {
+      "description": "The added or the removed model points: their number, and the lines of the attributes that confine them among the model points of the newer or the older side.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "lines"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/breakdown_line" } }
+      },
+      "if": { "properties": { "count": { "const": 0 } } },
+      "then": { "properties": { "lines": { "maxItems": 0 } } }
+    },
+    "breakdown_difference": {
+      "description": "An attribute whose value differs between the two sides: the number of compared model points it differs for, or the side that alone has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "attribute"],
+      "properties": {
+        "table": { "$ref": "#/$defs/table_name" },
+        "attribute": { "$ref": "common.schema.json#/$defs/id" },
+        "points": { "type": "integer", "minimum": 1 },
+        "side": { "enum": ["left", "right"] }
+      },
+      "oneOf": [
+        { "required": ["points"] },
+        { "required": ["side"] }
+      ]
+    },
+    "breakdown_result": {
+      "description": "The breakdown of one compare result with the outcome compared by the attributes of its model points. It names no cause and holds no timestamp. A type of version 3.4 only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document", "contract_version", "stage", "compare_id", "sha256", "left", "right", "compared",
+        "groups", "differing", "added", "removed"
+      ],
+      "properties": {
+        "document": { "const": "breakdown_result" },
+        "contract_version": { "const": "3.4" },
+        "stage": { "$ref": "common.schema.json#/$defs/stage" },
+        "compare_id": { "$ref": "common.schema.json#/$defs/id" },
+        "sha256": {
+          "description": "The SHA-256 of the compare result and of its deviation file.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "deviations"],
+          "properties": {
+            "result": { "$ref": "common.schema.json#/$defs/sha256" },
+            "deviations": { "$ref": "common.schema.json#/$defs/sha256" }
+          }
+        },
+        "left": { "$ref": "common.schema.json#/$defs/id" },
+        "right": { "$ref": "common.schema.json#/$defs/id" },
+        "compared": { "type": "integer", "minimum": 0 },
+        "attribute": {
+          "description": "The attribute of a breakdown by one attribute, an attribute of the older side.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["table", "name", "kind"],
+          "properties": {
+            "table": { "$ref": "#/$defs/table_name" },
+            "name": { "$ref": "common.schema.json#/$defs/id" },
+            "kind": { "$ref": "#/$defs/attribute_kind" }
+          }
+        },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/breakdown_group" } },
+        "differing": { "type": "array", "items": { "$ref": "#/$defs/breakdown_difference" } },
+        "added": { "$ref": "#/$defs/breakdown_side" },
+        "removed": { "$ref": "#/$defs/breakdown_side" }
+      },
+      "if": { "required": ["attribute"] },
+      "then": { "properties": { "groups": { "items": { "required": ["detail"] } } } },
+      "else": { "properties": { "groups": { "items": { "not": { "required": ["detail"] } } } } }
     }
   }
 }

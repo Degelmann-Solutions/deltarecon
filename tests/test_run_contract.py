@@ -43,7 +43,8 @@ from conftest import (CLONE, CLONE_NAME, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUS
                       model_request, without_volatile, written_under)
 
 CORE_MODULES = ["errors", "documents", "export", "changes", "run", "compare", "signature", "replay", "regression",
-                "elements", "derive", "walk", "search", "workers", "engine_selection", "quickstart", "__main__"]
+                "elements", "derive", "walk", "search", "attributes", "workers", "engine_selection", "quickstart",
+                "__main__"]
 POINTS_PLUS_E = POINTS + "MP-E,0,1,7\n"
 
 
@@ -63,7 +64,7 @@ def test_full_run_exports_every_model_point_and_writes_the_record(world):
         stored(folder / "request.json")
     for member in ("stage", "run_id", "release", "changes", "selection"):
         assert response[member] == request[member]
-    assert response["contract_version"] == record["contract_version"] == "3.3"
+    assert response["contract_version"] == record["contract_version"] == "3.4"
     assert response["time_basis"] == {"id": "policy_month"}
     assert response["model_points"] == [
         {"model_point_id": "MP-A", "first_period": 12, "last_period": 13},
@@ -157,7 +158,7 @@ def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
     response = stored(folder / "response.json")
     assert not schema_errors(response, RUN_SCHEMA)
     assert [d["code"] for d in response["diagnostics"]] == [code]
-    assert response["contract_version"] == "3.3"
+    assert response["contract_version"] == "3.4"
     # Stage and run id are repeated where they can be read.
     readable = case not in {"not-json", "non-finite", "too-large", "not-an-object", "byte-order-mark",
                             "duplicate-member", "lone-surrogate"}
@@ -1029,7 +1030,7 @@ def test_replay_of_an_unchanged_run_is_reproduced_exactly(world, with_changes):
     record = stored(folder / "replay-record.json")
     assert not schema_errors(record, RECORD_SCHEMA)
     assert record["procedure"] == {"type": "replay"} and record["outcome"] == "reproduced_exactly"
-    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.3"
+    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.4"
     # Every execution has its own record id: the replay, the repeated run, and the recorded run.
     repeated = stored(folder / "replay" / "run-record.json")
     assert RECORD_ID.fullmatch(record["record_id"]) and RECORD_ID.fullmatch(repeated["record_id"])
@@ -2655,12 +2656,12 @@ def test_full_changed_case_on_all_model_points_of_release_n(monkeypatch, tmp_pat
     # table is the one that main wrote before the deviations left the result (story 9).
     assert compared["deviations"]["path"] == "compare.deviations.csv"
     assert (out / "compare.result.json").stat().st_size < 64 * 1024
-    # Contract version 3.3: the 3.2 table b0cc7b29... with "contract_version": "3.3", byte for byte; that table
-    # was the 3.1 table b39e4206... with "3.2" (a signature table carries no domain reference), that the 3.0
-    # table 5ddfe219... with "3.1", that the 2.0 table 7ba6c115... with "3.0", and that the table of 1.0
-    # (4fc28fbd...) with "2.0".
+    # Contract version 3.4: the 3.3 table f09908c1... with "contract_version": "3.4", byte for byte; that table
+    # was the 3.2 table b0cc7b29... with "3.3", that the 3.1 table b39e4206... with "3.2" (a signature table
+    # carries no domain reference), that the 3.0 table 5ddfe219... with "3.1", that the 2.0 table 7ba6c115...
+    # with "3.0", and that the table of 1.0 (4fc28fbd...) with "2.0".
     assert sha256_file(out / "signature-table.json") == \
-        "f09908c163c1aa2cc199fe68500a4ef64a282223feafe7290cc3445edc54f9bd"
+        "4c05fb789fc3e0f10ebd392a74b2c94aee2e99027db6e8bfa08f4f00f92c1afe"
     assert len(stored(recorded / "response.json")["model_points"]) == 350
     # Exactly the new business deviates: no in-force point lies in policy year 1.
     lines = text(POINT_TABLE).splitlines()

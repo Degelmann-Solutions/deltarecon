@@ -108,7 +108,7 @@ def written(total: int) -> float | None:
         return None
 
 
-def _sum(terms: list[float], pairs: list[tuple[float, float]], absolute: bool) -> float | None:
+def exact_sum(terms: list[float], pairs: list[tuple[float, float]], absolute: bool) -> float | None:
     """The exact sum of ``terms`` rounded once to the nearest binary64 value; ``None`` when it does
     not fit a finite one. ``pairs`` are the ``(a, b)`` the terms come from, for the integer method
     when ``fsum`` overflows on the way."""
@@ -146,8 +146,8 @@ def exact_sums(left: CheckedRun, right: CheckedRun,
                 pairs[j].append((a, b))
     signed, absolute = [], []
     for found in pairs:
-        signed.append(_sum([term for a, b in found for term in (b, -a)], found, False))
-        absolute.append(_sum([term for a, b in found for term in (max(a, b), -min(a, b))], found, True))
+        signed.append(exact_sum([term for a, b in found for term in (b, -a)], found, False))
+        absolute.append(exact_sum([term for a, b in found for term in (max(a, b), -min(a, b))], found, True))
     return signed, absolute
 
 

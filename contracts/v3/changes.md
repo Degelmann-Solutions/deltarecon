@@ -13,7 +13,7 @@ A change manifest lists the changes that can be applied on top of one base relea
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "manifest_id": "changes-n-to-n1",
   "base_release": "N",
@@ -129,10 +129,12 @@ The analysis then cannot separate the changes inside a bundle.
 The realisation says how an engine applies the change. It is a typed, extensible
 member: `type` names the realisation type, and the other members depend on it.
 
-- Version 3 defines two types. `text_patch`, described below, is the reference
+- Version 3 defines three types. `text_patch`, described below, is the reference
   profile. `revision` realises a change as one revision of a versioned model
-  state, see [Revision profile](#revision-profile). No engine is required to
-  support either.
+  state, see [Revision profile](#revision-profile). `revision_element`, since
+  3.4, realises a change as a part of one revision, see
+  [Revision-element profile](#revision-element-profile). No engine is required
+  to support any of them.
 - An engine with another mechanism declares its own type name and its own
   members, for example a named switch inside the engine:
 
@@ -141,8 +143,9 @@ member: `type` names the realisation type, and the other members depend on it.
   ```
 
   The schema accepts any type name that matches `^[a-z][a-z0-9_]*$`, with any
-  further members. Only the types `text_patch` and `revision` have a closed
-  shape.
+  further members. Only the types `text_patch` and `revision`, and in a
+  document of 3.4 the type `revision_element`, have a closed shape. A document
+  of 3.0 to 3.3 keeps `revision_element` open, as a type an engine declares.
 - A realisation member that points to a stored file uses an artifact reference
   with a byte hash, see [README.md](README.md#artifact-references-and-byte-hashes).
 - Everything outside `realisation` is engine-neutral. A reader that cannot apply
@@ -220,7 +223,9 @@ state. The engine restores the state after that revision itself.
 - The engine applies nothing in sequence; it restores the last revision.
 - A revision is never split. It carries every class it touches, so `class` may
   be a list. In a derived manifest a revision that touches nothing the engine
-  maps to a class has the empty list.
+  maps to a class has the empty list. The parts of one revision are changes of
+  the type `revision_element`, see
+  [Revision-element profile](#revision-element-profile).
 
 A revision fixes the kinds of release reference the engine declares in
 `determines`, see [Derived manifest](#derived-manifest). By default the state
@@ -251,7 +256,7 @@ a record is refused with `target_only_record`, and no manifest is derived.
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.3",
+  "contract_version": "3.4",
   "stage": "liability_cashflow",
   "manifest_id": "history-41ab…-9f2c…",
   "base_release": "N",
@@ -355,3 +360,82 @@ hand does not hold with `unknown_reference`.
 Schema assertions for a manifest with `history`: `changes` may be empty; every
 change has a list in `class`, at most one prerequisite, no conflict, and a
 realisation of the type `revision`; `determines` holds no kind twice.
+
+## Revision-element profile
+
+The type `revision_element`, defined since 3.4, realises a change as a part of
+one revision of a versioned model state: one hunk of a file, or a whole file.
+The engine applies the enabled parts to the files of the release of the
+request. Under 3.3 an engine could declare the type as one of its own; 3.4 fixes
+its members and its behaviour as described here.
+
+```json
+{ "type": "revision_element", "source": "git", "revision": "9f2c41d07b6e5a3c8d1f0e2b4a6c8e0f1a3b5c7d", "path": "pack/rules.txt", "old": { "start": 10, "count": 7 }, "new": { "start": 10, "count": 8 } }
+```
+
+- `source` and `revision` name the revision as in the
+  [revision profile](#revision-profile); `revision` is its full identifier.
+- `path` is the path of the file, relative to the root of the history, with
+  forward slashes.
+- `old` names lines of the file before the revision and `new` lines of the file
+  after it: the element puts the `new` lines in the place of the `old` ones.
+  `start` counts from 1; `count` is 0 only for an empty file, with `start` 1. A
+  line ends at a line feed only; a carriage return belongs to its line.
+- An element without `old` and `new` stands for the whole file: the file after
+  the revision, or its absence when the revision deletes it.
+- An element points into the revision and holds no line of it. The engine reads
+  the lines from the history.
+
+The elements of a revision. A writer splits one revision into its elements
+against the revision before it on the main line, for a merge of `git` its first
+parent, and writes them as an authored manifest on the state before the
+revision:
+
+- Only the files the engine uses for the stage are split, each with the class
+  of its path; a path without a class, and a file whose bytes the revision keeps,
+  has no element. A file that is moved is one deleted and one added file.
+- An added file, a deleted file, and a file that is not UTF-8 before or after
+  the revision are one element each. Every other file has one element per hunk,
+  with three lines of context. How the lines are matched is the writer's; one
+  writer cuts the same revision in the same way, and another tool may cut a file
+  at other lines.
+- The elements stand in the order of their files by path, then of their lines.
+  A deleted file whose path blocks an added one, the file `x` and the file
+  `x/y`, stands before it, and the element that adds the file names it as its
+  prerequisite. No element names a conflict.
+- Each element has one class, that of its path, and a `description` that names
+  its path and lines; it quotes no line and no log message. The writer names an
+  element `<revision>:<path>:<number in the file>`, counted from 1; the id is
+  opaque to a reader, as every id.
+- `base_release` is the label of the state before the revision. All elements
+  together give the files after the revision, byte for byte.
+
+The state of a set of enabled elements is the release of the request with the
+enabled elements applied to its files: the content of a file an element touches
+is the file before the revision with the `new` lines of each enabled hunk in
+the place of its `old` lines, or the whole file after the revision; every other
+file is that of the release. Without an element enabled the state is the
+release, the state before the revision; with every element it has the files of
+the revision on the paths split.
+
+Reader rule for the engine, after the combination rules:
+
+13. **Elements.** The engine rejects with `unsupported_realisation` an enabled
+    element of another history source than its own, and with
+    `invalid_manifest`: an element enabled together with a change of another
+    type, or with an element of another revision; a member that is missing, of
+    another type, or unknown; a revision the history does not hold by its full
+    identifier; a path the revision does not touch or that has no element; an
+    element that names lines of a file that is one element, or none of a file
+    cut into hunks; a range outside its file, or two ranges of one file that
+    overlap or stand in another order before the revision than after it;
+    enabled elements that would put a line without a line end inside a file,
+    not at its end; an added file whose blocking deletion is not enabled; and a
+    file that is not, in the release of the request, the file before the
+    revision. Nothing runs.
+
+Schema assertions for a document of 3.4: the realisation holds `type`,
+`source`, `revision`, and `path`, and `old` and `new` together or neither; each
+range holds `start`, at least 1, and `count`, at least 0; no other member. A
+document of 3.0 to 3.3 keeps the open form, so a minor version narrows nothing:
+a manifest of elements written under 3.3 is read and run under 3.4 as before.
