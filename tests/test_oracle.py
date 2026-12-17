@@ -12,9 +12,9 @@ repeats one by one on the fixed model; its last three commits changed no result.
 The fast tests check the published files: the renewed requests are those of the 3.3 archive with
 contract version 3.4, and those of the 2.0 archive with contract version 3.4, the engine version of
 the export path under Python 3.14.9, and the two ends of the new chain in place of release N and
-``ab5dc79``, and the archived files stay well formed; one of them checks the set-back against the 3.3
-archive, described below, on a small folder. The reproduction runs both requests and the
-walk on all 350 model points, and is skipped unless it is asked for: ``DELTARECON_ORACLE=1``.
+``ab5dc79``, and the archived files stay well formed. One fast test checks, on a small folder of its
+own, the set-back that the check against the 3.3 archive, described below, uses. The reproduction runs
+both requests and the walk on all 350 model points, and is skipped unless it is asked for: ``DELTARECON_ORACLE=1``.
 Besides the renewed hashes it checks every listed file against the 3.3 archive and every signature
 table against the three older archives. Against the 3.3 archive each listed file, the walk result
 included, with its contract version set back to ``3.3`` and every SHA-256 it references recomputed
@@ -279,10 +279,13 @@ def test_archive_holds_the_four_files_of_the_oracle_only(archive):
 
 
 def test_a_file_set_back_names_the_hashes_of_the_documents_it_references_set_back(tmp_path):
-    """The set-back of the 3.3 check on a small folder: a document that references a document in a
-    subfolder and a CSV file; set back to 3.4 it keeps its bytes."""
+    """The set-back of the 3.3 check on a small folder: a document that references a CSV file and a
+    document in a subfolder, which references a CSV file in its own folder; set back to 3.4 it keeps its
+    bytes."""
     (tmp_path / "state-00").mkdir()
-    response = {"contract_version": PUBLISHED_VERSION, "outcome": "succeeded"}
+    (tmp_path / "state-00" / "results.csv").write_bytes(b"model_point_id,period,quantity,value\n")
+    export = {"path": "results.csv", "sha256": sha256_bytes((tmp_path / "state-00" / "results.csv").read_bytes())}
+    response = {"contract_version": PUBLISHED_VERSION, "outcome": "succeeded", "export": {"artifact": export}}
     (tmp_path / "state-00" / "response.json").write_bytes(document_bytes(response))
     (tmp_path / "step-01.compare.deviations.csv").write_bytes(b"model_point_id,period,quantity,left,right\n")
     deviations = {"path": "step-01.compare.deviations.csv",
