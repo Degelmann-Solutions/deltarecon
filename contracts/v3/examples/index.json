@@ -610,9 +610,10 @@
       ],
       "rules": [
         "changes.md#revision-element-profile",
-        "changes.md#change-entry"
+        "changes.md#change-entry",
+        "README.md#deterministic-ordering"
       ],
-      "shows": "The elements of the second revision of reference/changes.derived.json, which adds the parameter claim_expense and reads the claim expense per death from it: a change manifest on the state before the revision with one element per hunk, each realised as a revision_element that names the revision, the path, and the lines before and after it, and holds no line of the file. The elements stand in the order of their paths; each has the one class of its path, parameter or code, and names no prerequisite, so any set of them may be enabled. The description names the path and the lines and quotes no line and no log message. A document of version 3.5, whose schema closes the shape of the type.",
+      "shows": "The elements of the second revision of reference/changes.derived.json, which adds the parameter claim_expense and reads the claim expense per death from it: a change manifest on the state before the revision with one element per hunk, each realised as a revision_element that names the revision, the path, and the lines before and after it, and holds no line of the file. The elements stand in the order of their paths, compared by Unicode code point; each has the one class of its path, parameter or code, and names no prerequisite, so any set of them may be enabled. The description names the path and the lines and quotes no line and no log message. A document of version 3.5, whose schema closes the shape of the type.",
       "documents": [
         {
           "path": "reference/changes.elements.json",

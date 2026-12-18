@@ -400,7 +400,8 @@ revision:
   with three lines of context. How the lines are matched is the writer's; one
   writer cuts the same revision in the same way, and another tool may cut a file
   at other lines.
-- The elements stand in the order of their files by path, then of their lines.
+- The elements stand in the order of their files by path, the paths compared
+  by Unicode code point, then of their lines.
   A deleted file whose path blocks an added one, the file `x` and the file
   `x/y`, stands before it, and the element that adds the file names it as its
   prerequisite. No element names a conflict.

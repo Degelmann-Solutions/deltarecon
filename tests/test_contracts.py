@@ -653,6 +653,27 @@ def test_readme_states_the_changes_from_3_4():
     assert "| `response` | Optional, since 3.5: the run response" in run_text
 
 
+def test_the_order_of_the_elements_compares_paths_by_code_point():
+    """Contract 3.5: the elements of a revision stand by the path of their file, the paths compared by Unicode code
+    point, which 3.4 left open; Deterministic ordering names a manifest of elements, and the case and the
+    capability of the elements cite it (``tests/test_elements.py`` pins the order the tool writes)."""
+    readme = " ".join((PACK / "README.md").read_text("utf-8").split())
+    changes = " ".join((PACK / "changes.md").read_text("utf-8").split())
+    assert "The elements stand in the order of their files by path, the paths compared by Unicode code point, then " \
+        "of their lines." in changes
+    ordering = readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0]
+    assert ("In a manifest of the elements of a revision: the elements by the path of their file, the paths compared "
+            "by Unicode code point, a deleted file whose path blocks an added one before the added file; the elements "
+            "of one file by their lines.") in ordering
+    section = readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0]
+    assert "The order of the elements of a revision: their paths are compared by Unicode code point, which 3.4 left " \
+        "open" in section
+    assert "README.md#deterministic-ordering" in case("element-manifest")["rules"]
+    assert "| Elements of a revision |" in (PACK / "README.md").read_text("utf-8")
+    capability = (PACK / "README.md").read_text("utf-8").split("| Elements of a revision |")[1].split("\n")[0]
+    assert "[Deterministic ordering](#deterministic-ordering)" in capability
+
+
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
     """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
     tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open."""
