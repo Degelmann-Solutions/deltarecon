@@ -104,13 +104,17 @@ def test_the_order_of_the_files_an_engine_returns_changes_nothing():
 
 def test_the_files_stand_by_path_compared_by_unicode_code_point():
     """``changes.md``, revision-element profile, and Deterministic ordering of the pack README: the elements stand
-    by the path of their file, compared by Unicode code point. A capital letter stands before a small one, ``a/z``
-    before ``a0`` (``/`` is U+002F, ``0`` U+0030), ``ä`` after ``b``, and U+FF21 before U+1F600, which an order by
-    UTF-16 code units would turn round; a collation by locale would order them otherwise."""
-    names = ["pack/\U0001F600", "pack/\uff21", "pack/\u00e4", "pack/b", "pack/a0", "pack/a/z", "pack/B"]
+    by the path of their file, the whole paths compared by Unicode code point, without normalization or case
+    folding. A capital letter stands before a small one; ``a.b`` before ``a/z`` (``.`` is U+002E, ``/`` U+002F),
+    which a comparison folder by folder would turn round; ``a/z`` before ``a0`` (``0`` is U+0030); ``ä`` written
+    as ``a`` and U+0308 before ``b``, and written as U+00E4 after it; U+FF21 before U+1F600, which an order by
+    UTF-16 code units would turn round. A collation by locale would order them otherwise."""
+    names = ["pack/\U0001F600", "pack/\uff21", "pack/\u00e4", "pack/b", "pack/a\u0308", "pack/a0", "pack/a/z",
+             "pack/a.b", "pack/B"]
     files = [changed(name, numbered(3), numbered(3, _2="x")) for name in names]
     assert [entry["realisation"]["path"] for entry in split(files_of(*files))] == [
-        "pack/B", "pack/a/z", "pack/a0", "pack/b", "pack/\u00e4", "pack/\uff21", "pack/\U0001F600"]
+        "pack/B", "pack/a.b", "pack/a/z", "pack/a0", "pack/a\u0308", "pack/b", "pack/\u00e4", "pack/\uff21",
+        "pack/\U0001F600"]
 
 
 def test_a_hunk_whose_lines_stand_twice_in_the_file_lands_at_its_own_place():

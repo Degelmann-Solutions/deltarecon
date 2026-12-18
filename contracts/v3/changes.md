@@ -400,11 +400,14 @@ revision:
   with three lines of context. How the lines are matched is the writer's; one
   writer cuts the same revision in the same way, and another tool may cut a file
   at other lines.
-- The elements stand in the order of their files by path, the paths compared
-  by Unicode code point, then of their lines.
-  A deleted file whose path blocks an added one, the file `x` and the file
-  `x/y`, stands before it, and the element that adds the file names it as its
-  prerequisite. No element names a conflict.
+- The elements stand in the order of their files by path, the whole paths,
+  `/` included, compared by Unicode code point as the engine gives them,
+  without normalization or case folding, and the elements of one file in the
+  order of their lines. A deleted file whose path blocks an added one, the file
+  `x` and the file `x/y`, stands before it: when its path comes after that of
+  the added file, it stands directly before the added file, several such by
+  path. The element that adds the file names it as its prerequisite. No element
+  names a conflict.
 - Each element has one class, that of its path, and a `description` that names
   its path and lines; it quotes no line and no log message. The writer names an
   element `<revision>:<path>:<number in the file>`, counted from 1; the id is

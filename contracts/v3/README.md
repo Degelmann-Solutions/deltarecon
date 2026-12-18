@@ -257,10 +257,15 @@ revision-element profile lacked:
   a change manifest of 3.5, with the row `revision-elements` of the
   [behaviour matrix](#behaviour-matrix) and the capability "Elements of a
   revision" of the [capability map](#capability-map).
-- The order of the elements of a revision: their paths are compared by
-  Unicode code point, which 3.4 left open, and
-  [Deterministic ordering](#deterministic-ordering) names a manifest of
-  elements.
+- The order of the elements of a revision, in the
+  [revision-element profile](changes.md#revision-element-profile) and under
+  [Deterministic ordering](#deterministic-ordering): the whole paths are
+  compared by Unicode code point, without normalization or case folding, and a
+  deleted file that blocks an added one and comes after it stands directly
+  before the added file. 3.4 left both open. The tool of 3.4 already wrote this
+  order, so every manifest of elements it wrote keeps it. No reader rule checks
+  the order beyond rule 4 of [changes.md](changes.md#change-entry), a
+  prerequisite before the change that names it.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
@@ -756,10 +761,12 @@ A writer orders its output as follows, so that the same content gives the same f
   Unicode code point; the references of a remainder entry by `value`, by
   Unicode code point, then by the byte hash of the artifact, then by the path
   of the artifact, a reference without an artifact first. See [changes.md](changes.md#derived-manifest).
-- In a manifest of the elements of a revision: the elements by the path of
-  their file, the paths compared by Unicode code point, a deleted file whose
-  path blocks an added one before the added file; the elements of one file by
-  their lines. See [changes.md](changes.md#revision-element-profile).
+- In a manifest of the elements of a revision, whose order is its application
+  order: the elements by the path of their file, the whole paths compared by
+  Unicode code point, without normalization or case folding; a deleted file
+  whose path blocks an added one and comes after it stands directly before the
+  added file, several such by path; the elements of one file by their lines.
+  See [changes.md](changes.md#revision-element-profile).
 - In a walk result: states, steps, and the revisions of a step in history order;
   contributions and totals in quantity order; the held kinds by name; findings in
   the order the walk meets them. See [localise.md](localise.md#walk-result).
@@ -899,7 +906,7 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. A table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
-| `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
+| `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
 | `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. A record or a document that breaks a reader rule is rejected with its diagnostic, among them `request_mismatch`, `stage_mismatch`, `result_mismatch`, `response_mismatch`, and `uncompared_model_point`, and no breakdown is written. | [compare.md](compare.md#breakdown-result) |
 
 ## Capability map

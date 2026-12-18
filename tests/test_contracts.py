@@ -654,23 +654,33 @@ def test_readme_states_the_changes_from_3_4():
 
 
 def test_the_order_of_the_elements_compares_paths_by_code_point():
-    """Contract 3.5: the elements of a revision stand by the path of their file, the paths compared by Unicode code
-    point, which 3.4 left open; Deterministic ordering names a manifest of elements, and the case and the
-    capability of the elements cite it (``tests/test_elements.py`` pins the order the tool writes)."""
-    readme = " ".join((PACK / "README.md").read_text("utf-8").split())
+    """Contract 3.5: the elements of a revision stand by the path of their file, the whole paths compared by Unicode
+    code point without normalization or case folding, a deleted file that blocks an added one and comes after it
+    directly before the added file, which 3.4 left open; Deterministic ordering names a manifest of elements, the
+    behaviour matrix row states the order, and the case and the capability of the elements cite it
+    (``tests/test_elements.py`` pins the order the tool writes)."""
+    text = (PACK / "README.md").read_text("utf-8")
+    readme = " ".join(text.split())
     changes = " ".join((PACK / "changes.md").read_text("utf-8").split())
-    assert "The elements stand in the order of their files by path, the paths compared by Unicode code point, then " \
-        "of their lines." in changes
+    assert ("The elements stand in the order of their files by path, the whole paths, `/` included, compared by "
+            "Unicode code point as the engine gives them, without normalization or case folding, and the elements of "
+            "one file in the order of their lines. A deleted file whose path blocks an added one, the file `x` and the "
+            "file `x/y`, stands before it: when its path comes after that of the added file, it stands directly before "
+            "the added file, several such by path.") in changes
     ordering = readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0]
-    assert ("In a manifest of the elements of a revision: the elements by the path of their file, the paths compared "
-            "by Unicode code point, a deleted file whose path blocks an added one before the added file; the elements "
-            "of one file by their lines.") in ordering
+    assert ("In a manifest of the elements of a revision, whose order is its application order: the elements by the "
+            "path of their file, the whole paths compared by Unicode code point, without normalization or case "
+            "folding; a deleted file whose path blocks an added one and comes after it stands directly before the "
+            "added file, several such by path; the elements of one file by their lines.") in ordering
     section = readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0]
-    assert "The order of the elements of a revision: their paths are compared by Unicode code point, which 3.4 left " \
-        "open" in section
+    for named in ("The order of the elements of a revision", "3.4 left both open", "The tool of 3.4 already wrote "
+                  "this order", "No reader rule checks the order beyond rule 4"):
+        assert named in section, named
+    row = text.split("| `revision-elements` |")[1].split("\n")[0]
+    assert ("the elements stand in the order of their paths, compared by Unicode code point, a deleted file that "
+            "blocks an added one before it, then of their lines") in row
     assert "README.md#deterministic-ordering" in case("element-manifest")["rules"]
-    assert "| Elements of a revision |" in (PACK / "README.md").read_text("utf-8")
-    capability = (PACK / "README.md").read_text("utf-8").split("| Elements of a revision |")[1].split("\n")[0]
+    capability = text.split("| Elements of a revision |")[1].split("\n")[0]
     assert "[Deterministic ordering](#deterministic-ordering)" in capability
 
 
