@@ -184,6 +184,8 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     assert list(document)[:6] == ["document", "contract_version", "stage", "run_id", "response", "release"]
     assert document["response"] == {"path": "response.json", "sha256": sha256_file(record.parent / "response.json")}
     assert (folder / document["response"]["path"]).read_bytes() == (record.parent / "response.json").read_bytes()
+    # Reader rule 23 of run.md: the response it names is the succeeded run whose members the document repeats.
+    assert response["outcome"] == "succeeded"
     earlier = {name: value for name, value in document.items() if name != "response"}
     assert not schema_errors({**earlier, "contract_version": "3.4"}, MODEL_POINT_TABLES)
     location, account = document["tables"]

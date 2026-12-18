@@ -550,15 +550,22 @@ Reader rules:
 22. Every value of a `number` column is the missing value or a number under the
     reader grammar of the number format, and every value of a `date` column is
     the missing value or a calendar date `YYYY-MM-DD`.
+23. Since 3.5: when the document holds `response`, the response it names is a
+    run response with the outcome `succeeded`, and its `stage`, `run_id`,
+    `release`, and `changes` are those of the document.
 
-A reader rejects a document that breaks rule 18 with `artifact_missing` or
-`artifact_hash_mismatch`, and one that breaks rules 19 to 22 with
+A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21
+reads the response. It rejects a document that breaks rule 18 with
+`artifact_missing` or `artifact_hash_mismatch`, one that breaks rule 23 with
+`response_mismatch`, and one that breaks rules 19 to 22 with
 `invalid_model_point_table`. A writer writes the document only when its tables
-pass them. No command of the tool reads a document of model point tables, so
-none applies rules 18 to 22 to one or gives `invalid_model_point_table`: the
-tool applies rules 19 to 22 to the tables an engine gives before it writes the
-document, and a [breakdown](compare.md#breakdown-result) asks the engine for
-the tables of each compared state. The rejected example
+pass them, and it takes `response` and the members the document repeats from
+one response, so that rule 23 holds. No command of the tool reads a document of
+model point tables, so none applies rules 18 to 23 to one or gives
+`invalid_model_point_table`: the tool applies rules 19 to 22 to the tables an
+engine gives before it writes the document, and a
+[breakdown](compare.md#breakdown-result) asks the engine for the tables of each
+compared state. The rejected example
 [negative/invalid-model-point-table/](examples/negative/invalid-model-point-table/)
 breaks rule 19. The document holds no time and no generated identifier, so the
 same state gives the same files. A [breakdown result](compare.md#breakdown-result)

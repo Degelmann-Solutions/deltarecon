@@ -830,8 +830,43 @@ def test_the_rejected_model_point_tables_break_the_rule_their_case_names():
         check_tables((first, further), ids, strict_json(path)["run_id"])
     check_tables((first, dataclasses.replace(further, links=("model_point_id",))), ids, strict_json(path)["run_id"])
     text = " ".join((PACK / "run.md").read_text("utf-8").split())
-    assert ("No command of the tool reads a document of model point tables, so none applies rules 18 to 22 to one "
+    assert ("No command of the tool reads a document of model point tables, so none applies rules 18 to 23 to one "
             "or gives `invalid_model_point_table`") in text
+
+
+def test_the_response_of_the_model_point_tables_is_the_run_they_repeat():
+    """Reader rule 23 of run.md, since 3.5: the response that ``response`` names has the outcome ``succeeded`` and
+    the ``stage``, ``run_id``, ``release``, and ``changes`` of the document, otherwise ``response_mismatch``; a
+    reader applies it after rule 18 and before rules 19 to 22. Every example that holds ``response`` keeps it."""
+    run_text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    rule = run_text.split(" 23. ")[1].split(" A reader applies rule 23 ")[0]
+    for named in ("`response`", "the outcome `succeeded`", "`stage`, `run_id`, `release`, and `changes` are those "
+                  "of the document"):
+        assert named in rule, named
+    assert ("A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21 reads the response. "
+            "It rejects a document that breaks rule 18 with `artifact_missing` or `artifact_hash_mismatch`, one that "
+            "breaks rule 23 with `response_mismatch`") in run_text
+    readme = (PACK / "README.md").read_text("utf-8")
+    row = readme.split("| `response_mismatch` |")[1].split("\n")[0]
+    assert "a document of model point tables names in `response` a response" in row
+    held = []
+    for example in cases():
+        for listed in example["documents"]:
+            path = EXAMPLES / listed["path"]
+            try:
+                document = json.loads(path.read_text("utf-8"))
+            except ValueError:  # a case whose file is no JSON holds no model point tables
+                continue
+            if not isinstance(document, dict) or document.get("document") != "model_point_tables" \
+                    or "response" not in document:
+                continue
+            document = strict_json(path)
+            response = strict_json(path.parent / document["response"]["path"])
+            assert response["document"] == "run_response" and response["outcome"] == "succeeded", path
+            for member in ("stage", "run_id", "release", "changes"):
+                assert response[member] == document[member], (path, member)
+            held.append(listed["path"])
+    assert set(held) == {"reference/full-run.model-points.json"}
 
 
 def test_the_element_example_is_a_manifest_of_the_elements_of_one_revision():
