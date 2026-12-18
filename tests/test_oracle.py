@@ -1,10 +1,9 @@
-"""The reproduction oracle: the two published run requests of the reference walk, under contract version
-3.5, and the SHA-256 of its walk result and of every signature table it writes, still those of the oracle
-published under contract version 3.4 until the walk under 3.5 renews them, so until then the reproduction
-below, which writes 3.5, does not give them; and the archives of the oracle of 2026-10-22, published under
-contract version 2.0, of the oracle of 2026-10-27, published under contract version 3.0, of the oracle of
-2026-10-28, published under contract version 3.1, of the oracle of 2026-11-10, published under contract
-version 3.3, and of the oracle of 2026-12-17, published under contract version 3.4.
+"""The reproduction oracle: the two published run requests of the reference walk and the SHA-256 of its
+walk result and of every signature table it writes, under contract version 3.5, and the archives of the
+oracle of 2026-10-22, published under contract version 2.0, of the oracle of 2026-10-27, published under
+contract version 3.0, of the oracle of 2026-10-28, published under contract version 3.1, of the oracle of
+2026-11-10, published under contract version 3.3, and of the oracle of 2026-12-17, published under contract
+version 3.4.
 
 The reference walk runs from the start commit of the reference chain of ``delib-history``, which
 holds release N on the fixed model, to the newer revision: 32 commits on the main line. The archived
@@ -14,19 +13,22 @@ repeats one by one on the fixed model; its last three commits changed no result.
 The fast tests check the published files: the renewed requests are those of the 3.4 archive with
 contract version 3.5, and those of the 2.0 archive with contract version 3.5, the engine version of
 the export path under Python 3.14.9, and the two ends of the new chain in place of release N and
-``ab5dc79``, and the archived files stay well formed. One fast test checks, on a small folder of its
-own, the set-back that the check against the 3.3 archive, described below, uses; another walks the stub
-history of the tests twice, written under 3.5 and under 3.3, and checks that the walk result and every
-signature table of the first, set back, are the files of the second. A further fast test ties the oracle
-to the writer: the published version and the version of both published requests are the contract version
+``ab5dc79``, and the archived files stay well formed. The published sums list the files of the 3.4
+archive in its order, each with a new digest. One fast test checks, on a small folder of its own, the
+set-back that the checks against the 3.4 and the 3.3 archive, described below, use; another walks the
+stub history of the tests twice, written under 3.5 and under 3.3, and checks that the walk result and
+every signature table of the first, set back, are the files of the second. A further fast test ties the
+oracle to the writer: the published version and the version of both published requests are the contract version
 the tool writes, so a change of that version renews the oracle in the same pull request. The reproduction runs
 both requests and the walk on all 350 model points, and is skipped unless it is asked for: ``DELTARECON_ORACLE=1``.
-Besides the renewed hashes it checks every listed file against the 3.3 archive and every signature
-table against the three older archives. Against the 3.3 archive each listed file, the walk result
-included, with its contract version set back to ``3.3`` and every SHA-256 it references recomputed
-from the documents so set back, hashes to the archived digest: 3.4 and 3.5 change nothing else in
-the documents of the walk. Against the 3.1 and the 3.0 archive each table, with its contract version set
-back to ``3.1`` or ``3.0``, hashes to the archived digest: no version after 3.0 changes a value or a
+Besides the published hashes it checks every listed file against the 3.4 and the 3.3 archive and every
+signature table against the three older archives. Against the 3.4 archive each listed file, the walk
+result included, with its contract version set back to ``3.4`` and every SHA-256 it references recomputed
+from the documents so set back, hashes to the archived digest: 3.5 changes nothing else in the documents
+of the walk. Against the 3.3 archive each listed file, set back to ``3.3`` in the same way, hashes to the
+archived digest: 3.4 and 3.5 change nothing else in the documents of the walk. Against the 3.1 and the
+3.0 archive each table, with its contract version set back to ``3.1`` or ``3.0``, hashes to the archived
+digest: no version after 3.0 changes a value or a
 period of a signature table. The 2.0 tables were built under 2.0, which paired values by policy
 month; the present tables carry projection periods. So each table is rebuilt in policy months from
 the deviation file of its step: every row's period gets back the first exported period of its model
@@ -155,13 +157,20 @@ def under_3_3(walk: Path, name: str) -> bytes:
     return set_back_deep(walk / name, "3.3")
 
 
+def under_3_4(walk: Path, name: str) -> bytes:
+    """The listed file ``name`` of ``walk`` under contract version 3.4, with every document it references."""
+    return set_back_deep(walk / name, "3.4")
+
+
 def archive_mismatches(walk: Path) -> list[str]:
-    """The listed files of ``walk`` that do not hash to the digest of an archive: every file, the walk
-    result included, under 3.3 against the archive of 2026-11-10, and every signature table rebuilt in
-    policy months under 2.0 against the archive of 2026-10-22, under 3.0 against that of 2026-10-27, and
-    under 3.1 against that of 2026-10-28."""
-    mismatches = [f"{ARCHIVE_3_3.name}/{name}" for name, digest in listed_hashes(ARCHIVE_3_3).items()
-                  if hashlib.sha256(under_3_3(walk, name)).hexdigest() != digest]
+    """The listed files of ``walk`` that do not hash to the digest of an archive: every file, the walk result
+    included, under 3.4 against the archive of 2026-12-17 and under 3.3 against that of 2026-11-10, and every
+    signature table rebuilt in policy months under 2.0 against the archive of 2026-10-22, under 3.0 against
+    that of 2026-10-27, and under 3.1 against that of 2026-10-28."""
+    mismatches = [f"{folder.name}/{name}"
+                  for folder, rebuild in ((ARCHIVE_3_4, under_3_4), (ARCHIVE_3_3, under_3_3))
+                  for name, digest in listed_hashes(folder).items()
+                  if hashlib.sha256(rebuild(walk, name)).hexdigest() != digest]
     for folder, rebuild in ((ARCHIVE, in_policy_months), (ARCHIVE_3_0, under_3_0), (ARCHIVE_3_1, under_3_1)):
         mismatches += [f"{folder.name}/{name}" for name, digest in tables(listed_hashes(folder)).items()
                        if hashlib.sha256(rebuild(walk, name)).hexdigest() != digest]
@@ -288,10 +297,10 @@ def test_published_sums_list_the_archived_signature_tables(archive):
     assert set(tables(listed_hashes())) == set(tables(listed_hashes(archive)))
 
 
-def test_the_published_hashes_differ_from_those_of_the_3_3_archive():
-    """3.4 stamps its version into every table and response, so no hash stays; the names stand in the
-    order of the archived file."""
-    published, archived = listed_hashes(), listed_hashes(ARCHIVE_3_3)
+def test_the_published_hashes_differ_from_those_of_the_3_4_archive():
+    """3.5 stamps its version into every table and response, so no hash stays; the published sums list the
+    names of the 3.4 archive in its order."""
+    published, archived = listed_hashes(), listed_hashes(ARCHIVE_3_4)
     assert list(published) == list(archived)
     assert all(published[name] != archived[name] for name in published)
 
@@ -304,9 +313,9 @@ def test_archive_holds_the_four_files_of_the_oracle_only(archive):
 
 
 def test_a_file_set_back_names_the_hashes_of_the_documents_it_references_set_back(tmp_path):
-    """The set-back of the 3.3 check on a small folder: a document that references a CSV file and a
-    document in a subfolder, which references a CSV file in its own folder; set back to the published version
-    it keeps its bytes."""
+    """The set-back of the 3.4 and the 3.3 check on a small folder: a document that references a CSV file and
+    a document in a subfolder, which references a CSV file in its own folder; set back to the published
+    version it keeps its bytes."""
     (tmp_path / "state-00").mkdir()
     (tmp_path / "state-00" / "results.csv").write_bytes(b"model_point_id,period,quantity,value\n")
     export = {"path": "results.csv", "sha256": sha256_bytes((tmp_path / "state-00" / "results.csv").read_bytes())}
@@ -362,7 +371,7 @@ def test_the_set_back_of_a_stub_walk_gives_the_walk_written_under_3_3(tmp_path):
                     reason="the reproduction of the reference walk runs on request: DELTARECON_ORACLE=1")
 def test_reference_walk_reproduces_every_published_hash(monkeypatch, tmp_path):
     """Run both published requests, walk between them with the profile, and check every hash, every
-    listed file against the 3.3 archive, and every signature table against the older archives."""
+    listed file against the 3.4 and the 3.3 archive, and every signature table against the older archives."""
     require_clone(CLONE, NEWER)
     monkeypatch.chdir(ROOT)
     records = []
@@ -379,10 +388,11 @@ def test_reference_walk_reproduces_every_published_hash(monkeypatch, tmp_path):
     hashes = listed_hashes()
     assert set(hashes) == written
     assert {name: hashlib.sha256((walk / name).read_bytes()).hexdigest() for name in hashes} == hashes
-    # Each listed file, with the contract version 3.3 written back into it and into every document it
-    # references, is the file of the 3.3 archive byte for byte; each table, with the contract version of
-    # an older archive written back, and rebuilt in policy months for the 2.0 archive, is the archived
+    # Each listed file, with the contract version 3.4 or 3.3 written back into it and into every document it
+    # references, is the file of the 3.4 or the 3.3 archive byte for byte; each table, with the contract version
+    # of an older archive written back, and rebuilt in policy months for the 2.0 archive, is the archived
     # table byte for byte. The member order is kept, so equal bytes mean equal fields.
     assert set(tables(listed_hashes(ARCHIVE))) == set(tables(listed_hashes(ARCHIVE_3_0))) == \
-        set(tables(listed_hashes(ARCHIVE_3_1))) == set(tables(listed_hashes(ARCHIVE_3_3))) == set(tables(hashes))
+        set(tables(listed_hashes(ARCHIVE_3_1))) == set(tables(listed_hashes(ARCHIVE_3_3))) == \
+        set(tables(listed_hashes(ARCHIVE_3_4))) == set(tables(hashes))
     assert archive_mismatches(walk) == []
