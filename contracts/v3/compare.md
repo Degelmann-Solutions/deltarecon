@@ -600,7 +600,9 @@ rules 8 to 13 above. Reader rules, since 3.5, for what it checks beyond them:
 15. Each response the compare request names has the outcome `succeeded` and
     the `run_id` the compare result names for its side. Otherwise the reader
     rejects with `response_mismatch`. A response that names another stage than
-    the record is rejected with `stage_mismatch`.
+    the record is rejected with `stage_mismatch`. The reader checks the left
+    response before the right one, and of each its stage before its outcome and
+    its `run_id`.
 16. Every model point of a row of the deviation file is one that both responses
     name in `model_points`. Otherwise the reader rejects with
     `uncompared_model_point` and names these model points in `model_point_ids`.

@@ -137,8 +137,9 @@ group of quantities that deviate for the same model points, the attributes of th
 number of compared model points that have a value of the deviating ones (a category value, or a value
 in the range of a number or a date, or no value when a deviating point has none), the fewest first;
 an attribute every compared point has such a value of is left out. It also names the attributes whose
-value differs between the two sides, and breaks the added and the removed model points down over the
-points of the newer and the older side. ``--attribute NAME`` adds, per group and per value of that
+value differs between the two sides, where a column whose kind differs between them counts as an
+attribute that each side has alone and so gives two entries, and breaks the added and the removed model
+points down over the points of the newer and the older side. ``--attribute NAME`` adds, per group and per value of that
 attribute, the compared points, the deviating ones, and per quantity the sum of right minus left over
 the deviation file. It prints the breakdown and states counts, values, and ranges only. The same
 comparison gives the same bytes.
@@ -147,7 +148,7 @@ An engine that does not offer ``model_point_tables``, tables that break a rule (
 that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link that
 is no text, a column without a declared kind, a first column that is not a key, a model point id of
 the run missing from the first table or held twice, a link column the first table lacks, a number or
-date that is not one), the record of another procedure, a comparison without the outcome
+date that is not one), the record of another procedure or a compare record whose own outcome is not
 ``compared``, a request or a compare result that does not sit beside the record of the comparison,
 and an attribute that the older side does not have, that is a key column, or that two tables have
 and that is given without its table are usage errors; a record or a document that breaks a reader

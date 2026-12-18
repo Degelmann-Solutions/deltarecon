@@ -24,8 +24,8 @@ both requests and the walk on all 350 model points, and is skipped unless it is 
 Besides the renewed hashes it checks every listed file against the 3.3 archive and every signature
 table against the three older archives. Against the 3.3 archive each listed file, the walk result
 included, with its contract version set back to ``3.3`` and every SHA-256 it references recomputed
-from the documents so set back, hashes to the archived digest: 3.4 changes nothing else in the
-documents of the walk. Against the 3.1 and the 3.0 archive each table, with its contract version set
+from the documents so set back, hashes to the archived digest: 3.4 and 3.5 change nothing else in
+the documents of the walk. Against the 3.1 and the 3.0 archive each table, with its contract version set
 back to ``3.1`` or ``3.0``, hashes to the archived digest: no version after 3.0 changes a value or a
 period of a signature table. The 2.0 tables were built under 2.0, which paired values by policy
 month; the present tables carry projection periods. So each table is rebuilt in policy months from

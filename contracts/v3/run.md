@@ -487,7 +487,7 @@ version 3.4, lists them for one run:
 | Member | Meaning |
 |---|---|
 | `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder in which the run stored its response, as there, also when `response` names a copy of the response in another folder; it is no artifact of this document. |
-| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. A document of 3.4 does not hold it. |
+| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. The artifact references the response itself holds, its export and the manifest of its `changes`, stay relative to the folder in which the run stored the response and do not resolve beside a copy. A document of 3.4 does not hold it. |
 | `tables` | The tables, the first one first. |
 | `name` | The name of a table: a lower-case identifier, unique within the document. |
 | `data` | The CSV file of the table, by artifact reference with its byte hash. |

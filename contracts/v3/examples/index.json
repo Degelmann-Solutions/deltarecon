@@ -553,7 +553,7 @@
         "README.md#csv-profile",
         "README.md#number-format"
       ],
-      "shows": "The model point tables of the full run of release N: one table, whose first column holds the model point id as a key, with the kind of every column. The release and the change set are those of the response; the file of the table holds the values as they stand in the release. A document of version 3.4.",
+      "shows": "The model point tables of the full run of release N: one table, whose first column holds the model point id as a key, with the kind of every column. The release and the change set are those of the response, which the member response names, full-run.response.json with its byte hash; the file of the table holds the values as they stand in the release. A document of version 3.5.",
       "documents": [
         {
           "path": "reference/full-run.model-points.json",
@@ -580,7 +580,7 @@
         "run.md#model-point-tables",
         "README.md#deterministic-ordering"
       ],
-      "shows": "The breakdown of the reference comparison by the attribute sex. Two model points are compared, MP-0002 also with periods on one side only; MP-0003 is removed. MP-0001 deviates in four quantities, which form one group; each of its values holds it alone among the two compared points. The detail sums right minus left per value of sex; the removed point is broken down over the three points of the full run. A document of version 3.4.",
+      "shows": "The breakdown of the reference comparison by the attribute sex. Two model points are compared, MP-0002 also with periods on one side only; MP-0003 is removed. MP-0001 deviates in four quantities, which form one group; each of its values holds it alone among the two compared points. The detail sums right minus left per value of sex; the removed point is broken down over the three points of the full run. A document of version 3.5.",
       "documents": [
         {
           "path": "reference/compare.breakdown.json",
@@ -610,8 +610,7 @@
       ],
       "rules": [
         "changes.md#revision-element-profile",
-        "changes.md#change-entry",
-        "README.md#deterministic-ordering"
+        "changes.md#change-entry"
       ],
       "shows": "The elements of the second revision of reference/changes.derived.json, which adds the parameter claim_expense and reads the claim expense per death from it: a change manifest on the state before the revision with one element per hunk, each realised as a revision_element that names the revision, the path, and the lines before and after it, and holds no line of the file. The elements stand in the order of their paths; each has the one class of its path, parameter or code, and names no prerequisite, so any set of them may be enabled. The description names the path and the lines and quotes no line and no log message. A document of version 3.5, whose schema closes the shape of the type.",
       "documents": [

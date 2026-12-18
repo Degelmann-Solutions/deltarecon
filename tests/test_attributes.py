@@ -9,14 +9,16 @@ of the search of 2026-10-23 is checked by hand on that local folder, which the r
 
 The reading of a compare record is checked as that of a run record: reader rule 16 on every document
 the record lists, rule 17 on its two release identities, in order, and a request or result outside the
-record's folder; and under reader rules 14 to 16 of the compare contract, each with its code: a compare result
-or deviation file the request does not name, a response that is not the succeeded run of its side, and a
-deviating model point that not both responses name, found before the engine is asked for a table. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
-also a table name, a column, columns, rows, or links of another type; how the CSV file writes a row of
-one missing value; the decimal comparison and the order of the attributes that differ between
-the sides, and a column whose kind differs, which is two attributes under contract 3.5; the least text of one decimal value as a range end and a detail value; the state of an
-enabled revision with a held kind through ``model-points``; the elements of a revision in the reference
-model; the rejection of ``model-points``; and an attribute two tables share.
+record's folder; and under reader rules 14 to 16 of the compare contract, each with its code: a compare
+result or deviation file the request does not name, a response that is not the succeeded run of its side,
+and a deviating model point that not both responses name, found before the engine is asked for a table.
+Further tests cover every fault ``check_tables`` refuses in the tables an engine gives, also a table name,
+a column, columns, rows, or links of another type; how the CSV file writes a row of one missing value; the
+decimal comparison and the order of the attributes that differ between the sides, and a column whose kind
+differs, which is two attributes under contract 3.5; the least text of one decimal value as a range end and
+a detail value; the state of an enabled revision with a held kind through ``model-points``; the elements of
+a revision in the reference model; the rejection of ``model-points``; an attribute two tables share; and
+that the examples of the pack, the element manifest included, are what the tool writes.
 """
 from __future__ import annotations
 
@@ -178,7 +180,7 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     for member in ("stage", "run_id", "release", "changes"):
         assert document[member] == response[member]
     # C3: the response is copied under its recorded name and referenced with the hash of its bytes, so a reader
-    # finds it from the document; set back to 3.4 without it, the document is the one of 3.4.
+    # finds it from the document; set back to 3.4 without it, the document passes the schema of 3.4.
     assert list(document)[:6] == ["document", "contract_version", "stage", "run_id", "response", "release"]
     assert document["response"] == {"path": "response.json", "sha256": sha256_file(record.parent / "response.json")}
     assert (folder / document["response"]["path"]).read_bytes() == (record.parent / "response.json").read_bytes()
@@ -602,8 +604,13 @@ def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
         {"table": "location", "attribute": "YearBuilt", "side": "right"},
     ]
     # The lines are those of the older side, where the column is a number.
-    assert {line["attribute"]: line["kind"] for line in document["groups"][0]["lines"]}.get("BuildingTIV") \
-        in (None, "number")
+    found = {line["attribute"]: line for line in document["groups"][0]["lines"]}
+    assert found["BuildingTIV"] == {"table": "location", "attribute": "BuildingTIV", "kind": "number", "points": 1,
+                                    "range": {"from": "6000", "to": "6000"}, "missing": False}
+    # The printout names the column once as only on the left side and once as only on the right side.
+    named = [" ".join(row.split()) for row in render(document, "compare") if "location.BuildingTIV" in row]
+    assert named == ["1 location.BuildingTIV 6000", "location.BuildingTIV only on the left side",
+                     "location.BuildingTIV only on the right side"]
 
 
 def test_added_and_removed_points_are_a_group_each(world):
@@ -870,18 +877,26 @@ def listed_reference(record: Path, role: str, **members) -> None:
 
 
 @pytest.mark.parametrize("fault, code", [
-    ("compare-id", "result_mismatch"), ("deviation-file", "result_mismatch"), ("failed-response", "response_mismatch"),
-    ("run-id", "response_mismatch"), ("response-stage", "stage_mismatch"),
-    ("uncompared-point", "uncompared_model_point")])
+    ("result-outcome", "result_mismatch"), ("compare-id", "result_mismatch"), ("deviation-file", "result_mismatch"),
+    ("failed-response", "response_mismatch"), ("run-id", "response_mismatch"), ("response-stage", "stage_mismatch"),
+    ("response-stage-and-run-id", "stage_mismatch"), ("uncompared-point", "uncompared_model_point")])
 def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(world, monkeypatch, capsys, fault, code):
-    """Reader rules 14 to 16 of the compare contract: a compare result of another compare id, a deviation file the
-    result does not name, a failed response, a response of another run id or of another stage, and a deviating
-    model point only the left response names are rejected with their code, exit status 1, before the engine is asked
-    for a table; nothing is written. Every edited document has its hash renewed, so the artifact rules pass."""
+    """Reader rules 14 to 16 of the compare contract: a compare result that is not compared or of another compare
+    id, a deviation file the result does not name, a failed response, a response of another run id or of another
+    stage, and a deviating model point only the left response names are rejected with their code, exit status 1,
+    before the engine is asked for a table; nothing is written. Of a response, rule 15 checks the stage before the
+    run id. Every edited document has its hash renewed, so the artifact rules pass."""
     record = comparison(world, {"2-4-7": 2}, ids=[point for point in IDS if point != "2-5-8"])
     result, request, deviations = (world / name for name in ("compare.result.json", "compare.request.json",
                                                              "compare.deviations.csv"))
-    if fault == "compare-id":
+    if fault == "result-outcome":  # a result of the request that is not compared, and so names no deviation file
+        result.write_bytes(document_bytes({
+            "document": "compare_result", "contract_version": CONTRACT_VERSION, "stage": "liability_cashflow",
+            "compare_id": stored(request)["compare_id"], "outcome": "incompatible",
+            "diagnostics": [{"code": "unit_mismatch", "message": "The two runs declare different units."}]}))
+        assert not schema_errors(stored(result), "compare.schema.json")
+        listed_reference(record, "result", sha256=sha256_file(result))
+    elif fault == "compare-id":
         result.write_bytes(document_bytes({**stored(result), "compare_id": "compare-other"}))
         listed_reference(record, "result", sha256=sha256_file(result))
     elif fault == "deviation-file":  # the same bytes under a name the result does not name
@@ -902,8 +917,10 @@ def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(wor
             response.update(outcome="failed", failed_model_points=[{"model_point_id": "2-4-7", "message": "x"}])
         elif fault == "run-id":
             response["run_id"] = "run-other"
-        else:
+        elif fault == "response-stage":
             response["stage"] = "other_stage"
+        else:
+            response.update(stage="other_stage", run_id="run-other")
         path.write_bytes(document_bytes(response))
         document = stored(request)
         document["left"]["response"]["sha256"] = sha256_file(path)
@@ -1102,3 +1119,25 @@ def test_the_examples_of_the_pack_are_what_the_tool_writes(tmp_path):
     breakdown(EXAMPLE / "compare.run-record.json", tmp_path / "breakdown.json", ExampleEngine(), repositories=EXAMPLE,
               attribute="sex")
     assert (tmp_path / "breakdown.json").read_bytes() == (EXAMPLE / "compare.breakdown.json").read_bytes()
+
+
+def test_the_element_example_of_the_pack_is_what_the_tool_writes(tmp_path):
+    """C8: the manifest of elements of the pack is the split the tool makes of the second revision of
+    ``changes.derived.json``: the files before it are those of the release, the files after it those of the release
+    with the two text patches of the claim expense of ``changes.json`` applied, as :class:`ExampleEngine` applies
+    them."""
+    from degelmann.deltarecon.derive import build_element_manifest
+    from degelmann.deltarecon.elements import split
+    from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles
+    example = stored(EXAMPLE / "changes.elements.json")
+    before, revision = (change["id"] for change in stored(EXAMPLE / "changes.derived.json")["changes"][:2])
+    enabled = [change for change in stored(EXAMPLE / "changes.json")["changes"]
+               if change["id"] in ("chg-claim-expense-parameter", "chg-claim-expense-rule")]
+    state = tmp_path / "release"
+    shutil.copytree(EXAMPLE / "release", state)
+    changes_contract.apply_changes(state, enabled, EXAMPLE)
+    files = RevisionFiles("git", before, revision, tuple(
+        ChangedFile(path, change_class, (EXAMPLE / "release" / path).read_bytes(), (state / path).read_bytes())
+        for path, change_class in (("parameters.csv", "parameter"), ("projection.rules", "code"))), ())
+    assert split(files) == example["changes"]
+    assert build_element_manifest(files, "liability_cashflow", example["base_release"]) == example

@@ -199,10 +199,11 @@ lacked:
   [compare.md](compare.md#deviation-file), a reader of a breakdown checks the
   compare result and the deviation file the record lists, the two responses
   the compare request names, and the model points of the deviation file. 3.4
-  stated no reader rule for these faults. A response of another stage is
-  rejected with `stage_mismatch`, and a record whose release identities are
-  not those of the two responses with `request_mismatch`, by rule 17 of
-  [run.md](run.md#run-record), as before.
+  stated no reader rule for these faults. A response of another stage, which
+  the tool of 3.4 rejected with `request_mismatch`, is now rejected with
+  `stage_mismatch` under rule 15; a record whose release identities are not
+  those of the two responses keeps `request_mismatch`, by rule 17 of
+  [run.md](run.md#run-record).
 - `differing` of a [breakdown result](compare.md#breakdown-result): in a
   document of 3.5 an attribute is its table, its column name, and its kind, so
   a column whose kind differs between the two runs gives two entries, one with
@@ -221,7 +222,9 @@ lacked:
   byte hash, so that reader rule 21 of [run.md](run.md#model-point-tables) can
   be applied from the document, and rule 18 checks its file. A document of 3.4
   does not hold it. `release` and `changes` stay relative to the folder in
-  which the run stored its response.
+  which the run stored its response, and so do the artifact references the
+  response itself holds, its export and the manifest of its `changes`: they do
+  not resolve beside a copy of it.
 - The order of the columns of a model point table: in the first table the
   model point id column first, then the other columns in the order of the
   source, see [Deterministic ordering](#deterministic-ordering). 3.4 said the
@@ -255,9 +258,9 @@ A 3.5 reader reads every document written under 3.4 as before. The replay of a
 run recorded under 3.4 with the outcome `error` writes its repeated response
 under 3.5; the two responses may differ in `contract_version` only. The
 examples of this pack carry `3.0` and stay valid, apart from the examples of
-the two document types of 3.4 and the manifest of elements, which carry `3.5`. A reader of 3.4 rejects a
-3.5 document with `unsupported_version`, since a reader accepts exactly the
-versions it implements.
+the two document types of 3.4 and the manifest of elements, which carry `3.5`.
+A reader of 3.4 rejects a 3.5 document with `unsupported_version`, since a
+reader accepts exactly the versions it implements.
 
 ### Changes from 3.3
 
@@ -894,7 +897,7 @@ by the sections named here and shown by at least one example.
 | Search | [localise.md, Search](localise.md#search); [localise.md, Reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder); [localise.md, Search result](localise.md#search-result) | `search-result` |
 | Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables`, `invalid-model-point-table` |
 | Breakdown | [compare.md, Breakdown result](compare.md#breakdown-result); [run.md, Model point tables](run.md#model-point-tables); [Deterministic ordering](#deterministic-ordering) | `breakdown-result` |
-| Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Combination rules](changes.md#combination-rules); [Deterministic ordering](#deterministic-ordering) | `element-manifest` |
+| Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Combination rules](changes.md#combination-rules) | `element-manifest` |
 
 ## Examples
 
@@ -903,7 +906,7 @@ no real portfolio and no real calculation.
 
 | Folder | Content |
 |---|---|
-| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. |
+| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`, and the model point tables name the response `full-run.response.json` in their member `response`, with its hash. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. |
 | [examples/opaque-identity/](examples/opaque-identity/) | A run whose release identity has no byte hash, whose time basis is the valuation year, whose model points are output groups, and which exports six of the eleven quantities. |
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |
