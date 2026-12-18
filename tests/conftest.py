@@ -653,6 +653,16 @@ def with_manifest(world: Path, entries: list[dict], enabled: list[str], folder: 
     return {"enabled": enabled, "manifest": {"path": "changes.json", "sha256": sha256_file(path)}}
 
 
+def revision_manifest(world: Path, ids, folder: str = "run") -> dict:
+    """Store a manifest of revisions beside the request, as ``derive`` writes it."""
+    entries = [{"id": i, "class": [], "description": i, "prerequisites": ids[k - 1:k] if k else [],
+                "conflicts": [], "realisation": {"type": "revision", "source": "git", "revision": i}}
+               for k, i in enumerate(ids)]
+    history = {"source": "git", "from": "rel", "to": ids[-1], "determines": ["input_data", "release_folder"],
+               "remainder": []}
+    return with_manifest(world, entries, [], folder, history=history)
+
+
 def rehash(folder: Path) -> None:
     """Make the stored response and record name the current bytes of the export."""
     digest = sha256_file(folder / "results.csv")

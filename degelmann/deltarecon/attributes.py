@@ -12,19 +12,22 @@ against the manifest beside the response as a run checks them, and the held kind
 (:func:`response_state`). Neither procedure runs a state.
 
 The tables an engine gives are checked before anything is written (:func:`check_tables`): table
-names are lower-case identifiers and unique; every column has a name, once per table, and one of the
-kinds ``category``, ``number``, ``date``, and ``key``; the first column of the first table is a key
-that holds the model point id, each id once, and every model point id of the response; a further
-table links by key columns that the first table also has. A number is decimal text under the reader
-grammar of the number format, a date ``YYYY-MM-DD``. A fault is the engine's and a usage error that
-names the table, the column, and the model point; nothing is written.
+names are lower-case identifiers and unique; the columns, the rows, and the links of a table are each a
+tuple or a list, and each link is a text; every column has a name, once per table, and one of the
+kinds ``category``, ``number``, ``date``, and ``key``; every row holds one text per column; the first
+table names no link, and its first column is a key that holds the model point id, never empty, each id
+once, and every model point id of the response; a further table names one or more links, each once, and
+each a key column of it and of the first table. A number is decimal text under the reader grammar of
+the number format, a date ``YYYY-MM-DD``. A fault is the engine's and a usage error that names the
+table, the column, and the model point; nothing is written.
 
 ``model-points`` (:func:`model_points`) reads the record of a succeeded run and writes, into a new
 folder, one CSV file per table, ``<name>.csv``, and the document ``model-points.json``.
 
-``breakdown`` (:func:`breakdown`) reads the record of a comparison with the outcome ``compared``, its
-compare result and its deviation file, and the model point tables of the states of both compared
-responses, and writes the breakdown result into a new file of an existing folder:
+``breakdown`` (:func:`breakdown`) reads the record of a comparison with the outcome ``compared`` under
+reader rules 15 to 17 of the run contract (:func:`read_comparison`), its request and its compare result,
+which sit beside the record, its deviation file, and the model point tables of the states of both
+compared responses, and writes the breakdown result into a new file of an existing folder:
 
 - The model points both responses hold are compared; a point the newer (right) response holds alone
   is added, one the older (left) response holds alone removed. A table may hold more points, such as
@@ -64,7 +67,7 @@ from . import changes as changes_contract
 from .compare import COMPARE_REQUEST, COMPARE_SCHEMA, read_result_deviations
 from .derive import new_file
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, check_artifact, check_document,
-                        read_document, sha256_bytes, validator, write_new)
+                        read_document, same_release, sha256_bytes, validator, write_new)
 from .export import csv_field, format_number, is_readable_number
 from .protocol import Engine, ModelPointTable, TableColumn, UsageError
 from .replay import listed_artifact, read_recorded_run
@@ -216,6 +219,14 @@ def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
         if table.name in names:
             raise UsageError(f"{where} hold the table {table.name} twice")
         names.append(table.name)
+        for member in ("columns", "rows", "links"):
+            value = getattr(table, member)
+            if not isinstance(value, (tuple, list)):
+                raise UsageError(f"the table {table.name} of {where} gives its {member} as {type(value).__name__}, "
+                                 "not as a tuple or a list")
+        for link in table.links:
+            if not isinstance(link, str):
+                raise UsageError(f"the table {table.name} of {where} names a link that is no text: {link!r}")
         columns = list(table.columns)
         if not columns:
             raise UsageError(f"the table {table.name} of {where} has no column")
@@ -359,9 +370,14 @@ class Comparison:
 
 
 def read_comparison(record_path: Path | str, stages) -> Comparison:
-    """Read the record of a comparison with the outcome ``compared``, its request, its result, its deviation
-    file under rules 8 to 13 of the compare contract, and the two responses its request names. The record of
-    another procedure or outcome is a usage error; a broken rule raises a :class:`Rejection`."""
+    """Read the record of a comparison with the outcome ``compared`` under rules 15 to 17 of the run contract,
+    as :func:`~degelmann.deltarecon.replay.read_recorded_run` reads the record of a run: every listed
+    artifact exists with its hash, the record and every document it lists (the request, the result, and the
+    signature table when it lists one) name one stage, and the record holds the release identities of the
+    two compared responses, left and right. Then its deviation file under rules 8 to 13 of the compare
+    contract, and the two responses its request names. The record of another procedure or outcome, and a
+    request or result that does not sit beside the record, are usage errors; a broken rule raises a
+    :class:`Rejection`."""
     record_path = Path(record_path).resolve()
     folder = record_path.parent
     if not record_path.is_file():
@@ -377,9 +393,14 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
     request_ref = listed_artifact(record["inputs"], "request", what="a comparison")
     result_ref = listed_artifact(record["outputs"], "result", what="a comparison")
     deviations_ref = listed_artifact(record["outputs"], "deviations", what="a comparison")
+    table_ref = listed_artifact(record["outputs"], "signature_table", required=False, what="a comparison")
+    if "/" in request_ref["path"] or "/" in result_ref["path"]:
+        raise UsageError("the request and the result of the comparison must sit beside its record")
     request = read_document(folder / request_ref["path"], COMPARE_REQUEST)
     result = read_document(folder / result_ref["path"], COMPARE_SCHEMA, "compare_result")
-    if request["stage"] != record["stage"] or result["stage"] != record["stage"]:  # rule 16
+    table = read_document(folder / table_ref["path"], COMPARE_SCHEMA, "signature_table") if table_ref else None
+    if any(document is not None and document["stage"] != record["stage"]
+           for document in (request, result, table)):  # rule 16
         raise Rejection("stage_mismatch", "The record and a document it lists name different stages.")
     if result["outcome"] != "compared" or result["compare_id"] != request["compare_id"] \
             or result["deviations"] != deviations_ref:
@@ -395,6 +416,10 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
             raise Rejection("request_mismatch", f"The {side} response is not the succeeded run the compare result "
                             "names.")
         sides[side] = (response, path.parent)
+    releases = record["releases"]  # rule 17
+    if len(releases) != 2 or not all(same_release(release, sides[side][0]["release"])
+                                     for release, side in zip(releases, ("left", "right"))):
+        raise Rejection("request_mismatch", "The record holds other release identities than the two compared runs.")
     return Comparison(record_path, request, result, rows,
                       {"result": result_ref["sha256"], "deviations": deviations_ref["sha256"]}, sides)
 
@@ -456,9 +481,10 @@ def lines_of(tables: PointTables, deviating: list[str], universe: list[str]) -> 
 
 
 def differing(left: PointTables, right: PointTables, compared: list[str]) -> list[dict]:
-    """The attributes whose value differs between the two sides for a compared point, with the number of such
-    points, in the column order of the older side; then, as a line with its side, each attribute one side has
-    alone: those of the older side in its order, then those of the newer side in its order."""
+    """In the column order of the older side: each attribute both sides have whose value differs between them
+    for a compared point, with the number of such points, and each attribute the older side has alone, with
+    its side ``left``; then each attribute the newer side has alone, with its side ``right``, in the column
+    order of the newer side (``contracts/v3/compare.md``, ``differing``)."""
     lines = []
     for position, (table, name, kind) in enumerate(left.attributes):
         other = right.position(table, name)

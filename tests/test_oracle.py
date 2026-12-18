@@ -13,7 +13,11 @@ The fast tests check the published files: the renewed requests are those of the 
 contract version 3.4, and those of the 2.0 archive with contract version 3.4, the engine version of
 the export path under Python 3.14.9, and the two ends of the new chain in place of release N and
 ``ab5dc79``, and the archived files stay well formed. One fast test checks, on a small folder of its
-own, the set-back that the check against the 3.3 archive, described below, uses. The reproduction runs
+own, the set-back that the check against the 3.3 archive, described below, uses; another walks the stub
+history of the tests twice, written under 3.4 and under 3.3, and checks that the walk result and every
+signature table of the first, set back, are the files of the second. A further fast test ties the oracle
+to the writer: the published version and the version of both published requests are the contract version
+the tool writes, so a change of that version renews the oracle in the same pull request. The reproduction runs
 both requests and the walk on all 350 model points, and is skipped unless it is asked for: ``DELTARECON_ORACLE=1``.
 Besides the renewed hashes it checks every listed file against the 3.3 archive and every signature
 table against the three older archives. Against the 3.3 archive each listed file, the walk result
@@ -48,11 +52,13 @@ import pytest
 
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.compare import first_periods, read_result_deviations
-from degelmann.deltarecon.documents import RUN_SCHEMA, document_bytes, parse_document, read_document, sha256_bytes
+from degelmann.deltarecon.documents import (CONTRACT_VERSION, RUN_SCHEMA, document_bytes, parse_document,
+                                            read_document, sha256_bytes)
 from degelmann.deltarecon.signature import signature_table
+from degelmann.deltarecon.walk import walk
 
-from conftest import (CLONE, NEWER, RELEASE_N, REPOSITORIES, ROOT, START, artifacts, export_coordinates, git,
-                      require_clone)
+from conftest import (CLONE, NEWER, RELEASE_N, REPOSITORIES, ROOT, START, WalkStub, artifacts, build,
+                      export_coordinates, git, record, require_clone, written_under)
 
 ORACLE = ROOT / "oracle"
 PUBLISHED_VERSION = "3.4"
@@ -301,6 +307,36 @@ def test_a_file_set_back_names_the_hashes_of_the_documents_it_references_set_bac
                                   "sha256": sha256_bytes(document_bytes({**response, "contract_version": "3.3"}))}}],
          "deviations": deviations})
     assert set_back_deep(tmp_path / WALK_RESULT, PUBLISHED_VERSION) == (tmp_path / WALK_RESULT).read_bytes()
+
+
+def test_the_oracle_carries_the_contract_version_the_tool_writes():
+    """A change of the contract version renews the oracle in the same pull request: the published version and
+    the version of both published requests are the one the tool writes."""
+    assert PUBLISHED_VERSION == CONTRACT_VERSION
+    for name in sorted(REQUESTS):
+        assert parse_document((ORACLE / name).read_bytes())["contract_version"] == CONTRACT_VERSION, name
+
+
+def test_the_set_back_of_a_stub_walk_gives_the_walk_written_under_3_3(tmp_path):
+    """The set-back of the 3.3 check on the documents the walk writes: the stub history walked once under the
+    published version and once under 3.3, each into a folder of its own; the walk result and every signature
+    table of the first, set back to 3.3 with every document it references, are the files of the second."""
+    folders = {}
+    for version in (PUBLISHED_VERSION, "3.3"):
+        world = tmp_path / version
+        world.mkdir()
+        build(world)
+        with written_under(version):
+            older = record(world, "w0", label="N", contract_version=version)
+            newer = record(world, "w4", label="N+1", contract_version=version)
+            assert walk(older, newer, world / "walk", WalkStub(), repositories=world).attributed
+        folders[version] = world / "walk"
+    first, second = folders[PUBLISHED_VERSION], folders["3.3"]
+    written = {folder: sorted(path.name for path in folder.glob("*.signature-table.json")) for folder in (first, second)}
+    assert written[first] and written[first] == written[second]
+    for name in [WALK_RESULT] + written[first]:
+        assert parse_document((second / name).read_bytes())["contract_version"] == "3.3", name
+        assert set_back_deep(first / name, "3.3") == (second / name).read_bytes(), name
 
 
 @pytest.mark.skipif(os.environ.get("DELTARECON_ORACLE") != "1",

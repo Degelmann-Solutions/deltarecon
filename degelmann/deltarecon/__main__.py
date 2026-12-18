@@ -142,11 +142,15 @@ the deviation file. It prints the breakdown and states counts, values, and range
 comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (a table name that is no
-lower-case identifier, a column without a declared kind, a first column that is not a key, a model
-point id of the run missing from the first table or held twice, a link column the first table lacks, a
-number or date that is not one), the record of another procedure, a comparison without the outcome
-``compared``, and an attribute the older side does not have are usage errors; a record or a document
-that breaks a reader rule is rejected with its diagnostic. Nothing is written then.
+lower-case identifier, columns, rows, or links that are not a tuple or a list, a link that is no text, a
+column without a declared kind, a first column that is not a key, a model point id of the run missing
+from the first table or held twice, a link column the first table lacks, a number or date that is not
+one), the record of another procedure, a comparison without the outcome ``compared``, a request or a
+compare result that does not sit beside the record of the comparison, and an attribute the older side
+does not have are usage errors; a record or a document that breaks a reader rule is rejected with its
+diagnostic, among them a compare record whose release identities are not those of the two compared
+responses (``request_mismatch``) and a signature table of another stage (``stage_mismatch``). Nothing is
+written then.
 
 ``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else

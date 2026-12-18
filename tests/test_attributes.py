@@ -6,7 +6,10 @@ composite id, and a table of accounts links to it by two keys, with several rows
 model's operation is checked on the start commit of the reference chain, on a state with an enabled
 revision and a held kind, with text patches, and on a release of another engine version; the row
 "Element manifest written under 3.3" is in ``test_elements.py``. The success signal, the comparisons of
-the search of 2026-10-23, is checked on that local folder and recorded in the plan.
+the search of 2026-10-23, is checked on that local folder and recorded in the plan. The rows of the plan
+"Hold the breakdown to the reader rules and close the test gaps of the retrospective" (reader rules 16
+and 17 on the compare record, a request or result beside it, tables that are no sequence) and its test
+gaps T1 to T6 and T8 are here as well; T7 is in ``test_elements.py``, T9 in ``test_oracle.py``.
 """
 from __future__ import annotations
 
@@ -29,7 +32,8 @@ from degelmann.deltarecon.protocol import (LIABILITY_CASHFLOW, ModelPointTable, 
                                            UsageError)
 
 from conftest import (EXAMPLES, LAPSE_TABLE, POINT_TABLE, REPOSITORIES, START, StubEngine, change, cli, committed,
-                      folder_hashes, patch_text, run_stub, stored, stub_request, text, with_manifest, written_under)
+                      folder_hashes, patch_text, revision_manifest, run_stub, stored, stub_request, text,
+                      with_manifest, written_under)
 
 ANZAHL, CASH = "Anzahl Verträge", "Netto-Cashflow"
 
@@ -191,6 +195,32 @@ def test_model_points_names_a_text_patch_of_a_table(world):
     assert (world / "points" / "location.csv").read_text("utf-8") == patched
 
 
+def test_model_points_asks_for_the_state_of_an_enabled_revision_with_a_held_kind(world):
+    """The state of a run reaches the engine through ``model-points``: the enabled revision ``w1`` and the held
+    kind ``input_data``. The tables are those of ``w1``; the held points those of the release, which ``w1``
+    would leave without 2-5-8."""
+    release = world / "rel-base"
+    release.mkdir()
+    (release / "points.csv").write_text(points(), "utf-8")
+    (release / "params.csv").write_text((world / "rel" / "params.csv").read_text("utf-8"), "utf-8")
+    (release / "location.csv").write_text(LOCATION, "utf-8")
+    revision = world / "w1"
+    revision.mkdir()
+    (revision / "points.csv").write_text(points(ids=IDS[:-1]), "utf-8")
+    (revision / "params.csv").write_text((world / "rel" / "params.csv").read_text("utf-8"), "utf-8")
+    moved = LOCATION.replace("2-5-8,2,5,8,FR", "2-5-8,2,5,8,IT")
+    (revision / "location.csv").write_text(moved, "utf-8")
+    changes = {**revision_manifest(world, ["w1"]), "enabled": ["w1"], "hold": ["input_data"]}
+    identity = {"label": "N", "references": StubEngine.references(release, "rel-base")}
+    result, _ = run_stub(world, stub_request(world, release=identity, changes=changes), TableEngine())
+    assert result.outcome == "succeeded", result.response
+    assert [point["model_point_id"] for point in result.response["model_points"]] == IDS
+    engine = TableEngine()
+    model_points(result.record_path, world / "points", engine, repositories=world)
+    assert [entry["id"] for entry in engine.received] == ["w1"] and engine.held == {"input_data"}
+    assert (world / "points" / "location.csv").read_text("utf-8") == moved
+
+
 @pytest.mark.parametrize("fault, message", [
     ("missing-id", "lacks the model point 2-5-8 of the run"),
     ("repeated-id", "holds the model point 1-1-1 twice"),
@@ -202,6 +232,26 @@ def test_model_points_names_a_text_patch_of_a_table(world):
     ("not-a-number", "holds '1,5' in the column BuildingTIV for the model point 1-2-3, which is not a number"),
     ("not-a-date", "holds '2020-02-30' in the column LocInceptionDate for the model point 2-4-7, which is not a date"),
     ("linked-not-a-number", "holds 'many' in the column LayerLimit for the model point 2-4-7, which is not a number"),
+    ("repeated-table", "hold the table account twice"),
+    ("repeated-column", "the table location of the model point tables the engine gives for the run run-faulty holds "
+                        "the column CountryCode twice"),
+    ("short-row", "the row 4 of the table location of the model point tables the engine gives for the run run-faulty "
+                  "does not hold one text per column"),
+    ("first-links", "the first table location of the model point tables the engine gives for the run run-faulty names "
+                    "links"),
+    ("no-link", "the table account of the model point tables the engine gives for the run run-faulty names no link"),
+    ("link-of-further-only", "links by the column 'PolNumber', which is not a key column of it and of the first table "
+                             "location"),
+    ("empty-id", "the first table location of the model point tables the engine gives for the run run-faulty holds a "
+                 "row without a model point id"),
+    ("columns-not-a-sequence", "the table location of the model point tables the engine gives for the run run-faulty "
+                               "gives its columns as NoneType, not as a tuple or a list"),
+    ("rows-not-a-sequence", "the table location of the model point tables the engine gives for the run run-faulty "
+                            "gives its rows as NoneType, not as a tuple or a list"),
+    ("links-not-a-sequence", "the table account of the model point tables the engine gives for the run run-faulty "
+                             "gives its links as NoneType, not as a tuple or a list"),
+    ("link-not-a-text", "the table account of the model point tables the engine gives for the run run-faulty names a "
+                        "link that is no text: ['PortNumber']"),
 ])
 def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(world, monkeypatch, capsys, fault,
                                                                                message):
@@ -211,6 +261,7 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
     def edit(tables):
         location, account = tables
         columns, rows = list(location.columns), [list(row) for row in location.rows]
+        whole, further = {}, ()  # members of the location table given as they are; tables after the account
         if fault == "missing-id":
             rows = rows[:-1]
         elif fault == "repeated-id":
@@ -229,11 +280,34 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
             rows[2][7] = "1,5"
         elif fault == "not-a-date":
             rows[6][8] = "2020-02-30"
-        else:
+        elif fault == "linked-not-a-number":
             account = dataclasses.replace(account, rows=account.rows[:4] + (("2", "4", "P5", "QQ1", "many"),)
                                           + account.rows[5:])
-        location = dataclasses.replace(location, columns=tuple(columns), rows=tuple(tuple(r) for r in rows))
-        return location, account
+        elif fault == "repeated-table":
+            further = (account,)
+        elif fault == "repeated-column":
+            columns[5] = TableColumn("CountryCode", "category")  # OccupancyCode named as the column before it
+        elif fault == "short-row":
+            rows[3] = rows[3][:-1]
+        elif fault == "first-links":
+            whole["links"] = ("PortNumber",)
+        elif fault == "no-link":
+            account = dataclasses.replace(account, links=())
+        elif fault == "link-of-further-only":  # a key of the accounts, but no column of the locations
+            account = dataclasses.replace(account, links=("PortNumber", "PolNumber"))
+        elif fault == "empty-id":
+            rows[0][0] = ""
+        elif fault == "columns-not-a-sequence":
+            whole["columns"] = None
+        elif fault == "rows-not-a-sequence":
+            whole["rows"] = None
+        elif fault == "links-not-a-sequence":
+            account = dataclasses.replace(account, links=None)
+        elif fault == "link-not-a-text":
+            account = dataclasses.replace(account, links=(["PortNumber"], "AccNumber"))
+        location = dataclasses.replace(location, **{"columns": tuple(columns), "rows": tuple(tuple(r) for r in rows),
+                                                    **whole})
+        return (location, account, *further)
 
     monkeypatch.setattr(TableEngine, "edit", staticmethod(edit))
     capsys.readouterr()
@@ -360,6 +434,23 @@ def test_a_point_without_a_linked_row_has_the_missing_value(world):
     assert printed[-1].startswith("A model point with several rows in a linked table counts when one of its rows")
 
 
+def test_a_range_end_and_a_detail_value_are_the_least_text_of_their_decimal_value(world, monkeypatch):
+    """Of several texts of one decimal value, a range end and a detail value hold the least by code point: on the
+    older side 1-1-2 has ``5e3``, seen first, and 2-3-5 ``5000``; both read ``5000``."""
+    def edit(tables):
+        location, account = tables
+        rows = tuple(row[:7] + ("5e3",) + row[8:] if row[0] == "1-1-2" else row for row in location.rows)
+        return dataclasses.replace(location, rows=rows), account
+
+    monkeypatch.setattr(TableEngine, "edit", staticmethod(edit))
+    document = broken_down(world, comparison(world, {"1-1-2": 2, "2-3-5": 2}), attribute="BuildingTIV")
+    (group,) = document["groups"]
+    line = next(line for line in group["lines"] if line["attribute"] == "BuildingTIV")
+    assert line["range"] == {"from": "5000", "to": "5000"} and line["points"] == 2
+    assert [(entry["value"], entry["points"], entry["deviating"]) for entry in group["detail"]] == [
+        ("1000", 1, 0), ("2e3", 1, 0), ("4000", 1, 0), ("5000", 2, 2), ("6000", 1, 0), ("7000", 1, 0), (None, 1, 0)]
+
+
 def test_input_data_that_differ_between_the_sides_are_named(world):
     """CAP-2: the occupancy of one location and the limit of one account differ, and a column stands on the
     newer side only: a line each, with the number of points or with the side."""
@@ -379,6 +470,21 @@ def test_input_data_that_differ_between_the_sides_are_named(world):
     assert "input data that differ between the two sides, for the compared model points:" in printed
     assert any("location.YearBuilt" in row and row.endswith("  only on the right side") for row in printed), \
         printed
+
+
+def test_differing_compares_numbers_by_value_and_keeps_the_column_order_of_the_older_side(world):
+    """On the newer side the limit of 2-4-7 is written ``300000.0``, the same decimal value, and not named; the
+    currency stands on the older side alone, and the peril of the account 1-2 differs. The currency, the last
+    column of the first table, stands before the peril of the linked table: the column order of the older
+    side, also for an attribute that side has alone."""
+    location = LOCATION.replace(",LocCurrency\n", "\n").replace(",USD\n", "\n")
+    account = ACCOUNT.replace(",300000\n", ",300000.0\n").replace("1,2,P3,WTC", "1,2,P3,QQ1")
+    assert account.count("300000.0") == 2 and "LocCurrency" not in location
+    document = broken_down(world, comparison(world, {"2-4-7": 2}, location=location, account=account))
+    assert document["differing"] == [
+        {"table": "location", "attribute": "LocCurrency", "side": "left"},
+        {"table": "account", "attribute": "AccPeril", "points": 2},  # 1-2-3 and 1-2-4
+    ]
 
 
 def test_added_and_removed_points_are_a_group_each(world):
@@ -448,6 +554,30 @@ def test_a_breakdown_by_one_attribute_sums_the_differences_per_value(world, monk
         assert cli(monkeypatch, "breakdown", record, "--output", world / f"{name}.json", "--attribute", name,
                    "--repositories", world, "--engine", "test_attributes:TableEngine") == 2
         assert message in capsys.readouterr().err and not (world / f"{name}.json").exists()
+
+
+def test_an_attribute_two_tables_share_is_named_with_its_table(world, monkeypatch, capsys):
+    """The peril of the accounts named ``CountryCode``, as the country of the locations: ``--attribute
+    CountryCode`` names both tables and writes nothing; ``location.CountryCode`` breaks down by the country."""
+    def edit(tables):
+        location, account = tables
+        columns = tuple(TableColumn("CountryCode", column.kind) if column.name == "AccPeril" else column
+                        for column in account.columns)
+        return location, dataclasses.replace(account, columns=columns)
+
+    monkeypatch.setattr(TableEngine, "edit", staticmethod(edit))
+    record = comparison(world, {point: 2 for point in DE})
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "shared.json", "--attribute", "CountryCode",
+               "--repositories", world, "--engine", "test_attributes:TableEngine") == 2
+    assert ("error: the attribute CountryCode stands in the tables location, account; name it as "
+            "<table>.CountryCode") in capsys.readouterr().err
+    assert not (world / "shared.json").exists()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "country.json", "--attribute",
+               "location.CountryCode", "--repositories", world, "--engine", "test_attributes:TableEngine") == 0
+    document = stored(world / "country.json")
+    assert document["attribute"] == {"table": "location", "name": "CountryCode", "kind": "category"}
+    assert [entry["value"] for entry in document["groups"][0]["detail"]] == ["DE", "FR", "US"]
 
 
 def test_the_sum_of_a_value_is_the_exact_sum_rounded_once():
@@ -531,6 +661,81 @@ def test_a_broken_record_is_rejected_and_nothing_is_written(world, monkeypatch, 
     assert not (world / "out.json").exists()
 
 
+def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypatch, capsys):
+    record = side(world, "tampered")
+    export = record.parent / "results.csv"
+    export.write_bytes(export.read_bytes() + b"1-1-1,9,Netto-Cashflow,1\n")
+    capsys.readouterr()
+    assert cli(monkeypatch, "model-points", record, "--output", world / "points", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 1
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "model-points: rejected", "diagnostic: artifact_hash_mismatch: The file results.csv has another hash than "
+        "stated."]
+    assert not (world / "points").exists()
+
+
+@pytest.mark.parametrize("edit", ["label", "reference", "left-out"])
+def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, capsys, edit):
+    """Reader rule 17: the record of a comparison holds the release identities of the two compared runs, the left
+    one first. No document hashes the record, so an edited record passes rule 15."""
+    record = comparison(world, {"2-4-7": 2})
+    document = stored(record)
+    releases = document["releases"]
+    assert [release["references"][0]["value"] for release in releases] == ["rel-left", "rel-right"]
+    if edit == "label":
+        releases[1]["label"] = "N+1"
+    elif edit == "reference":
+        releases[0]["references"][0]["value"] = "rel-right"
+    elif edit == "left-out":
+        document["releases"] = releases[:1]
+    record.write_bytes(document_bytes(document))
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 1
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "breakdown: rejected", "diagnostic: request_mismatch: The record holds other release identities than the "
+        "two compared runs."]
+    assert not (world / "out.json").exists()
+
+
+@pytest.mark.parametrize("role, listed", [("request", "inputs"), ("result", "outputs")])
+def test_a_request_or_result_in_a_subfolder_of_the_record_is_a_usage_error(world, monkeypatch, capsys, role, listed):
+    """The request and the result sit beside the record, as for the record of a run: one in a subfolder, which the
+    record lists with its hash, ends with ``error:``, exit status 2, and nothing is written."""
+    record = comparison(world, {"2-4-7": 2})
+    document = stored(record)
+    (artifact,) = [entry["artifact"] for entry in document[listed] if entry["role"] == role]
+    (world / "sub").mkdir()
+    (world / artifact["path"]).rename(world / "sub" / artifact["path"])
+    artifact["path"] = f"sub/{artifact['path']}"
+    record.write_bytes(document_bytes(document))
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 2
+    assert capsys.readouterr().err.startswith(
+        "error: the request and the result of the comparison must sit beside its record")
+    assert not (world / "out.json").exists()
+
+
+def test_a_signature_table_of_another_stage_is_rejected(world, monkeypatch, capsys):
+    """Reader rule 16 covers every document the record lists, the signature table included; its hash in the
+    record is renewed, so rule 15 passes."""
+    record = comparison(world, {"2-4-7": 2})
+    document = stored(record)
+    (artifact,) = [entry["artifact"] for entry in document["outputs"] if entry["role"] == "signature_table"]
+    path = world / artifact["path"]
+    path.write_bytes(document_bytes({**stored(path), "stage": "other_stage"}))
+    artifact["sha256"] = sha256_file(path)
+    record.write_bytes(document_bytes(document))
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 1
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "breakdown: rejected", "diagnostic: stage_mismatch: The record and a document it lists name different "
+        "stages."]
+    assert not (world / "out.json").exists()
+
+
 # --- the reference model ------------------------------------------------------------------------
 
 
@@ -606,6 +811,20 @@ def test_the_reference_model_gives_the_table_of_a_walk_state():
     (held,) = reference_tables(reference_release(), enabled, hold=frozenset({"input_data"}))
     assert moved.rows == expected_rows(source_table(revision)) != held.rows
     assert held.rows == expected_rows(source_table())
+
+
+def test_the_reference_model_gives_the_table_with_the_elements_of_a_revision_enabled():
+    """CAP-1, elements: every element of ``2d05ecf`` on the table enabled on the start commit, whose table is that
+    of the revision's parent ``54b4bca``, gives the table of ``2d05ecf``."""
+    from degelmann.deltarecon.elements import split
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    revision, parent = "2d05ecfae6aeb0100eeecbf860debb2ce42e79b2", "54b4bcac9cb6d2966da6860f485fbd05df6200cd"
+    assert committed(POINT_TABLE, parent) == committed(POINT_TABLE)
+    entries = split(ReferenceModel(1).revision_files("liability_cashflow", revision, REPOSITORIES))
+    elements = [entry for entry in entries if entry["realisation"]["path"] == POINT_TABLE]
+    assert len(elements) > 1  # one per hunk of the table
+    (table,) = reference_tables(reference_release(), elements)
+    assert table.rows == expected_rows(source_table(revision)) != expected_rows(source_table())
 
 
 def test_the_reference_model_reads_the_table_from_a_patched_tree(tmp_path):
