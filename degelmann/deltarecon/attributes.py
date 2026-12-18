@@ -11,10 +11,10 @@ The state of a run is that of its response: the release, the enabled changes of 
 against the manifest beside the response as a run checks them, and the held kinds
 (:func:`response_state`). Neither procedure runs a state.
 
-The tables an engine gives are checked before anything is written (:func:`check_tables`): table
-names are lower-case identifiers and unique; the columns, the rows, and the links of a table are each a
-tuple or a list, and each link is a text; every column has a name, once per table, and one of the
-kinds ``category``, ``number``, ``date``, and ``key``; every row holds one text per column; the first
+The tables an engine gives are checked before anything is written (:func:`check_tables`): table names
+are lower-case identifiers and unique; the columns, the rows, and the links of a table are each a tuple
+or a list, and each link is a text; every column has a name, once per table, and one of the kinds
+``category``, ``number``, ``date``, and ``key``; every row is a tuple of one text per column; the first
 table names no link, and its first column is a key that holds the model point id, never empty, each id
 once, and every model point id of the response; a further table names one or more links, each once, and
 each a key column of it and of the first table. A number is decimal text under the reader grammar of
@@ -243,8 +243,10 @@ def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
                 raise UsageError(f"the column {column.name} of the table {table.name} of {where} has no declared kind "
                                  f"or an unknown one, {column.kind!r}; a kind is one of {', '.join(KINDS)}")
         for number, row in enumerate(table.rows, start=1):
-            if not isinstance(row, tuple) or len(row) != len(columns) \
-                    or not all(isinstance(value, str) for value in row):
+            if not isinstance(row, tuple):
+                raise UsageError(f"the row {number} of the table {table.name} of {where} is of the type "
+                                 f"{type(row).__name__}, not a tuple")
+            if len(row) != len(columns) or not all(isinstance(value, str) for value in row):
                 raise UsageError(f"the row {number} of the table {table.name} of {where} does not hold one text per "
                                  "column")
     first = tables[0]

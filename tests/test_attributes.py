@@ -6,10 +6,15 @@ composite id, and a table of accounts links to it by two keys, with several rows
 model's operation is checked on the start commit of the reference chain, on a state with an enabled
 revision and a held kind, with text patches, and on a release of another engine version; the row
 "Element manifest written under 3.3" is in ``test_elements.py``. The success signal, the comparisons of
-the search of 2026-10-23, is checked on that local folder and recorded in the plan. The rows of the plan
-"Hold the breakdown to the reader rules and close the test gaps of the retrospective" (reader rules 16
-and 17 on the compare record, a request or result beside it, tables that are no sequence) and its test
-gaps T1 to T6 and T8 are here as well; T7 is in ``test_elements.py``, T9 in ``test_oracle.py``.
+the search of 2026-10-23, is checked on that local folder and recorded in the plan.
+
+The reading of a compare record is checked as that of a run record: reader rule 16 on every document
+the record lists, rule 17 on its two release identities, in order, and a request or result outside the
+record's folder. Further tests cover every fault of the tables an engine gives, also columns, rows, or
+links that are no sequence; the decimal comparison and the order of the attributes that differ between
+the sides; the least text of one decimal value as a range end and a detail value; the state of an
+enabled revision with a held kind through ``model-points``; the elements of a revision in the reference
+model; the rejection of ``model-points``; and an attribute two tables share.
 """
 from __future__ import annotations
 
@@ -252,6 +257,8 @@ def test_model_points_asks_for_the_state_of_an_enabled_revision_with_a_held_kind
                              "gives its links as NoneType, not as a tuple or a list"),
     ("link-not-a-text", "the table account of the model point tables the engine gives for the run run-faulty names a "
                         "link that is no text: ['PortNumber']"),
+    ("row-not-a-tuple", "the row 1 of the table location of the model point tables the engine gives for the run "
+                        "run-faulty is of the type list, not a tuple"),
 ])
 def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(world, monkeypatch, capsys, fault,
                                                                                message):
@@ -305,6 +312,8 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
             account = dataclasses.replace(account, links=None)
         elif fault == "link-not-a-text":
             account = dataclasses.replace(account, links=(["PortNumber"], "AccNumber"))
+        elif fault == "row-not-a-tuple":
+            whole["rows"] = (list(location.rows[0]),) + location.rows[1:]
         location = dataclasses.replace(location, **{"columns": tuple(columns), "rows": tuple(tuple(r) for r in rows),
                                                     **whole})
         return (location, account, *further)
@@ -674,7 +683,7 @@ def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypa
     assert not (world / "points").exists()
 
 
-@pytest.mark.parametrize("edit", ["label", "reference", "left-out"])
+@pytest.mark.parametrize("edit", ["label", "reference", "left-out", "swapped"])
 def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, capsys, edit):
     """Reader rule 17: the record of a comparison holds the release identities of the two compared runs, the left
     one first. No document hashes the record, so an edited record passes rule 15."""
@@ -688,6 +697,8 @@ def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, 
         releases[0]["references"][0]["value"] = "rel-right"
     elif edit == "left-out":
         document["releases"] = releases[:1]
+    elif edit == "swapped":
+        document["releases"] = releases[::-1]
     record.write_bytes(document_bytes(document))
     capsys.readouterr()
     assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
@@ -717,12 +728,14 @@ def test_a_request_or_result_in_a_subfolder_of_the_record_is_a_usage_error(world
     assert not (world / "out.json").exists()
 
 
-def test_a_signature_table_of_another_stage_is_rejected(world, monkeypatch, capsys):
-    """Reader rule 16 covers every document the record lists, the signature table included; its hash in the
-    record is renewed, so rule 15 passes."""
+@pytest.mark.parametrize("role, listed", [("request", "inputs"), ("result", "outputs"),
+                                         ("signature_table", "outputs")])
+def test_a_listed_document_of_another_stage_is_rejected(world, monkeypatch, capsys, role, listed):
+    """Reader rule 16 covers every document the record lists: the request, the result, and the signature
+    table; the hash of the edited document in the record is renewed, so rule 15 passes."""
     record = comparison(world, {"2-4-7": 2})
     document = stored(record)
-    (artifact,) = [entry["artifact"] for entry in document["outputs"] if entry["role"] == "signature_table"]
+    (artifact,) = [entry["artifact"] for entry in document[listed] if entry["role"] == role]
     path = world / artifact["path"]
     path.write_bytes(document_bytes({**stored(path), "stage": "other_stage"}))
     artifact["sha256"] = sha256_file(path)
@@ -815,7 +828,8 @@ def test_the_reference_model_gives_the_table_of_a_walk_state():
 
 def test_the_reference_model_gives_the_table_with_the_elements_of_a_revision_enabled():
     """CAP-1, elements: every element of ``2d05ecf`` on the table enabled on the start commit, whose table is that
-    of the revision's parent ``54b4bca``, gives the table of ``2d05ecf``."""
+    of the revision's parent ``54b4bca``, gives the table of ``2d05ecf``; its first element alone gives a table
+    between the two."""
     from degelmann.deltarecon.elements import split
     from degelmann.deltarecon.engines.reference_model import ReferenceModel
     revision, parent = "2d05ecfae6aeb0100eeecbf860debb2ce42e79b2", "54b4bcac9cb6d2966da6860f485fbd05df6200cd"
@@ -825,6 +839,8 @@ def test_the_reference_model_gives_the_table_with_the_elements_of_a_revision_ena
     assert len(elements) > 1  # one per hunk of the table
     (table,) = reference_tables(reference_release(), elements)
     assert table.rows == expected_rows(source_table(revision)) != expected_rows(source_table())
+    (first,) = reference_tables(reference_release(), elements[:1])
+    assert first.rows not in (expected_rows(source_table()), expected_rows(source_table(revision)))
 
 
 def test_the_reference_model_reads_the_table_from_a_patched_tree(tmp_path):
