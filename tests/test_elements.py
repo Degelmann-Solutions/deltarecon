@@ -7,8 +7,8 @@ restores and what it refuses is tested on a throw-away repository without a mode
 there before it reads the model. One revision on a throw-away clone of the reference model checks that
 the subset runs export what the states before and after the revision export. Every revision of
 ``delib-history`` is split and put together again. Contract 3.4 closes the shape of the type in a manifest of
-3.4; a manifest written under 3.3 is read and run as before (the row "Element manifest written under 3.3" of the
-plan "Model point tables and the breakdown of a comparison by attribute").
+3.4, and 3.5 in a manifest of 3.5; a manifest written under 3.3 is read and run as before (the row "Element
+manifest written under 3.3" of the plan "Model point tables and the breakdown of a comparison by attribute").
 """
 from __future__ import annotations
 
@@ -312,7 +312,7 @@ def test_every_subset_restores_the_files_before_with_the_enabled_elements(small,
     manifest = read_document(tmp_path / "elements.json", CHANGES_SCHEMA)
     assert manifest == result.manifest and result.manifest_path == tmp_path / "elements.json"
     changes = manifest["changes"]
-    assert "history" not in manifest and manifest["contract_version"] == "3.4"
+    assert "history" not in manifest and manifest["contract_version"] == "3.5"
     assert (manifest["manifest_id"], manifest["base_release"]) == (f"elements-{before}-{revision}", "N")
     assert [(c["realisation"]["path"], c["class"]) for c in changes] == [
         (CODE, "code"), (CODE, "code"), (LAPSE_TABLE, "parameter"), (MODEL_POINT_PATH, "data"),
@@ -461,42 +461,42 @@ BROKEN = {
 }
 
 
-# The broken realisations that the closed shape of contract 3.4 refuses before the engine sees them.
+# The broken realisations that the closed shape of contracts 3.4 and 3.5 refuses before the engine sees them.
 SHAPE_REFUSED = {"no source", "no revision", "no path", "path is a number", "source is a list", "revision is an object",
                  "no old", "no new", "old is a list", "old without count", "start is a string", "count is a boolean",
                  "a further member of a range", "a further member", "an empty name", "start is 0",
                  "start is negative"}
 
 
-@pytest.mark.parametrize("version", ["3.3", "3.4"])
+@pytest.mark.parametrize("version", ["3.3", "3.4", "3.5"])
 @pytest.mark.parametrize("case", BROKEN)
 def test_a_broken_realisation_is_rejected_before_the_core_starts(small, reading, tmp_path, case, version):
     """In a manifest of 3.3 the type is one the engine declares, and the engine refuses a broken element with
-    ``invalid_manifest``, naming it. In a manifest of 3.4 the closed shape of the type refuses a broken shape
-    first, with ``schema_violation``; what the shape does not see, the engine refuses as under 3.3."""
+    ``invalid_manifest``, naming it. In a manifest of 3.4 or 3.5 the closed shape of the type refuses a broken
+    shape first, with ``schema_violation``; what the shape does not see, the engine refuses as under 3.3."""
     repositories, clone, before, revision = small
     manifest = {**elements(repositories, tmp_path / "elements.json", revision).manifest, "contract_version": version}
     enabled = BROKEN[case](manifest, small)
     result = run_elements(repositories, tmp_path / "run", before, manifest, enabled)
-    if version == "3.4" and case in SHAPE_REFUSED:
+    if version in ("3.4", "3.5") and case in SHAPE_REFUSED:
         assert result.outcome == "rejected"
         assert [d["code"] for d in result.response["diagnostics"]] == ["schema_violation"]
     else:
         assert refusal(result) == ("invalid_manifest", enabled)
-    assert bool(schema_errors(manifest, CHANGES_SCHEMA)) == (version == "3.4" and case in SHAPE_REFUSED)
+    assert bool(schema_errors(manifest, CHANGES_SCHEMA)) == (version in ("3.4", "3.5") and case in SHAPE_REFUSED)
     assert reading == [] and not (tmp_path / "run" / "results.csv").exists()
     assert_documents_valid(tmp_path / "run")
 
 
 def test_an_element_manifest_written_under_3_3_is_read_and_run_as_before(small, reading, tmp_path):
     """Contract 3.4: a manifest of elements written under 3.3 keeps the open form, is read, and every subset of it
-    restores the state a manifest written under 3.4 restores; a new one carries 3.4 and passes the closed shape."""
+    restores the state a manifest written under 3.5 restores; a new one carries 3.5 and passes the closed shape."""
     repositories, clone, before, revision = small
     with written_under("3.3"):
         earlier = elements(repositories, tmp_path / "earlier.json", revision).manifest
     manifest = elements(repositories, tmp_path / "elements.json", revision).manifest
-    assert (earlier["contract_version"], manifest["contract_version"]) == ("3.3", "3.4")
-    assert {**earlier, "contract_version": "3.4"} == manifest
+    assert (earlier["contract_version"], manifest["contract_version"]) == ("3.3", "3.5")
+    assert {**earlier, "contract_version": "3.5"} == manifest
     assert read_document(tmp_path / "earlier.json", CHANGES_SCHEMA) == earlier
     assert not schema_errors(manifest, CHANGES_SCHEMA) and not schema_errors(earlier, CHANGES_SCHEMA)
     ids = [change["id"] for change in manifest["changes"]]

@@ -1,20 +1,22 @@
-"""The reproduction oracle: the two published run requests of the reference walk and the SHA-256
-of its walk result and of every signature table it writes, under contract version 3.4, and the
-archives of the oracle of 2026-10-22, published under contract version 2.0, of the oracle of
-2026-10-27, published under contract version 3.0, of the oracle of 2026-10-28, published under
-contract version 3.1, and of the oracle of 2026-11-10, published under contract version 3.3.
+"""The reproduction oracle: the two published run requests of the reference walk, under contract version
+3.5, and the SHA-256 of its walk result and of every signature table it writes, still those of the oracle
+published under contract version 3.4 until the walk under 3.5 renews them, so until then the reproduction
+below, which writes 3.5, does not give them; and the archives of the oracle of 2026-10-22, published under
+contract version 2.0, of the oracle of 2026-10-27, published under contract version 3.0, of the oracle of
+2026-10-28, published under contract version 3.1, of the oracle of 2026-11-10, published under contract
+version 3.3, and of the oracle of 2026-12-17, published under contract version 3.4.
 
 The reference walk runs from the start commit of the reference chain of ``delib-history``, which
 holds release N on the fixed model, to the newer revision: 32 commits on the main line. The archived
 oracle walked the earlier chain from release N to ``ab5dc79``, whose first 32 commits the new chain
 repeats one by one on the fixed model; its last three commits changed no result.
 
-The fast tests check the published files: the renewed requests are those of the 3.3 archive with
-contract version 3.4, and those of the 2.0 archive with contract version 3.4, the engine version of
+The fast tests check the published files: the renewed requests are those of the 3.4 archive with
+contract version 3.5, and those of the 2.0 archive with contract version 3.5, the engine version of
 the export path under Python 3.14.9, and the two ends of the new chain in place of release N and
 ``ab5dc79``, and the archived files stay well formed. One fast test checks, on a small folder of its
 own, the set-back that the check against the 3.3 archive, described below, uses; another walks the stub
-history of the tests twice, written under 3.4 and under 3.3, and checks that the walk result and every
+history of the tests twice, written under 3.5 and under 3.3, and checks that the walk result and every
 signature table of the first, set back, are the files of the second. A further fast test ties the oracle
 to the writer: the published version and the version of both published requests are the contract version
 the tool writes, so a change of that version renews the oracle in the same pull request. The reproduction runs
@@ -61,7 +63,7 @@ from conftest import (CLONE, NEWER, RELEASE_N, REPOSITORIES, ROOT, START, WalkSt
                       export_coordinates, git, record, require_clone, written_under)
 
 ORACLE = ROOT / "oracle"
-PUBLISHED_VERSION = "3.4"
+PUBLISHED_VERSION = "3.5"
 ARCHIVE = ORACLE / "archive" / "2026-10-22"
 ARCHIVED_VERSION = "2.0"
 # The oracle published under 3.0, with the same engine version and ends as the present one.
@@ -70,6 +72,8 @@ ARCHIVE_3_0 = ORACLE / "archive" / "2026-10-27"
 ARCHIVE_3_1 = ORACLE / "archive" / "2026-10-28"
 # The oracle published under 3.3, with the same engine version and ends as the present one.
 ARCHIVE_3_3 = ORACLE / "archive" / "2026-11-10"
+# The oracle published under 3.4, with the same engine version and ends as the present one.
+ARCHIVE_3_4 = ORACLE / "archive" / "2026-12-17"
 ENGINE_VERSION = "modelx 0.33.0 export, pandas 3.0.6, numpy 2.5.3, Python 3.14.9"
 ARCHIVED_ENGINE_VERSION = "modelx 0.33.0, pandas 3.0.6, numpy 2.5.3, Python 3.12.13"
 PROFILE = ROOT / "profiles" / "tolerance-bruttobeitrag.json"
@@ -176,7 +180,7 @@ def check_request(request: dict, name: str, engine_version: str, revision: str) 
 
 
 @pytest.mark.parametrize("name", sorted(REQUESTS))
-def test_published_request_is_a_3_4_run_request_of_its_pinned_revision(name):
+def test_published_request_is_a_3_5_run_request_of_its_pinned_revision(name):
     request = read_document(ORACLE / name, RUN_SCHEMA, "run_request")
     assert request["contract_version"] == PUBLISHED_VERSION
     check_request(request, name, ENGINE_VERSION, REQUESTS[name][2])
@@ -196,13 +200,20 @@ def test_published_request_is_the_archived_one_but_for_the_contract_and_engine_v
 
 
 @pytest.mark.parametrize("name", sorted(REQUESTS))
-def test_published_request_is_the_archived_3_3_one_but_for_the_contract_version(name):
-    archived = (ARCHIVE_3_3 / name).read_bytes()
-    assert parse_document(archived)["contract_version"] == "3.3"
+def test_published_request_is_the_archived_3_4_one_but_for_the_contract_version(name):
+    archived = (ARCHIVE_3_4 / name).read_bytes()
+    assert parse_document(archived)["contract_version"] == "3.4"
     assert (ORACLE / name).read_bytes() == document_bytes(
         {**parse_document(archived), "contract_version": PUBLISHED_VERSION})
-    assert (ORACLE / name).read_bytes() == archived.replace(b'"contract_version": "3.3"',
-                                                           b'"contract_version": "3.4"')
+    assert (ORACLE / name).read_bytes() == archived.replace(b'"contract_version": "3.4"',
+                                                           b'"contract_version": "3.5"')
+
+
+@pytest.mark.parametrize("name", sorted(REQUESTS))
+def test_archived_3_4_request_is_the_archived_3_3_one_but_for_the_contract_version(name):
+    archived = (ARCHIVE_3_3 / name).read_bytes()
+    assert (ARCHIVE_3_4 / name).read_bytes() == archived.replace(b'"contract_version": "3.3"',
+                                                                b'"contract_version": "3.4"')
 
 
 @pytest.mark.parametrize("name", sorted(REQUESTS))
@@ -247,14 +258,22 @@ def test_archived_request_is_a_3_3_run_request_of_its_pinned_revision(name):
     check_request(request, name, ENGINE_VERSION, REQUESTS[name][2])
 
 
+@pytest.mark.parametrize("name", sorted(REQUESTS))
+def test_archived_request_is_a_3_4_run_request_of_its_pinned_revision(name):
+    request = read_document(ARCHIVE_3_4 / name, RUN_SCHEMA, "run_request")
+    assert request["contract_version"] == "3.4"
+    check_request(request, name, ENGINE_VERSION, REQUESTS[name][2])
+
+
 def test_newer_revision_lies_on_the_main_line_32_commits_after_the_start():
     require_clone(CLONE, NEWER)
     assert START in git(CLONE, "rev-list", "--first-parent", NEWER).decode("ascii").split()
     assert len(git(CLONE, "rev-list", "--first-parent", f"{START}..{NEWER}").split()) == 32
 
 
-@pytest.mark.parametrize("folder", [ORACLE, ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3],
-                         ids=["published", "archived-2.0", "archived-3.0", "archived-3.1", "archived-3.3"])
+@pytest.mark.parametrize("folder", [ORACLE, ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3, ARCHIVE_3_4],
+                         ids=["published", "archived-2.0", "archived-3.0", "archived-3.1", "archived-3.3",
+                              "archived-3.4"])
 def test_sums_list_the_walk_result_and_signature_tables_only(folder):
     hashes = listed_hashes(folder)
     assert WALK_RESULT in hashes
@@ -263,8 +282,8 @@ def test_sums_list_the_walk_result_and_signature_tables_only(folder):
     assert PROFILE.is_file()
 
 
-@pytest.mark.parametrize("archive", [ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3],
-                         ids=["2.0", "3.0", "3.1", "3.3"])
+@pytest.mark.parametrize("archive", [ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3, ARCHIVE_3_4],
+                         ids=["2.0", "3.0", "3.1", "3.3", "3.4"])
 def test_published_sums_list_the_archived_signature_tables(archive):
     assert set(tables(listed_hashes())) == set(tables(listed_hashes(archive)))
 
@@ -277,8 +296,8 @@ def test_the_published_hashes_differ_from_those_of_the_3_3_archive():
     assert all(published[name] != archived[name] for name in published)
 
 
-@pytest.mark.parametrize("archive", [ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3],
-                         ids=["2.0", "3.0", "3.1", "3.3"])
+@pytest.mark.parametrize("archive", [ARCHIVE, ARCHIVE_3_0, ARCHIVE_3_1, ARCHIVE_3_3, ARCHIVE_3_4],
+                         ids=["2.0", "3.0", "3.1", "3.3", "3.4"])
 def test_archive_holds_the_four_files_of_the_oracle_only(archive):
     assert sorted(path.name for path in archive.iterdir()) == \
         ["REPRODUCTIONS.md", "SHA256SUMS", "n.request.json", "n1.request.json"]
@@ -286,8 +305,8 @@ def test_archive_holds_the_four_files_of_the_oracle_only(archive):
 
 def test_a_file_set_back_names_the_hashes_of_the_documents_it_references_set_back(tmp_path):
     """The set-back of the 3.3 check on a small folder: a document that references a CSV file and a
-    document in a subfolder, which references a CSV file in its own folder; set back to 3.4 it keeps its
-    bytes."""
+    document in a subfolder, which references a CSV file in its own folder; set back to the published version
+    it keeps its bytes."""
     (tmp_path / "state-00").mkdir()
     (tmp_path / "state-00" / "results.csv").write_bytes(b"model_point_id,period,quantity,value\n")
     export = {"path": "results.csv", "sha256": sha256_bytes((tmp_path / "state-00" / "results.csv").read_bytes())}

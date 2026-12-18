@@ -128,7 +128,7 @@ Reader rules:
 
 ## Version compatibility
 
-The contract version is the string `3.4`: a major and a minor number.
+The contract version is the string `3.5`: a major and a minor number.
 
 - A minor version adds optional members, new document types, new diagnostic
   codes, or new registered names. It removes and redefines nothing.
@@ -136,25 +136,25 @@ The contract version is the string `3.4`: a major and a minor number.
 - A reader accepts exactly the versions it implements. It rejects every other
   version with `unsupported_version` and does not guess. It checks the version
   before it applies a schema. The schemas in this pack accept `3.0`, `3.1`,
-  `3.2`, `3.3`, and `3.4`, and they are closed: a member they do not name is an
-  error. The two document types of 3.4, `model_point_tables` and
-  `breakdown_result`, accept `3.4` alone.
+  `3.2`, `3.3`, `3.4`, and `3.5`, and they are closed: a member they do not
+  name is an error. The two document types of 3.4, `model_point_tables` and
+  `breakdown_result`, accept `3.4` and `3.5` and no other version.
 - The path of this pack, `contracts/v3/`, names the major version. Version 1.0
   stays published unchanged under [`contracts/v1/`](../v1/README.md), and
   version 2.0 under [`contracts/v2/`](../v2/README.md).
 
-Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, and 3.3:
+Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
 
-- A reader of version 3.4 also reads documents of versions 1.0, 2.0, 3.0, 3.1,
-  3.2, and 3.3. It checks each document against the schemas of its own
+- A reader of version 3.5 also reads documents of versions 1.0, 2.0, 3.0, 3.1,
+  3.2, 3.3, and 3.4. It checks each document against the schemas of its own
   version: a 1.0 document against the schemas under
   [`../v1/schemas/`](../v1/schemas/), a 2.0 document against the schemas under
-  [`../v2/schemas/`](../v2/schemas/), a 3.0, 3.1, 3.2, 3.3, or 3.4 document
-  against the schemas of this pack. A schema fault in a 1.0 or 2.0 document is
-  a fault against the schema of its version.
-- A run request and a compare request of version 1.0, 2.0, 3.0, 3.1, 3.2, or
-  3.3 are accepted. Every document a 3.4 writer produces in answer, and every
-  other document it writes, carries `3.4`.
+  [`../v2/schemas/`](../v2/schemas/), a 3.0, 3.1, 3.2, 3.3, 3.4, or 3.5
+  document against the schemas of this pack. A schema fault in a 1.0 or 2.0
+  document is a fault against the schema of its version.
+- A run request and a compare request of version 1.0, 2.0, 3.0, 3.1, 3.2, 3.3,
+  or 3.4 are accepted. Every document a 3.5 writer produces in answer, and
+  every other document it writes, carries `3.5`.
 - A run response of version 1.0, 2.0, 3.0, or 3.1 has no member
   `domain_reference`. A reader reads one of the stage `liability_cashflow` as
   naming `{ "id": "liability_cashflow", "version": "3" }`, the domain reference
@@ -162,25 +162,46 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, and 3.3:
   1.0. One of any other stage names no domain reference: a comparison, a
   replay, a walk, a search, and a regression refuse it with
   `unsupported_stage`, before a state runs.
-- A run record of version 1.0, 2.0, 3.0, 3.1, 3.2, or 3.3, with the documents
-  it lists, serves as input to every procedure that reads recorded runs, except
-  the replay: a replay repeats only runs recorded under 2.0, 3.0, 3.1, 3.2,
-  3.3, or 3.4 and rejects a 1.0 run record with `unsupported_version`. For a
-  run recorded with the outcome `error`, the recorded and the repeated response
-  may differ in these members only: under 2.0, 3.0, or 3.1 in
-  `contract_version` and `domain_reference`; under 3.2 or 3.3 in
-  `contract_version` only; see [compare.md](compare.md#replay-criterion). The
+- A run record of version 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4, with the
+  documents it lists, serves as input to every procedure that reads recorded
+  runs, except the replay: a replay repeats only runs recorded under 2.0, 3.0,
+  3.1, 3.2, 3.3, 3.4, or 3.5 and rejects a 1.0 run record with
+  `unsupported_version`. For a run recorded with the outcome `error`, the
+  recorded and the repeated response may differ in these members only: under
+  2.0, 3.0, or 3.1 in `contract_version` and `domain_reference`; under 3.2,
+  3.3, or 3.4 in `contract_version` only; see
+  [compare.md](compare.md#replay-criterion). The
   model point tables of a run and the breakdown of a comparison are written
   for a run or a comparison recorded under any of these versions.
-- A walk folder written under 1.0, 2.0, 3.0, 3.1, 3.2, or 3.3 is a reference
-  for a search when it passes the reader rules of a walk folder, see
+- A walk folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is a
+  reference for a search when it passes the reader rules of a walk folder, see
   [localise.md](localise.md#reader-rules-of-a-walk-folder); its change
   manifests may differ from the manifest derived again in `contract_version`
   only.
 - A change manifest of 3.0 to 3.3 holds a realisation of the type
   `revision_element` in the open form of a type an engine declares; a reader
-  of 3.4 reads and runs it as before, see
-  [changes.md](changes.md#revision-element-profile).
+  of 3.4 or 3.5 reads and runs it as before, see
+  [changes.md](changes.md#revision-element-profile). A change manifest of 3.4
+  and one of 3.5 hold it in the same closed shape.
+
+### Changes from 3.4
+
+Version 3.5 is a minor version. It corrects the text of 3.4 where it departs
+from what the tool writes and reads:
+
+- `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
+  `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
+  types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
+  `changes.schema.json`: the closed shape of `revision_element` applies to a
+  change manifest of 3.4 and of 3.5.
+
+A 3.5 reader reads every document written under 3.4 as before. The replay of a
+run recorded under 3.4 with the outcome `error` writes its repeated response
+under 3.5; the two responses may differ in `contract_version` only. The
+examples of this pack carry `3.0` and stay valid, apart from the examples of
+the two document types of 3.4, which carry `3.5`. A reader of 3.4 rejects a
+3.5 document with `unsupported_version`, since a reader accepts exactly the
+versions it implements.
 
 ### Changes from 3.3
 
@@ -812,7 +833,7 @@ no real portfolio and no real calculation.
 
 | Folder | Content |
 |---|---|
-| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.4`. |
+| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`. |
 | [examples/opaque-identity/](examples/opaque-identity/) | A run whose release identity has no byte hash, whose time basis is the valuation year, whose model points are output groups, and which exports six of the eleven quantities. |
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |

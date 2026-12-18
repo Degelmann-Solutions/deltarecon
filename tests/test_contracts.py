@@ -157,8 +157,8 @@ def test_schema_references_resolve_locally():
 
 def test_schema_objects_are_closed():
     """Every object shape forbids unknown members, except the extensible realisation: its types
-    ``text_patch`` and ``revision``, and in a document of 3.4 ``revision_element``, have closed shapes of
-    their own, and every other type an engine declares stays open. The two document types of 3.4 are
+    ``text_patch`` and ``revision``, and in a document of 3.4 or 3.5 ``revision_element``, have closed shapes
+    of their own, and every other type an engine declares stays open. The two document types of 3.4 are
     closed throughout.
 
     A map from name to a closed shape, such as per_quantity, counts as closed.
@@ -592,7 +592,6 @@ def test_readme_states_the_changes_from_3_3():
                   "names no cause", "a minor version narrows nothing", "`invalid_model_point_table`",
                   "an empty field", "Nothing else changes", "`contract_version` only"):
         assert named in section, named
-    assert "The contract version is the string `3.4`" in readme
     assert "| `invalid_model_point_table` |" in readme
     for row in ("model-point-tables", "breakdown"):
         assert f"| `{row}` |" in readme
@@ -601,14 +600,28 @@ def test_readme_states_the_changes_from_3_3():
     assert "\n## Breakdown result\n" in (PACK / "compare.md").read_text("utf-8")
 
 
+def test_readme_states_the_changes_from_3_4():
+    """Contract 3.5: the version, the two types of 3.4 and the closed element shape under 3.4 and 3.5, the
+    replay of a 3.4 record, and the examples."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    assert readme.index("### Changes from 3.4") < readme.index("### Changes from 3.3")
+    section = readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0]
+    for named in ("Version 3.5 is a minor version", "`3.5`", "`model_point_tables` and `breakdown_result` accept "
+                  "`3.4` and `3.5`", "`revision_element`", "change manifest of 3.4 and of 3.5",
+                  "`contract_version` only", "`unsupported_version`"):
+        assert " ".join(named.split()) in " ".join(section.split()), named
+    assert "The contract version is the string `3.5`" in readme
+
+
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
-    """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.4."""
+    """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
+    tool writes them."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
         if document.get("document") in ("model_point_tables", "breakdown_result"):
-            assert document["contract_version"] == "3.4", path
+            assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path
 
@@ -632,7 +645,9 @@ def first_table(document: dict, **members) -> dict:
 
 TABLES_SHAPES = {
     "example": (lambda: tables_example(), True),
+    "under-3.4": (lambda: {**tables_example(), "contract_version": "3.4"}, True),
     "under-3.3": (lambda: {**tables_example(), "contract_version": "3.3"}, False),
+    "under-3.6": (lambda: {**tables_example(), "contract_version": "3.6"}, False),
     "without-tables": (lambda: {**tables_example(), "tables": []}, False),
     "without-links": (lambda: first_table(tables_example(), links=None), False),
     "a-link-twice": (lambda: first_table(tables_example(), links=["model_point_id", "model_point_id"]), False),
@@ -672,7 +687,9 @@ def without_attribute(document: dict) -> dict:
 BREAKDOWN_SHAPES = {
     "example": (lambda: breakdown_example(), True),
     "without-attribute": (lambda: without_attribute(breakdown_example()), True),
+    "under-3.4": (lambda: {**breakdown_example(), "contract_version": "3.4"}, True),
     "under-3.3": (lambda: {**breakdown_example(), "contract_version": "3.3"}, False),
+    "under-3.6": (lambda: {**breakdown_example(), "contract_version": "3.6"}, False),
     "attribute-without-detail": (lambda: {**without_attribute(breakdown_example()),
                                           "attribute": breakdown_example()["attribute"]}, False),
     "detail-without-attribute": (lambda: {k: v for k, v in breakdown_example().items() if k != "attribute"}, False),
@@ -722,14 +739,15 @@ ELEMENT = {"type": "revision_element", "source": "git", "revision": "0123456789a
     ({**ELEMENT, "old": {"start": 1}}, False),
     ({**ELEMENT, "source": "Git"}, False),
 ])
-def test_the_element_is_closed_in_a_manifest_of_3_4_and_open_before(realisation, closed_valid):
-    """Contract 3.4 closes the type revision_element; a manifest of 3.0 to 3.3 keeps the open form of a type the
-    engine declares, so a minor version narrows nothing."""
+def test_the_element_is_closed_in_a_manifest_of_3_4_or_3_5_and_open_before(realisation, closed_valid):
+    """Contract 3.4 closes the type revision_element, and 3.5 keeps it closed; a manifest of 3.0 to 3.3 keeps the
+    open form of a type the engine declares, so a minor version narrows nothing."""
     manifest = first_change(authored_manifest(), realisation=dict(realisation), **{"class": "code"})
     for version in ("3.0", "3.3"):
         assert not list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": version}))
-    errors = list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": "3.4"}))
-    assert (not errors) == closed_valid, errors[:1]
+    for version in ("3.4", "3.5"):
+        errors = list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": version}))
+        assert (not errors) == closed_valid, (version, errors[:1])
 
 
 def test_the_examples_name_no_domain_reference():
@@ -879,12 +897,12 @@ def test_each_version_has_its_own_schemas():
         for other in versions:
             if other != version:
                 assert list(validator("run.schema.json", other).iter_errors(request)), (version, other)
-    # Versions 3.1 to 3.4 are minor versions of the pack of 3.0: its schemas read all five, the earlier
+    # Versions 3.1 to 3.5 are minor versions of the pack of 3.0: its schemas read all six, the earlier
     # packs none.
-    for minor in ("3.1", "3.2", "3.3", "3.4"):
+    for minor in ("3.1", "3.2", "3.3", "3.4", "3.5"):
         request = {**strict_json(ROOT / "contracts" / "v3" / "examples" / "reference" / "full-run.request.json"),
                    "contract_version": minor}
-        for reader in ("3.0", "3.1", "3.2", "3.3", "3.4"):
+        for reader in ("3.0", "3.1", "3.2", "3.3", "3.4", "3.5"):
             assert not list(validator("run.schema.json", reader).iter_errors(request)), (minor, reader)
         for other in ("1.0", "2.0"):
             assert list(validator("run.schema.json", other).iter_errors(request)), (minor, other)

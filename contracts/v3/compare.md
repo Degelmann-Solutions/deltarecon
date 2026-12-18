@@ -19,7 +19,7 @@ or the recorded one. The output is the [compare result](#compare-result), the
 ```json
 {
   "document": "compare_request",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": {
@@ -101,7 +101,7 @@ file, no coverage lists, and no parameter diff.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-unit-mismatch",
   "outcome": "incompatible",
@@ -259,7 +259,7 @@ only.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "outcome": "compared",
@@ -363,7 +363,7 @@ comparison without deviation.
 ```json
 {
   "document": "signature_table",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": { "run_id": "run-n-full", "release_label": "N" },
@@ -454,9 +454,9 @@ A breakdown result breaks one compare result with the outcome `compared` and its
 deviation file down by the attributes of the model points: for each group of
 quantities that deviate for the same model points, which values of which
 attribute these points have, and how many compared model points have such a
-value. It is a document of its own, with the type `breakdown_result`, a type of
-version 3.4. It is derived from the compare result, its deviation file, the two
-run responses the compare request names, and the
+value. It is a document of its own, with the type `breakdown_result`, a type
+since version 3.4. It is derived from the compare result, its deviation file,
+the two run responses the compare request names, and the
 [model point tables](run.md#model-point-tables) of the state of each response,
 and from nothing else: no export is read and nothing runs.
 
@@ -467,7 +467,7 @@ The example is the breakdown of the reference comparison by the attribute
 ```json
 {
   "document": "breakdown_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "sha256": { "result": "…", "deviations": "…" },
@@ -570,9 +570,9 @@ explanation of the deviation. It holds no timestamp, so the same compare
 result, deviation file, responses, and tables give the same breakdown.
 
 Schema assertions: all members but `attribute` are present; `contract_version`
-is `3.4`, and no other version; a line of a `category` holds `values` and no
-`range`, a line of a `number` or a `date` no `values`; a line without a value
-or range has `missing` true; `points` is at least 1; an entry of `differing`
+is `3.4` or `3.5`, and no other version; a line of a `category` holds `values`
+and no `range`, a line of a `number` or a `date` no `values`; a line without a
+value or range has `missing` true; `points` is at least 1; an entry of `differing`
 holds `points` or `side`; a group holds `detail` exactly when the result holds
 `attribute`; a sum is in writer form.
 
@@ -685,9 +685,9 @@ side, reports no deviation.
   under 2.0, 3.0, or 3.1 the two responses may differ in `contract_version` and
   `domain_reference` only: the member `domain_reference` is removed from the
   repeated response and the recorded version is set in it, with its members in
-  their order, before the bytes are compared. For a run recorded under 3.2 or 3.3
-  they may differ in `contract_version` only: the recorded version is set in the
-  repeated response before the bytes are compared.
+  their order, before the bytes are compared. For a run recorded under 3.2, 3.3,
+  or 3.4 they may differ in `contract_version` only: the recorded version is set
+  in the repeated response before the bytes are compared.
 - The repeated run uses the release identity that the run record holds, and
   the enabled changes and the selection of the request that the record lists.
 

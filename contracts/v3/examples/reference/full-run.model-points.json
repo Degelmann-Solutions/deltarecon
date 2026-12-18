@@ -1,6 +1,6 @@
 {
   "document": "model_point_tables",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "run_id": "run-n-full",
   "release": {

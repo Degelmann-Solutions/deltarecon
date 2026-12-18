@@ -458,7 +458,7 @@
       ]
     },
     "breakdown_result": {
-      "description": "The breakdown of one compare result with the outcome compared by the attributes of its model points. It names no cause and holds no timestamp. A type of version 3.4 only.",
+      "description": "The breakdown of one compare result with the outcome compared by the attributes of its model points. It names no cause and holds no timestamp. A type of versions 3.4 and 3.5 only.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -467,7 +467,7 @@
       ],
       "properties": {
         "document": { "const": "breakdown_result" },
-        "contract_version": { "const": "3.4" },
+        "contract_version": { "enum": ["3.4", "3.5"] },
         "stage": { "$ref": "common.schema.json#/$defs/stage" },
         "compare_id": { "$ref": "common.schema.json#/$defs/id" },
         "sha256": {

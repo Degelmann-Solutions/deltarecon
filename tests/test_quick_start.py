@@ -12,7 +12,7 @@ which equal the README lines, in process; its twin runs the guided quick start `
 Both are skipped unless they are asked for:
 ``DELTARECON_QUICK_START=1``. The pinned hashes are never rewritten to make a test pass.
 
-The pin was renewed three times. In the commit that introduces contract version 3.2: the search folder of
+The pin was renewed four times. In the commit that introduces contract version 3.2: the search folder of
 the quick start written under 3.1 (pin ``8fb7c40c...`` of ``search.result.json``), normalised by dropping
 ``domain_reference``, setting ``contract_version``, and masking the ``sha256`` values, equals the folder
 written under 3.2 (pin ``745ebe65...``); every export and deviation file kept its bytes. In the commit that
@@ -21,7 +21,9 @@ and masking the ``sha256`` values, equals the folder written under 3.3 (pin ``6e
 export and deviation file kept its bytes. In the commit that introduces contract version 3.4: the folder
 written under 3.4 (pin ``47e356d0...``), with ``contract_version`` set back to ``3.3`` in every document
 and every referenced ``sha256`` computed again from the documents so set back, hashes to every line of the
-3.3 pin; every export and deviation file kept its bytes.
+3.3 pin; every export and deviation file kept its bytes. In the commit that introduces contract version 3.5: the
+folder written under 3.5 (pin ``cd2a6f90...``), set back to ``3.4`` in the same way, hashes to every line of the
+3.4 pin; every export and deviation file kept its bytes.
 """
 from __future__ import annotations
 
@@ -40,10 +42,10 @@ from degelmann.deltarecon.documents import sha256_file
 from conftest import CLONE, NEWER, REPOSITORIES, ROOT, artifacts, require_clone
 from tools import quick_start_steps
 
-# Contract version 3.4: search.result.json 47e356d0... renews the 3.3 pin 6e1acd24...; the documents differ in
-# contract_version and the hashes of the documents they reference. That pin renewed the 3.2 pin 745ebe65...
-# in the same way, and that one the 3.1 pin 8fb7c40c..., whose documents differed from it also in the member
-# domain_reference of the responses.
+# Contract version 3.5: search.result.json cd2a6f90... renews the 3.4 pin 47e356d0...; the documents differ in
+# contract_version and the hashes of the documents they reference. That pin renewed the 3.3 pin 6e1acd24... in
+# the same way, that one the 3.2 pin 745ebe65..., and that one the 3.1 pin 8fb7c40c..., whose documents differed
+# from it also in the member domain_reference of the responses.
 PIN = ROOT / "measurements" / "quick-start-search.SHA256SUMS"
 SEARCH_RESULT = "search.result.json"
 PIN_LINE = re.compile(r"([0-9a-f]{64})  ((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+)")

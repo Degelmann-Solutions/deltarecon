@@ -45,9 +45,9 @@
           }
         },
         {
-          "if": { "required": ["contract_version"], "properties": { "contract_version": { "const": "3.4" } } },
+          "if": { "required": ["contract_version"], "properties": { "contract_version": { "enum": ["3.4", "3.5"] } } },
           "then": {
-            "description": "Since 3.4 the type revision_element is closed. A document of 3.0 to 3.3 keeps it open, as a type the engine declares.",
+            "description": "Since 3.4 the type revision_element is closed, in a document of 3.4 and of 3.5. A document of 3.0 to 3.3 keeps it open, as a type the engine declares.",
             "properties": {
               "changes": {
                 "items": {
@@ -151,7 +151,7 @@
       "items": { "$ref": "common.schema.json#/$defs/id" }
     },
     "realisation": {
-      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed, and revision_element in a document of 3.4; every other type is declared by the engine and may carry its own members.",
+      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed, and revision_element in a document of 3.4 or 3.5; every other type is declared by the engine and may carry its own members.",
       "type": "object",
       "required": ["type"],
       "properties": {
@@ -198,7 +198,7 @@
       }
     },
     "revision_element": {
-      "description": "Revision-element profile: a part of one revision, one hunk of a file or a whole file, which the engine applies to the files of the release of the request. Closed in a document of 3.4.",
+      "description": "Revision-element profile: a part of one revision, one hunk of a file or a whole file, which the engine applies to the files of the release of the request. Closed in a document of 3.4 or 3.5.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "source", "revision", "path"],
