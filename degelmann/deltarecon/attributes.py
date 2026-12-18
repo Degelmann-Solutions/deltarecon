@@ -49,8 +49,9 @@ folder:
   smallest first, then in column order; an attribute that every compared point has is left out.
 - A line per attribute whose value differs between the two sides for a compared point, with the
   number of such points, or with the side that alone has the attribute. An attribute is its table, its
-  column name, and its kind: a column whose kind differs between the sides is two attributes, one the
-  older side has alone and one the newer side has alone.
+  column name, and its kind, and a key column is none: a column that is an attribute of two kinds on the
+  two sides is two attributes, one the older side has alone and one the newer side has alone, and a
+  column that is a key column on one side only is an attribute of the other side alone.
 - The added and the removed points form a group each, broken down in the same way over the points of
   the newer or the older side.
 - With an attribute named, per group and per value of that attribute: the compared points with the
@@ -516,8 +517,9 @@ def differing(left: PointTables, right: PointTables, compared: list[str]) -> lis
     for a compared point, with the number of such points, and each attribute the older side has alone, with
     its side ``left``; then each attribute the newer side has alone, with its side ``right``, in the column
     order of the newer side (``contracts/v3/compare.md``, ``differing``). An attribute is its table, its column
-    name, and its kind, as in a breakdown result of 3.5: a column whose kind differs between the sides gives
-    an entry with the side ``left`` and one with the side ``right``."""
+    name, and its kind, as in a breakdown result of 3.5, and a key column is none: a column that is an attribute
+    of two kinds on the two sides gives an entry with the side ``left`` and one with the side ``right``, and a
+    column that is a key column on one side only gives one entry, with the side of the other."""
     lines = []
     for position, (table, name, kind) in enumerate(left.attributes):
         other = right.position(table, name, kind)

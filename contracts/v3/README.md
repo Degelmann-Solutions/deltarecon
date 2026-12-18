@@ -187,10 +187,12 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
 ### Changes from 3.4
 
 Version 3.5 is a minor version. It corrects the text of 3.4 where it departs
-from what the tool writes and reads, adds the optional member and the
-diagnostic codes these corrections need, and adds the examples that the
-diagnostic `invalid_model_point_table` and the revision-element profile
-lacked:
+from what the tool writes and reads, adds the optional member `response` of a
+document of model point tables with reader rule 23 of
+[run.md](run.md#model-point-tables), adds reader rules 14 to 16 of a breakdown
+with three diagnostic codes, of which `response_mismatch` also serves rule 23,
+and adds the examples that the diagnostic `invalid_model_point_table` and the
+revision-element profile lacked:
 
 - Reader rules 14 to 16 of [compare.md](compare.md#breakdown-result) and their
   diagnostics `result_mismatch`, `response_mismatch`, and
@@ -199,18 +201,23 @@ lacked:
   [compare.md](compare.md#deviation-file), a reader of a breakdown checks the
   compare result and the deviation file the record lists, the two responses
   the compare request names, and the model points of the deviation file. 3.4
-  stated no reader rule for these faults. A response of another stage, which
-  the tool of 3.4 rejected with `request_mismatch`, is now rejected with
-  `stage_mismatch` under rule 15; a record whose release identities are not
-  those of the two responses keeps `request_mismatch`, by rule 17 of
+  stated no reader rule for these faults. The tool of 3.4 rejected every one
+  of them with `request_mismatch`, and it checked the deviating model points
+  only after it had asked the engine for the model point tables. Under 3.5
+  each fault gets the code of its rule, a response of another stage gets
+  `stage_mismatch` under rule 15, and the deviating model points are checked
+  before a table is read. A record whose release identities are not those of
+  the two responses keeps `request_mismatch`, by rule 17 of
   [run.md](run.md#run-record).
 - `differing` of a [breakdown result](compare.md#breakdown-result): in a
   document of 3.5 an attribute is its table, its column name, and its kind, so
-  a column whose kind differs between the two runs gives two entries, one with
-  the `side` `left` and one with the `side` `right`. 3.4 named an attribute by
-  its table and column name and left a change of kind open; a breakdown result
-  of 3.4 keeps that meaning. An entry keeps its members, and for a column of
-  one kind on both sides nothing changes.
+  a column that is an attribute of two kinds on the two runs gives two
+  entries, one with the `side` `left` and one with the `side` `right`; a key
+  column is no attribute, so a column that is a key column on one run only is
+  an attribute of the other run alone and gives one entry. 3.4 named an
+  attribute by its table and column name and left a change of kind open; a
+  breakdown result of 3.4 keeps that meaning. An entry keeps its members, and
+  for a column of one kind on both sides nothing changes.
 - The `detail` and the lines of `added` and `removed` of a breakdown result,
   which 3.4 left open: of several texts of one decimal value among the
   compared points, a `detail` entry carries the least by code point; the
@@ -221,12 +228,14 @@ lacked:
   response, or a copy of it beside the document, by artifact reference with its
   byte hash, so that reader rule 21 of [run.md](run.md#model-point-tables) can
   be applied from the document; rule 18 checks its file, and the new reader
-  rule 23 ties it to the document: the response it names has the outcome
-  `succeeded` and the `stage`, `run_id`, `release`, and `changes` of the
-  document, otherwise `response_mismatch`. A document of 3.4 does not hold it. `release` and `changes` stay relative to the folder in
-  which the run stored its response, and so do the artifact references the
-  response itself holds, its export and the manifest of its `changes`: they do
-  not resolve beside a copy of it.
+  rule 23 ties it to the document: the response it names has the `stage` of
+  the document, otherwise `stage_mismatch`, and the outcome `succeeded` and the
+  `run_id`, `release`, and `changes` of the document, otherwise
+  `response_mismatch`. A document of 3.4 does not hold it. `release` and
+  `changes` stay relative to the folder in which the run stored its response,
+  and so do the artifact references the response itself holds, such as those
+  of its release, its export, and the manifest of its `changes`: they do not
+  resolve beside a copy of it.
 - The order of the columns of a model point table: in the first table the
   model point id column first, then the other columns in the order of the
   source, see [Deterministic ordering](#deterministic-ordering). 3.4 said the
@@ -256,13 +265,16 @@ lacked:
   `changes.schema.json`: the closed shape of `revision_element` applies to a
   change manifest of 3.4 and of 3.5.
 
-A 3.5 reader reads every document written under 3.4 as before. The replay of a
-run recorded under 3.4 with the outcome `error` writes its repeated response
-under 3.5; the two responses may differ in `contract_version` only. The
-examples of this pack carry `3.0` and stay valid, apart from the examples of
-the two document types of 3.4 and the manifest of elements, which carry `3.5`.
-A reader of 3.4 rejects a 3.5 document with `unsupported_version`, since a
-reader accepts exactly the versions it implements.
+A 3.5 reader reads every document written under 3.4 as before, with one
+exception: a breakdown rejects the faults of rules 14 to 16 of
+[compare.md](compare.md#breakdown-result) in a comparison recorded under 3.4
+with their own codes, where the tool of 3.4 gave `request_mismatch`. The
+replay of a run recorded under 3.4 with the outcome `error` writes its repeated
+response under 3.5; the two responses may differ in `contract_version` only.
+The examples of this pack carry `3.0` and stay valid, apart from the examples
+of the two document types of 3.4 and the manifest of elements, which carry
+`3.5`. A reader of 3.4 rejects a 3.5 document with `unsupported_version`, since
+a reader accepts exactly the versions it implements.
 
 ### Changes from 3.3
 
@@ -836,7 +848,7 @@ first broken rule in that order.
 | `invalid_model_point_table` | A document of model point tables names a table or a column twice, a further table without a link, a link the first table lacks, or a first column that is no key, or a file of it has another header, a row with another number of fields, a model point id missing or twice, or a number or a date that is none. |
 | `non_finite_difference` | The difference of the right and the left value of a common coordinate is not a finite number. |
 | `result_mismatch` | A breakdown is asked for the record of a comparison that lists a compare result without the outcome `compared` or with another compare id than its compare request, or another deviation file than that result names. Nothing is written. |
-| `response_mismatch` | A breakdown is asked for a comparison whose compare request names a response that is not that of a succeeded run, or that names another run id than the compare result names for its side; nothing is written. Or a document of model point tables names in `response` a response that is not that of a succeeded run, or whose `stage`, `run_id`, `release`, or `changes` are not those of the document. |
+| `response_mismatch` | A breakdown is asked for a comparison whose compare request names a response that is not that of a succeeded run, or that names another run id than the compare result names for its side; nothing is written. Or, by rule 23 of [run.md](run.md#model-point-tables), which no command of the tool applies, a document of model point tables names in `response` a response that is not that of a succeeded run, or whose `run_id`, `release`, or `changes` are not those of the document. |
 | `uncompared_model_point` | A breakdown is asked for a comparison whose deviation file names a model point that not both compared responses name. Nothing is written. |
 | `not_a_deviation` | A row of a deviation file does not deviate by the tolerance rule of its compare result: its values are equal or differ within the tolerance. |
 | `invalid_hold` | A request holds a kind the engine cannot hold, or holds a kind while no change of the type `revision` is enabled. |
@@ -878,9 +890,9 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `walk` | Two recorded results of one selection whose revisions lie on one main line | Every state from the older to the newer revision runs; state 0 and state n are checked against the two results; per revision and quantity the walk result states whether it contributes, the signed and the absolute sum of the differences, and the signature row. A state that does not run is a finding and its revisions are carried by the next state that runs. The signed sums add up to the difference of state n and state 0. Different selections give `selection_mismatch`, references that do not fit the history `reference_mismatch`, the record of a target-only run `target_only_record`, and nothing runs. | [localise.md](localise.md#walk) |
 | `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
-| `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. A table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, a `response` that names a response other than the succeeded run whose members the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
+| `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. A table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
 | `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
-| `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. | [compare.md](compare.md#breakdown-result) |
+| `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. A record or a document that breaks a reader rule is rejected with its diagnostic, among them `request_mismatch`, `stage_mismatch`, `result_mismatch`, `response_mismatch`, and `uncompared_model_point`, and no breakdown is written. | [compare.md](compare.md#breakdown-result) |
 
 ## Capability map
 

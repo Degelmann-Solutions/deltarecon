@@ -549,13 +549,17 @@ The lines of a group:
 
 `differing` names the attributes in which the input data of the two runs
 differ. In a breakdown result of 3.5 an attribute is its table, its column
-name, and its kind: a column whose kind differs between the two runs is two
-attributes, one that each run has alone. For an attribute both runs have,
-`differing` names, by table and column name, the number of compared model
-points whose values differ between the two, when there is one, as `points`;
-for an attribute one run has alone, its `side`, `left` or `right`. So a column
-whose kind differs gives two entries, one with the `side` `left` and one with
-the `side` `right`. The values of a point are compared as a set: two texts of
+name, and its kind, and a key column is no attribute: a column that is an
+attribute of one kind on one run and of another kind on the other is two
+attributes, one that each run has alone, and a column that is a key column on
+one run only is an attribute of the other run alone. For an attribute both
+runs have, `differing` names, by table and column name, the number of compared
+model points whose values differ between the two, when there is one, as
+`points`; for an attribute one run has alone, its `side`, `left` or `right`.
+So a column that is an attribute of two kinds gives two entries, one with the
+`side` `left` and one with the `side` `right`, and a column that is a key
+column on one run gives one entry, with the `side` of the other run. The
+values of a point are compared as a set: two texts of
 one decimal value of a `number` are the same. The entries stand in the column
 order of the left run, then those of the attributes the right run has alone,
 in its column order. A breakdown result of 3.4 names an attribute by its table
@@ -601,8 +605,10 @@ rules 8 to 13 above. Reader rules, since 3.5, for what it checks beyond them:
     the `run_id` the compare result names for its side. Otherwise the reader
     rejects with `response_mismatch`. A response that names another stage than
     the record is rejected with `stage_mismatch`. The reader checks the left
-    response before the right one, and of each its stage before its outcome and
-    its `run_id`.
+    response before the right one. Of each it checks first that its file exists
+    and has the stated hash, see
+    [README.md](README.md#artifact-references-and-byte-hashes), and reads it,
+    then its stage, then its outcome and its `run_id`.
 16. Every model point of a row of the deviation file is one that both responses
     name in `model_points`. Otherwise the reader rejects with
     `uncompared_model_point` and names these model points in `model_point_ids`.

@@ -137,12 +137,13 @@ group of quantities that deviate for the same model points, the attributes of th
 number of compared model points that have a value of the deviating ones (a category value, or a value
 in the range of a number or a date, or no value when a deviating point has none), the fewest first;
 an attribute every compared point has such a value of is left out. It also names the attributes whose
-value differs between the two sides, where a column whose kind differs between them counts as an
-attribute that each side has alone and so gives two entries, and breaks the added and the removed model
-points down over the points of the newer and the older side. ``--attribute NAME`` adds, per group and per value of that
-attribute, the compared points, the deviating ones, and per quantity the sum of right minus left over
-the deviation file. It prints the breakdown and states counts, values, and ranges only. The same
-comparison gives the same bytes.
+value differs between the two sides, where a column that is an attribute of two kinds on the two
+sides counts as an attribute that each side has alone and so gives two entries, and a column that is
+a key column on one side only is an attribute of the other side alone and gives one entry; and it
+breaks the added and the removed model points down over the points of the newer and the older side.
+``--attribute NAME`` adds, per group and per value of that attribute, the compared points, the
+deviating ones, and per quantity the sum of right minus left over the deviation file. It prints the
+breakdown and states counts, values, and ranges only. The same comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (such as a table name
 that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link that
@@ -152,14 +153,15 @@ date that is not one), the record of another procedure or a compare record whose
 ``compared``, a request or a compare result that does not sit beside the record of the comparison,
 and an attribute that the older side does not have, that is a key column, or that two tables have
 and that is given without its table are usage errors; a record or a document that breaks a reader
-rule is rejected with its diagnostic, among them a compare record whose release identities are not
-those of the two compared responses, left and right in this order (``request_mismatch``), a
-listed document or a response of another stage, the signature table included (``stage_mismatch``),
-a compare result without the outcome ``compared`` or with another compare id than the request, or a
-deviation file other than the result names (``result_mismatch``), a response that is not the
-succeeded run the result names for its side (``response_mismatch``), and a deviating model point
-that not both responses name (``uncompared_model_point``), found before the engine is asked for a
-table. Nothing is written then.
+rule is rejected with its diagnostic, among them a response the request names that is missing or
+altered (``artifact_missing``, ``artifact_hash_mismatch``), a compare record whose release
+identities are not those of the two compared responses, left and right in this order
+(``request_mismatch``), a listed document or a response of another stage, the signature table
+included (``stage_mismatch``), a compare result without the outcome ``compared`` or with another
+compare id than the request, or a deviation file other than the result names (``result_mismatch``),
+a response that is not the succeeded run the result names for its side (``response_mismatch``), and
+a deviating model point that not both responses name (``uncompared_model_point``), found before the
+engine is asked for a table. Nothing is written then.
 
 ``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else

@@ -629,8 +629,9 @@ def test_readme_states_the_changes_from_3_4():
     # An attribute of differing by its kind (C13), and the detail and the added and removed lines (C10).
     flat = " ".join(breakdown_text.split())
     for named in ("In a breakdown result of 3.5 an attribute is its table, its column name, and its kind",
-                  "a column whose kind differs gives two entries, one with the `side` `left` and one with the "
-                  "`side` `right`", "A breakdown result of 3.4 names an attribute by its table and column name alone",
+                  "a column that is an attribute of two kinds gives two entries, one with the `side` `left` and one "
+                  "with the `side` `right`, and a column that is a key column on one run gives one entry, with the "
+                  "`side` of the other run", "A breakdown result of 3.4 names an attribute by its table and column name alone",
                   "of several texts of one decimal value of a `number` among the compared points, the least by code "
                   "point", "The entries of a `number` stand by decimal value, of a `date` by date, and of a "
                   "`category` by code point", "with all model points of that response in the place of the compared "
@@ -835,20 +836,26 @@ def test_the_rejected_model_point_tables_break_the_rule_their_case_names():
 
 
 def test_the_response_of_the_model_point_tables_is_the_run_they_repeat():
-    """Reader rule 23 of run.md, since 3.5: the response that ``response`` names has the outcome ``succeeded`` and
-    the ``stage``, ``run_id``, ``release``, and ``changes`` of the document, otherwise ``response_mismatch``; a
-    reader applies it after rule 18 and before rules 19 to 22. Every example that holds ``response`` keeps it."""
+    """Reader rule 23 of run.md, since 3.5: the response that ``response`` names has the ``stage`` of the document,
+    otherwise ``stage_mismatch``, checked first, and the outcome ``succeeded`` and the ``run_id``, ``release``, and
+    ``changes`` of the document, otherwise ``response_mismatch``; a reader applies it after rule 18 and before rules
+    19 to 22. No command of the tool applies it. Every example that holds ``response`` keeps it."""
     run_text = " ".join((PACK / "run.md").read_text("utf-8").split())
     rule = run_text.split(" 23. ")[1].split(" A reader applies rule 23 ")[0]
-    for named in ("`response`", "the outcome `succeeded`", "`stage`, `run_id`, `release`, and `changes` are those "
-                  "of the document"):
+    for named in ("`response`", "of the `stage` of the document with the outcome `succeeded`",
+                  "its `run_id`, `release`, and `changes` are those of the document"):
         assert named in rule, named
     assert ("A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21 reads the response. "
-            "It rejects a document that breaks rule 18 with `artifact_missing` or `artifact_hash_mismatch`, one that "
-            "breaks rule 23 with `response_mismatch`") in run_text
+            "It rejects a document that breaks rule 18 with `artifact_missing` or `artifact_hash_mismatch`; one that "
+            "breaks rule 23 with `stage_mismatch` when the response names another stage, which it checks first, and "
+            "otherwise with `response_mismatch`") in run_text
     readme = (PACK / "README.md").read_text("utf-8")
     row = readme.split("| `response_mismatch` |")[1].split("\n")[0]
-    assert "a document of model point tables names in `response` a response" in row
+    assert ("by rule 23 of [run.md](run.md#model-point-tables), which no command of the tool applies, a document of "
+            "model point tables names in `response` a response") in row
+    assert "`stage`" not in row.split("rule 23")[1]
+    matrix = readme.split("| `model-point-tables` |")[1].split("\n")[0]
+    assert "another stage than the document gives `stage_mismatch`" in matrix and "`response_mismatch`" in matrix
     held = []
     for example in cases():
         for listed in example["documents"]:

@@ -487,7 +487,7 @@ version 3.4, lists them for one run:
 | Member | Meaning |
 |---|---|
 | `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder in which the run stored its response, as there, also when `response` names a copy of the response in another folder; it is no artifact of this document. |
-| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. The artifact references the response itself holds, its export and the manifest of its `changes`, stay relative to the folder in which the run stored the response and do not resolve beside a copy. A document of 3.4 does not hold it. |
+| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. The artifact references the response itself holds, such as those of its release, its export, and the manifest of its `changes`, stay relative to the folder in which the run stored the response and do not resolve beside a copy. A document of 3.4 does not hold it. |
 | `tables` | The tables, the first one first. |
 | `name` | The name of a table: a lower-case identifier, unique within the document. |
 | `data` | The CSV file of the table, by artifact reference with its byte hash. |
@@ -551,13 +551,14 @@ Reader rules:
     reader grammar of the number format, and every value of a `date` column is
     the missing value or a calendar date `YYYY-MM-DD`.
 23. Since 3.5: when the document holds `response`, the response it names is a
-    run response with the outcome `succeeded`, and its `stage`, `run_id`,
-    `release`, and `changes` are those of the document.
+    run response of the `stage` of the document with the outcome `succeeded`,
+    and its `run_id`, `release`, and `changes` are those of the document.
 
 A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21
 reads the response. It rejects a document that breaks rule 18 with
-`artifact_missing` or `artifact_hash_mismatch`, one that breaks rule 23 with
-`response_mismatch`, and one that breaks rules 19 to 22 with
+`artifact_missing` or `artifact_hash_mismatch`; one that breaks rule 23 with
+`stage_mismatch` when the response names another stage, which it checks first,
+and otherwise with `response_mismatch`; and one that breaks rules 19 to 22 with
 `invalid_model_point_table`. A writer writes the document only when its tables
 pass them, and it takes `response` and the members the document repeats from
 one response, so that rule 23 holds. No command of the tool reads a document of

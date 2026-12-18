@@ -573,16 +573,25 @@ def test_differing_compares_numbers_by_value_and_keeps_the_column_order_of_the_o
 
 
 class KindEngine(TableEngine):
-    """The table engine, whose newer release declares ``BuildingTIV`` a category: the column changes its kind."""
+    """The table engine, whose newer release declares the column ``column`` of the locations of the kind ``kind``:
+    ``BuildingTIV`` a category, so the column changes its kind."""
+
+    column, kind = "BuildingTIV", "category"
 
     def model_point_tables(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
         tables = super().model_point_tables(stage, release, enabled, manifest_dir, repositories, hold)
         if {"kind": "release_folder", "value": "rel-right"} not in release["references"]:
             return tables
         location, account = tables
-        columns = tuple(TableColumn(column.name, "category") if column.name == "BuildingTIV" else column
+        columns = tuple(TableColumn(column.name, self.kind) if column.name == self.column else column
                         for column in location.columns)
         return dataclasses.replace(location, columns=columns), account
+
+
+class KeyEngine(KindEngine):
+    """The table engine, whose newer release declares ``LocCurrency`` a key column, which is no attribute."""
+
+    column, kind = "LocCurrency", "key"
 
 
 def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
@@ -613,6 +622,16 @@ def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
     named = [" ".join(row.split()) for row in render(document, "compare") if "location.BuildingTIV" in row]
     assert named == ["1 location.BuildingTIV 6000", "location.BuildingTIV only on the left side",
                      "location.BuildingTIV only on the right side"]
+
+
+def test_a_column_that_is_a_key_on_one_side_is_an_attribute_of_the_other_side_alone(world):
+    """C13, contract 3.5: a key column is no attribute. ``LocCurrency``, a category on the older side and a key
+    column on the newer side, is an attribute of the older side alone: one entry with the side ``left``, none with
+    the side ``right``."""
+    record = comparison(world, {"2-3-6": 2})
+    document = stored(breakdown(record, world / "keys.json", KeyEngine(), repositories=world).path)
+    assert not schema_errors(document, BREAKDOWN_RESULT)
+    assert document["differing"] == [{"table": "location", "attribute": "LocCurrency", "side": "left"}]
 
 
 def test_added_and_removed_points_are_a_group_each(world):
@@ -878,16 +897,27 @@ def listed_reference(record: Path, role: str, **members) -> None:
     record.write_bytes(document_bytes(document))
 
 
+# The edits of the responses of a fault of rule 15, by side: another stage, another run id, or the outcome failed.
+RESPONSE_FAULTS = {
+    "failed-response": {"left": ("failed",)}, "run-id": {"left": ("run_id",)},
+    "response-stage": {"left": ("stage",)}, "response-stage-and-run-id": {"left": ("stage", "run_id")},
+    "response-stage-and-failed": {"left": ("stage", "failed")},
+    "left-failed-right-stage": {"left": ("failed",), "right": ("stage",)},
+}
+
+
 @pytest.mark.parametrize("fault, code", [
     ("result-outcome", "result_mismatch"), ("compare-id", "result_mismatch"), ("deviation-file", "result_mismatch"),
     ("failed-response", "response_mismatch"), ("run-id", "response_mismatch"), ("response-stage", "stage_mismatch"),
-    ("response-stage-and-run-id", "stage_mismatch"), ("uncompared-point", "uncompared_model_point")])
+    ("response-stage-and-run-id", "stage_mismatch"), ("response-stage-and-failed", "stage_mismatch"),
+    ("left-failed-right-stage", "response_mismatch"), ("uncompared-point", "uncompared_model_point")])
 def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(world, monkeypatch, capsys, fault, code):
     """Reader rules 14 to 16 of the compare contract: a compare result that is not compared or of another compare
     id, a deviation file the result does not name, a failed response, a response of another run id or of another
     stage, and a deviating model point only the left response names are rejected with their code, exit status 1,
-    before the engine is asked for a table; nothing is written. Of a response, rule 15 checks the stage before the
-    run id. Every edited document has its hash renewed, so the artifact rules pass."""
+    before the engine is asked for a table; nothing is written. Rule 15 checks the left response before the right
+    one, and of each the stage before the outcome and the run id. Every edited document has its hash renewed, so
+    the artifact rules pass."""
     record = comparison(world, {"2-4-7": 2}, ids=[point for point in IDS if point != "2-5-8"])
     result, request, deviations = (world / name for name in ("compare.result.json", "compare.request.json",
                                                              "compare.deviations.csv"))
@@ -911,21 +941,21 @@ def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(wor
                                                                             "sha256": sha256_file(deviations)}}))
         listed_reference(record, "result", sha256=sha256_file(result))
     else:
-        path = world / "left" / "response.json"
-        response = stored(path)
-        if fault == "failed-response":
-            response = {name: value for name, value in response.items()
-                        if name not in ("time_basis", "quantities", "model_points", "export")}
-            response.update(outcome="failed", failed_model_points=[{"model_point_id": "2-4-7", "message": "x"}])
-        elif fault == "run-id":
-            response["run_id"] = "run-other"
-        elif fault == "response-stage":
-            response["stage"] = "other_stage"
-        else:
-            response.update(stage="other_stage", run_id="run-other")
-        path.write_bytes(document_bytes(response))
         document = stored(request)
-        document["left"]["response"]["sha256"] = sha256_file(path)
+        for name, edits in RESPONSE_FAULTS[fault].items():
+            path = world / name / "response.json"
+            response = stored(path)
+            if "failed" in edits:
+                response = {member: value for member, value in response.items()
+                            if member not in ("time_basis", "quantities", "model_points", "export")}
+                response.update(outcome="failed", failed_model_points=[{"model_point_id": "2-4-7", "message": "x"}])
+            if "run_id" in edits:
+                response["run_id"] = "run-other"
+            if "stage" in edits:
+                response["stage"] = "other_stage"
+            path.write_bytes(document_bytes(response))
+            assert not schema_errors(stored(path), "run.schema.json")
+            document[name]["response"]["sha256"] = sha256_file(path)
         request.write_bytes(document_bytes(document))
         listed_reference(record, "request", sha256=sha256_file(request))
 
