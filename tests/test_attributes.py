@@ -10,8 +10,8 @@ of the search of 2026-10-23 is checked by hand on that local folder, which the r
 The reading of a compare record is checked as that of a run record: reader rule 16 on every document
 the record lists, rule 17 on its two release identities, in order, and a request or result outside the
 record's folder. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
-also columns, rows, or links that are no sequence and a row of one missing value as the CSV file writes
-it; the decimal comparison and the order of the attributes that differ between
+also a table name, a column, columns, rows, or links of another type; how the CSV file writes a row of
+one missing value; the decimal comparison and the order of the attributes that differ between
 the sides; the least text of one decimal value as a range end and a detail value; the state of an
 enabled revision with a held kind through ``model-points``; the elements of a revision in the reference
 model; the rejection of ``model-points``; and an attribute two tables share.
@@ -269,6 +269,10 @@ def test_model_points_asks_for_the_state_of_an_enabled_revision_with_a_held_kind
                   "column"),
     ("bad-column-name", "the table location of the model point tables the engine gives for the run run-faulty holds "
                         "a column that has no name a column can have: TableColumn(name='', kind='category')"),
+    ("column-not-a-column", "the table location of the model point tables the engine gives for the run run-faulty "
+                            "holds a column that has no name a column can have: ('CountryCode', 'category')"),
+    ("table-name-not-a-text", "the model point tables the engine gives for the run run-faulty hold a table named "
+                              "None, which is no lower-case identifier"),
     ("link-twice", "the table account of the model point tables the engine gives for the run run-faulty names no "
                    "link to the first table, or one twice"),
     ("unlinked-not-a-number", "holds 'many' in the column LayerLimit for a row that belongs to no model point, "
@@ -338,6 +342,10 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
             whole["columns"] = ()
         elif fault == "bad-column-name":
             columns[4] = TableColumn("", "category")
+        elif fault == "column-not-a-column":
+            columns[4] = ("CountryCode", "category")
+        elif fault == "table-name-not-a-text":
+            account = dataclasses.replace(account, name=None)
         elif fault == "link-twice":
             account = dataclasses.replace(account, links=("PortNumber", "PortNumber"))
         elif fault == "unlinked-not-a-number":  # an account that no location has
