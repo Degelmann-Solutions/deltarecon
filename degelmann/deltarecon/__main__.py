@@ -150,9 +150,13 @@ date that is not one), the record of another procedure, a comparison without the
 and an attribute that the older side does not have, that is a key column, or that two tables have
 and that is given without its table are usage errors; a record or a document that breaks a reader
 rule is rejected with its diagnostic, among them a compare record whose release identities are not
-those of the two compared responses, left and right in this order (``request_mismatch``), and a
-listed document of another stage, the signature table included (``stage_mismatch``). Nothing is
-written then.
+those of the two compared responses, left and right in this order (``request_mismatch``), a
+listed document or a response of another stage, the signature table included (``stage_mismatch``),
+a compare result without the outcome ``compared`` or with another compare id than the request, or a
+deviation file other than the result names (``result_mismatch``), a response that is not the
+succeeded run the result names for its side (``response_mismatch``), and a deviating model point
+that not both responses name (``uncompared_model_point``), found before the engine is asked for a
+table. Nothing is written then.
 
 ``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else

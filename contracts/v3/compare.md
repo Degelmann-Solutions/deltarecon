@@ -576,6 +576,27 @@ value or range has `missing` true; `points` is at least 1; an entry of `differin
 holds `points` or `side`; a group holds `detail` exactly when the result holds
 `attribute`; a sum is in writer form.
 
+To derive a breakdown, a reader reads the run record of the comparison under
+rules 15 to 17 of [run.md](run.md#run-record) and its deviation file under
+rules 8 to 13 above. Reader rules, since 3.5, for what it checks beyond them:
+
+14. The compare result the record lists has the outcome `compared` and the
+    `compare_id` of the compare request the record lists, and the deviation
+    file the record lists is the one the compare result names, by path and byte
+    hash. Otherwise the reader rejects with `result_mismatch`.
+15. Each response the compare request names has the outcome `succeeded` and
+    the `run_id` the compare result names for its side. Otherwise the reader
+    rejects with `response_mismatch`. A response that names another stage than
+    the record is rejected with `stage_mismatch`.
+16. Every model point of a row of the deviation file is one that both responses
+    name in `model_points`. Otherwise the reader rejects with
+    `uncompared_model_point` and names these model points in `model_point_ids`.
+
+The reader applies them in this order: rules 15 and 16 of
+[run.md](run.md#run-record), rule 14, rules 8 to 13, rule 15, rule 17 of
+[run.md](run.md#run-record), and rule 16, which it applies before it reads a
+model point table. When a rule is broken, no breakdown is written.
+
 ## Parameter model
 
 A parameter inventory lists every parameter of one run. It is part of the run

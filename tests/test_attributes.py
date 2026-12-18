@@ -9,7 +9,9 @@ of the search of 2026-10-23 is checked by hand on that local folder, which the r
 
 The reading of a compare record is checked as that of a run record: reader rule 16 on every document
 the record lists, rule 17 on its two release identities, in order, and a request or result outside the
-record's folder. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
+record's folder; and under reader rules 14 to 16 of the compare contract, each with its code: a compare result
+or deviation file the request does not name, a response that is not the succeeded run of its side, and a
+deviating model point that not both responses name, found before the engine is asked for a table. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
 also a table name, a column, columns, rows, or links of another type; how the CSV file writes a row of
 one missing value; the decimal comparison and the order of the attributes that differ between
 the sides; the least text of one decimal value as a range end and a detail value; the state of an
@@ -793,6 +795,68 @@ def test_a_listed_document_of_another_stage_is_rejected(world, monkeypatch, caps
     assert capsys.readouterr().out.splitlines()[:2] == [
         "breakdown: rejected", "diagnostic: stage_mismatch: The record and a document it lists name different "
         "stages."]
+    assert not (world / "out.json").exists()
+
+
+def listed_reference(record: Path, role: str, **members) -> None:
+    """Set ``members`` in the artifact reference of ``role`` in the compare record ``record``."""
+    document = stored(record)
+    (entry,) = [entry for entry in document["inputs"] + document["outputs"] if entry["role"] == role]
+    entry["artifact"].update(members)
+    record.write_bytes(document_bytes(document))
+
+
+@pytest.mark.parametrize("fault, code", [
+    ("compare-id", "result_mismatch"), ("deviation-file", "result_mismatch"), ("failed-response", "response_mismatch"),
+    ("run-id", "response_mismatch"), ("response-stage", "stage_mismatch"),
+    ("uncompared-point", "uncompared_model_point")])
+def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(world, monkeypatch, capsys, fault, code):
+    """Reader rules 14 to 16 of the compare contract: a compare result of another compare id, a deviation file the
+    result does not name, a failed response, a response of another run id or of another stage, and a deviating
+    model point only the left response names are rejected with their code, exit status 1, before the engine is asked
+    for a table; nothing is written. Every edited document has its hash renewed, so the artifact rules pass."""
+    record = comparison(world, {"2-4-7": 2}, ids=[point for point in IDS if point != "2-5-8"])
+    result, request, deviations = (world / name for name in ("compare.result.json", "compare.request.json",
+                                                             "compare.deviations.csv"))
+    if fault == "compare-id":
+        result.write_bytes(document_bytes({**stored(result), "compare_id": "compare-other"}))
+        listed_reference(record, "result", sha256=sha256_file(result))
+    elif fault == "deviation-file":  # the same bytes under a name the result does not name
+        (world / "other.deviations.csv").write_bytes(deviations.read_bytes())
+        listed_reference(record, "deviations", path="other.deviations.csv")
+    elif fault == "uncompared-point":  # 2-5-8, which the right response does not name, deviates
+        deviations.write_bytes(deviations.read_bytes() + f"2-5-8,0,{ANZAHL},1,2\n".encode("utf-8"))
+        listed_reference(record, "deviations", sha256=sha256_file(deviations))
+        result.write_bytes(document_bytes({**stored(result), "deviations": {"path": deviations.name,
+                                                                            "sha256": sha256_file(deviations)}}))
+        listed_reference(record, "result", sha256=sha256_file(result))
+    else:
+        path = world / "left" / "response.json"
+        response = stored(path)
+        if fault == "failed-response":
+            response = {name: value for name, value in response.items()
+                        if name not in ("time_basis", "quantities", "model_points", "export")}
+            response.update(outcome="failed", failed_model_points=[{"model_point_id": "2-4-7", "message": "x"}])
+        elif fault == "run-id":
+            response["run_id"] = "run-other"
+        else:
+            response["stage"] = "other_stage"
+        path.write_bytes(document_bytes(response))
+        document = stored(request)
+        document["left"]["response"]["sha256"] = sha256_file(path)
+        request.write_bytes(document_bytes(document))
+        listed_reference(record, "request", sha256=sha256_file(request))
+
+    def asked(*arguments, **members):
+        raise AssertionError("the engine is asked for a table")
+
+    monkeypatch.setattr(TableEngine, "model_point_tables", asked)
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "breakdown: rejected" and out[1].startswith(f"diagnostic: {code}: "), out[:2]
+    assert (out[2:3] == ["  model points: 2-5-8"]) == (fault == "uncompared-point"), out
     assert not (world / "out.json").exists()
 
 

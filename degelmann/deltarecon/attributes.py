@@ -25,9 +25,11 @@ table, the column, and the model point; nothing is written.
 folder, one CSV file per table, ``<name>.csv``, and the document ``model-points.json``.
 
 ``breakdown`` (:func:`breakdown`) reads the record of a comparison with the outcome ``compared`` under
-reader rules 15 to 17 of the run contract (:func:`read_comparison`), its request and its compare result,
-which sit beside the record, its deviation file, and the model point tables of the states of both
-compared responses, and writes the breakdown result into a new file of an existing folder:
+reader rules 15 to 17 of the run contract and reader rules 14 to 16 of the compare contract
+(:func:`read_comparison`), its request and its compare result, which sit beside the record, its deviation
+file, and the two responses its request names; only then it asks the engine for the model point tables of
+the states of both compared responses, and writes the breakdown result into a new file of an existing
+folder:
 
 - The model points both responses hold are compared; a point the newer (right) response holds alone
   is added, one the older (left) response holds alone removed. A table may hold more points, such as
@@ -373,13 +375,18 @@ class Comparison:
 
 def read_comparison(record_path: Path | str, stages) -> Comparison:
     """Read the record of a comparison with the outcome ``compared`` under rules 15 to 17 of the run contract,
-    as :func:`~degelmann.deltarecon.replay.read_recorded_run` reads the record of a run: every listed
-    artifact exists with its hash, the record and every document it lists (the request, the result, and the
-    signature table when it lists one) name one stage, and the record holds the release identities of the
-    two compared responses, left and right. Then its deviation file under rules 8 to 13 of the compare
-    contract, and the two responses its request names. The record of another procedure or outcome, and a
-    request or result that does not sit beside the record, are usage errors; a broken rule raises a
-    :class:`Rejection`."""
+    as :func:`~degelmann.deltarecon.replay.read_recorded_run` reads the record of a run, and under rules 14 to
+    16 of the compare contract, the reader rules of a breakdown, in this order: every listed artifact exists
+    with its hash (run rule 15), and the record and every document it lists (the request, the result, and the
+    signature table when it lists one) name one stage (run rule 16); the listed result has the outcome
+    ``compared`` and the compare id of the request, and the listed deviation file is the one the result names
+    (compare rule 14, ``result_mismatch``); the deviation file passes rules 8 to 13 of the compare contract;
+    each response the request names is of the stage of the record (``stage_mismatch``) and is the succeeded
+    run the result names for its side (compare rule 15, ``response_mismatch``); the record holds the release
+    identities of the two compared responses, left and right (run rule 17, ``request_mismatch``); every model
+    point of the deviation file is one both responses name (compare rule 16, ``uncompared_model_point``). The
+    record of another procedure or outcome, and a request or result that does not sit beside the record, are
+    usage errors; a broken rule raises a :class:`Rejection`."""
     record_path = Path(record_path).resolve()
     folder = record_path.parent
     if not record_path.is_file():
@@ -405,24 +412,30 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
            for document in (request, result, table)):  # rule 16
         raise Rejection("stage_mismatch", "The record and a document it lists name different stages.")
     if result["outcome"] != "compared" or result["compare_id"] != request["compare_id"] \
-            or result["deviations"] != deviations_ref:
-        raise Rejection("request_mismatch", "The record lists another result or deviation file than its request "
-                        "and its compare result name.")
-    rows = read_result_deviations(result, folder)  # rules 8 to 13
+            or result["deviations"] != deviations_ref:  # rule 14 of the compare contract
+        raise Rejection("result_mismatch", "The record lists a compare result that is not the compared result of "
+                        "its request, or another deviation file than that result names.")
+    rows = read_result_deviations(result, folder)  # rules 8 to 13 of the compare contract
     sides = {}
-    for side in ("left", "right"):
+    for side in ("left", "right"):  # rule 15 of the compare contract
         path = check_artifact(folder, request[side]["response"])
         response = read_document(path, RUN_SCHEMA, "run_response")
-        if response["outcome"] != "succeeded" or response["run_id"] != result[side]["run_id"] \
-                or response["stage"] != record["stage"]:
-            raise Rejection("request_mismatch", f"The {side} response is not the succeeded run the compare result "
-                            "names.")
+        if response.get("stage", record["stage"]) != record["stage"]:
+            raise Rejection("stage_mismatch", f"The {side} response names another stage than the record.")
+        if response["outcome"] != "succeeded" or response["run_id"] != result[side]["run_id"]:
+            raise Rejection("response_mismatch", f"The {side} response is not the succeeded run the compare result "
+                            "names for its side.")
         sides[side] = (response, path.parent)
-    releases = record["releases"]  # rule 17
+    releases = record["releases"]  # rule 17 of the run contract
     if len(releases) != 2 or not all(same_release(release, sides[side][0]["release"])
                                      for release, side in zip(releases, ("left", "right"))):
         raise Rejection("request_mismatch", "The record does not hold the release identities of the two compared "
                         "runs, the left one first.")
+    named = [{point["model_point_id"] for point in sides[side][0]["model_points"]} for side in ("left", "right")]
+    outside = sorted({row["model_point_id"] for row in rows} - (named[0] & named[1]))
+    if outside:  # rule 16 of the compare contract, before the engine is asked for a table
+        raise Rejection("uncompared_model_point", "The deviation file names a model point that the two responses "
+                        "do not both name.", model_point_ids=outside)
     return Comparison(record_path, request, result, rows,
                       {"result": result_ref["sha256"], "deviations": deviations_ref["sha256"]}, sides)
 
@@ -589,10 +602,6 @@ def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repos
     compared = sorted(set(ids["left"]) & set(ids["right"]))
     added, removed = sorted(set(ids["right"]) - set(ids["left"])), sorted(set(ids["left"]) - set(ids["right"]))
     result, rows = comparison.result, comparison.rows
-    outside = sorted({row["model_point_id"] for row in rows} - set(compared))
-    if outside:
-        raise Rejection("request_mismatch", "The deviation file names a model point that the two responses do not "
-                        "both hold.", model_point_ids=outside)
     order = [quantity["name"] for quantity in result["quantities"]]
     by_quantity: dict[str, set[str]] = {}
     for row in rows:

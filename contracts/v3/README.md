@@ -189,6 +189,17 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
 Version 3.5 is a minor version. It corrects the text of 3.4 where it departs
 from what the tool writes and reads:
 
+- Reader rules 14 to 16 of [compare.md](compare.md#breakdown-result) and their
+  diagnostics `result_mismatch`, `response_mismatch`, and
+  `uncompared_model_point`: beyond rules 15 to 17 of
+  [run.md](run.md#run-record) and rules 8 to 13 of
+  [compare.md](compare.md#deviation-file), a reader of a breakdown checks the
+  compare result and the deviation file the record lists, the two responses
+  the compare request names, and the model points of the deviation file. 3.4
+  stated no reader rule for these faults. A response of another stage is
+  rejected with `stage_mismatch`, and a record whose release identities are
+  not those of the two responses with `request_mismatch`, by rule 17 of
+  [run.md](run.md#run-record), as before.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
@@ -765,6 +776,9 @@ first broken rule in that order.
 | `target_not_supported` | The engine cannot compute the target of a run request: it runs no target-only run. |
 | `invalid_model_point_table` | A document of model point tables names a table or a column twice, a further table without a link, a link the first table lacks, or a first column that is no key, or a file of it has another header, a row with another number of fields, a model point id missing or twice, or a number or a date that is none. |
 | `non_finite_difference` | The difference of the right and the left value of a common coordinate is not a finite number. |
+| `result_mismatch` | A breakdown is asked for the record of a comparison that lists a compare result without the outcome `compared` or with another compare id than its compare request, or another deviation file than that result names. Nothing is written. |
+| `response_mismatch` | A breakdown is asked for a comparison whose compare request names a response that is not that of a succeeded run, or that names another run id than the compare result names for its side. Nothing is written. |
+| `uncompared_model_point` | A breakdown is asked for a comparison whose deviation file names a model point that not both compared responses name. Nothing is written. |
 | `not_a_deviation` | A row of a deviation file does not deviate by the tolerance rule of its compare result: its values are equal or differ within the tolerance. |
 | `invalid_hold` | A request holds a kind the engine cannot hold, or holds a kind while no change of the type `revision` is enabled. |
 | `selection_mismatch` | A walk is asked for two recorded results with different selections. Nothing runs. |

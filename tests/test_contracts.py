@@ -611,6 +611,13 @@ def test_readme_states_the_changes_from_3_4():
                   "`contract_version` only", "`unsupported_version`"):
         assert " ".join(named.split()) in " ".join(section.split()), named
     assert "The contract version is the string `3.5`" in readme
+    # The reader rules of a breakdown, each with a code of its own.
+    breakdown_text = (PACK / "compare.md").read_text("utf-8").split("\n## Breakdown result\n")[1].split("\n## ")[0]
+    for number, code in ((14, "result_mismatch"), (15, "response_mismatch"), (16, "uncompared_model_point")):
+        assert f"`{code}`" in section and f"| `{code}` |" in readme, code
+        rule = breakdown_text.split(f"\n{number}. ")[1].split(f"\n{number + 1}. ")[0]
+        assert f"`{code}`" in rule, code
+    assert "`stage_mismatch`" in breakdown_text.split("\n15. ")[1].split("\n16. ")[0]
 
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
