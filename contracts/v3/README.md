@@ -200,6 +200,19 @@ from what the tool writes and reads:
   rejected with `stage_mismatch`, and a record whose release identities are
   not those of the two responses with `request_mismatch`, by rule 17 of
   [run.md](run.md#run-record), as before.
+- `differing` of a [breakdown result](compare.md#breakdown-result): in a
+  document of 3.5 an attribute is its table, its column name, and its kind, so
+  a column whose kind differs between the two runs gives two entries, one with
+  the `side` `left` and one with the `side` `right`. 3.4 named an attribute by
+  its table and column name and left a change of kind open; a breakdown result
+  of 3.4 keeps that meaning. An entry keeps its members, and for a column of
+  one kind on both sides nothing changes.
+- The `detail` and the lines of `added` and `removed` of a breakdown result,
+  which 3.4 left open: of several texts of one decimal value among the
+  compared points, a `detail` entry carries the least by code point; the
+  entries of a `number` stand by decimal value, of a `date` by date, and of a
+  `category` by code point; the lines of `added` and `removed` take all model
+  points of that side's response in the place of the compared points.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
@@ -699,8 +712,9 @@ A writer orders its output as follows, so that the same content gives the same f
   of a group in quantity order; lines by the number of model points, the
   smallest first, then in column order; the values of a line by Unicode code
   point; `differing` in the column order of the left run, then of the right
-  one; the entries of a `detail` by value, the missing value last; its sums in
-  quantity order. See [compare.md](compare.md#breakdown-result).
+  one; the entries of a `detail` by value (a `number` by decimal value, a
+  `date` by date, a `category` by Unicode code point), the missing value last;
+  its sums in quantity order. See [compare.md](compare.md#breakdown-result).
 
 Order carries meaning in these places only:
 

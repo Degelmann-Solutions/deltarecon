@@ -14,7 +14,7 @@ or deviation file the request does not name, a response that is not the succeede
 deviating model point that not both responses name, found before the engine is asked for a table. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
 also a table name, a column, columns, rows, or links of another type; how the CSV file writes a row of
 one missing value; the decimal comparison and the order of the attributes that differ between
-the sides; the least text of one decimal value as a range end and a detail value; the state of an
+the sides, and a column whose kind differs, which is two attributes under contract 3.5; the least text of one decimal value as a range end and a detail value; the state of an
 enabled revision with a held kind through ``model-points``; the elements of a revision in the reference
 model; the rejection of ``model-points``; and an attribute two tables share.
 """
@@ -541,6 +541,44 @@ def test_differing_compares_numbers_by_value_and_keeps_the_column_order_of_the_o
         {"table": "location", "attribute": "LocCurrency", "side": "left"},
         {"table": "account", "attribute": "AccPeril", "points": 2},  # 1-2-3 and 1-2-4
     ]
+
+
+class KindEngine(TableEngine):
+    """The table engine, whose newer release declares ``BuildingTIV`` a category: the column changes its kind."""
+
+    def model_point_tables(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        tables = super().model_point_tables(stage, release, enabled, manifest_dir, repositories, hold)
+        if {"kind": "release_folder", "value": "rel-right"} not in release["references"]:
+            return tables
+        location, account = tables
+        columns = tuple(TableColumn(column.name, "category") if column.name == "BuildingTIV" else column
+                        for column in location.columns)
+        return dataclasses.replace(location, columns=columns), account
+
+
+def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
+    """C13, contract 3.5: an attribute of ``differing`` is its table, its column name, and its kind. The value of
+    ``BuildingTIV`` is a number on the older side and a category on the newer side: an entry with the side ``left``
+    stands in the column order of the older side, between the occupancy and the limit, and one with the side
+    ``right`` among the attributes the newer side has alone, in its column order, before ``YearBuilt``. Under 3.4
+    the column counted every compared point with a value, since a number is never equal to a text."""
+    location = (LOCATION.replace("2-3-6,2,3,6,DE,1200", "2-3-6,2,3,6,DE,1050")
+                .replace("LocCurrency\n", "LocCurrency,YearBuilt\n").replace(",USD\n", ",USD,1990\n"))
+    account = ACCOUNT.replace("1,1,P1,WTC,100000", "1,1,P1,WTC,150000")
+    record = comparison(world, {"2-3-6": 2}, location=location, account=account)
+    result = breakdown(record, world / "kinds.json", KindEngine(), repositories=world)
+    document = stored(result.path)
+    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.5"
+    assert document["differing"] == [
+        {"table": "location", "attribute": "OccupancyCode", "points": 1},
+        {"table": "location", "attribute": "BuildingTIV", "side": "left"},
+        {"table": "account", "attribute": "LayerLimit", "points": 2},
+        {"table": "location", "attribute": "BuildingTIV", "side": "right"},
+        {"table": "location", "attribute": "YearBuilt", "side": "right"},
+    ]
+    # The lines are those of the older side, where the column is a number.
+    assert {line["attribute"]: line["kind"] for line in document["groups"][0]["lines"]}.get("BuildingTIV") \
+        in (None, "number")
 
 
 def test_added_and_removed_points_are_a_group_each(world):

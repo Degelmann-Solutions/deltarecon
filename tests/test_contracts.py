@@ -618,6 +618,17 @@ def test_readme_states_the_changes_from_3_4():
         rule = breakdown_text.split(f"\n{number}. ")[1].split(f"\n{number + 1}. ")[0]
         assert f"`{code}`" in rule, code
     assert "`stage_mismatch`" in breakdown_text.split("\n15. ")[1].split("\n16. ")[0]
+    # An attribute of differing by its kind (C13), and the detail and the added and removed lines (C10).
+    flat = " ".join(breakdown_text.split())
+    for named in ("In a breakdown result of 3.5 an attribute is its table, its column name, and its kind",
+                  "a column whose kind differs gives two entries, one with the `side` `left` and one with the "
+                  "`side` `right`", "A breakdown result of 3.4 names an attribute by its table and column name alone",
+                  "of several texts of one decimal value of a `number` among the compared points, the least by code "
+                  "point", "The entries of a `number` stand by decimal value, of a `date` by date, and of a "
+                  "`category` by code point", "with all model points of that response in the place of the compared "
+                  "points"):
+        assert named in flat, named
+    assert "`differing` of a [breakdown result]" in section and "which 3.4 left open" in " ".join(section.split())
 
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():

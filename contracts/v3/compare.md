@@ -540,29 +540,42 @@ The lines of a group:
   table, in the order of the tables. A line whose `points` equals `deviating`
   holds exactly the deviating points.
 - `added` and `removed` hold the lines of the added points among the model
-  points of the right response, and of the removed points among those of the
-  left response, made in the same way; `count` is the number of these points.
+  points of the right response, by the attributes of the right run, and of the
+  removed points among those of the left response, by the attributes of the
+  left run, made in the same way with all model points of that response in the
+  place of the compared points: `points` counts the model points of that
+  response that have such a value, and an attribute that every one of them has
+  such a value of has no line. `count` is the number of these points.
 
 `differing` names the attributes in which the input data of the two runs
-differ: for an attribute both runs have, by table and column name, the number
-of compared model points whose values differ between the two, when there is
-one, as `points`; for an attribute one run has alone, its `side`, `left` or
-`right`. The values of a point are compared as a set: two texts of one decimal
-value of a `number` are the same. The entries stand in the column order of the
-left run, then those of the attributes the right run has alone, in its column
-order.
+differ. In a breakdown result of 3.5 an attribute is its table, its column
+name, and its kind: a column whose kind differs between the two runs is two
+attributes, one that each run has alone. For an attribute both runs have,
+`differing` names, by table and column name, the number of compared model
+points whose values differ between the two, when there is one, as `points`;
+for an attribute one run has alone, its `side`, `left` or `right`. So a column
+whose kind differs gives two entries, one with the `side` `left` and one with
+the `side` `right`. The values of a point are compared as a set: two texts of
+one decimal value of a `number` are the same. The entries stand in the column
+order of the left run, then those of the attributes the right run has alone,
+in its column order. A breakdown result of 3.4 names an attribute by its table
+and column name alone and leaves open how a column whose kind differs between
+the runs is counted.
 
 A breakdown by one attribute names it in `attribute`, an attribute of the left
 run, and gives each group a `detail`: one entry per value that a compared point
-has, with `points`, the number of compared points that have it, `deviating`,
+has, its `value` written as its text (of several texts of one decimal value of
+a `number` among the compared points, the least by code point), with
+`points`, the number of compared points that have it, `deviating`,
 the number of deviating points of the group that have it, and `sums`: per
 quantity of the group the sum of right minus left over the rows of the
 deviation file of the points that have the value, every period, undiscounted.
 The sum is the exact sum rounded once to the nearest binary64 value, ties to
 even, written as text in the writer form of the [number format](README.md#number-format);
 it is absent when it is not a finite number. A point with several rows of a
-further table counts under each of its values. The entries stand by value, as
-the lines order them; the missing value, `null`, stands last.
+further table counts under each of its values. The entries of a `number` stand
+by decimal value, of a `date` by date, and of a `category` by code point; the
+missing value, `null`, stands last.
 
 The breakdown states counts, values, and ranges. It names no cause: that a value
 holds exactly the deviating points is a finding about the data, not an

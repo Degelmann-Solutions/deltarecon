@@ -44,7 +44,9 @@ folder:
   one of them has such a value; a point without a row has no value. Lines stand by that number, the
   smallest first, then in column order; an attribute that every compared point has is left out.
 - A line per attribute whose value differs between the two sides for a compared point, with the
-  number of such points, or with the side that alone has the attribute.
+  number of such points, or with the side that alone has the attribute. An attribute is its table, its
+  column name, and its kind: a column whose kind differs between the sides is two attributes, one the
+  older side has alone and one the newer side has alone.
 - The added and the removed points form a group each, broken down in the same way over the points of
   the newer or the older side.
 - With an attribute named, per group and per value of that attribute: the compared points with the
@@ -197,9 +199,10 @@ class PointTables:
                 cached[point] = tuple(rows[number][c] for number in self.linked_numbers(t, point)) or ("",)
         return cached[point]
 
-    def position(self, table: str, name: str) -> int | None:
-        for position, (owner, column, _) in enumerate(self.attributes):
-            if (owner, column) == (table, name):
+    def position(self, table: str, name: str, kind: str | None = None) -> int | None:
+        """The position of the attribute ``name`` of ``table``; with ``kind``, only when it has that kind."""
+        for position, (owner, column, own) in enumerate(self.attributes):
+            if (owner, column) == (table, name) and kind in (None, own):
                 return position
         return None
 
@@ -500,21 +503,22 @@ def differing(left: PointTables, right: PointTables, compared: list[str]) -> lis
     """In the column order of the older side: each attribute both sides have whose value differs between them
     for a compared point, with the number of such points, and each attribute the older side has alone, with
     its side ``left``; then each attribute the newer side has alone, with its side ``right``, in the column
-    order of the newer side (``contracts/v3/compare.md``, ``differing``)."""
+    order of the newer side (``contracts/v3/compare.md``, ``differing``). An attribute is its table, its column
+    name, and its kind, as in a breakdown result of 3.5: a column whose kind differs between the sides gives
+    an entry with the side ``left`` and one with the side ``right``."""
     lines = []
     for position, (table, name, kind) in enumerate(left.attributes):
-        other = right.position(table, name)
+        other = right.position(table, name, kind)
         if other is None:
             lines.append({"table": table, "attribute": name, "side": "left"})
             continue
-        other_kind = right.attributes[other][2]
         count = sum(1 for point in compared
                     if {_key(kind, text) if text else None for text in left.values(position, point)}
-                    != {_key(other_kind, text) if text else None for text in right.values(other, point)})
+                    != {_key(kind, text) if text else None for text in right.values(other, point)})
         if count:
             lines.append({"table": table, "attribute": name, "points": count})
-    lines += [{"table": table, "attribute": name, "side": "right"} for table, name, _ in right.attributes
-              if left.position(table, name) is None]
+    lines += [{"table": table, "attribute": name, "side": "right"} for table, name, kind in right.attributes
+              if left.position(table, name, kind) is None]
     return lines
 
 
