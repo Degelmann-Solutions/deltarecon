@@ -174,11 +174,11 @@ class TableColumn:
 class ModelPointTable:
     """One table of the model points of a release state, as the state holds it.
 
-    ``rows`` hold one value per column, in column order, as text as it stands in the source; an
-    empty text is a missing value, and the engine gives a placeholder of an absent value as one. A
-    number is text under the reader grammar of the number format, such as ``35``, ``0.5``, or ``2e3``;
-    a date is ``YYYY-MM-DD``. The first column of the first table
-    is a key column that holds the model point id, each id once. A further table names in ``links``
+    Each row of ``rows`` is a tuple of one value per column, in column order, as text as it stands
+    in the source; an empty text is a missing value, and the engine gives a placeholder of an absent
+    value as one. A number is text under the reader grammar of the number format, such as ``35``,
+    ``0.5``, or ``2e3``; a date is ``YYYY-MM-DD``. The first column of the first table is a key
+    column that holds the model point id, each id once. A further table names in ``links``
     the key columns, which the first table also has, by which its rows belong to a model point: a
     row belongs to every model point whose values in these columns are the row's.
     """

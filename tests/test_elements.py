@@ -356,6 +356,15 @@ def test_a_folder_becomes_a_file_and_a_file_a_folder(tmp_path, reading):
     # Only the addition: the combination rule 8 refuses it before the engine is asked.
     result = run_elements(repositories, tmp_path / "run", before, manifest, [element(manifest, f"{pack}/x/one")["id"]])
     assert refusal(result) == ("unmet_prerequisite", [element(manifest, f"{pack}/x/one")["id"]])
+    # A manifest whose addition does not name the deletion, which it keeps: reader rule 13 refuses the addition
+    # enabled alone, since the file x would still stand in the place of the folder.
+    addition = element(manifest, f"{pack}/x/one")
+    addition["prerequisites"] = []
+    assert element(manifest, f"{pack}/x")["realisation"]["path"] == f"{pack}/x"
+    result = run_elements(repositories, tmp_path / "unnamed", before, manifest, [addition["id"]])
+    assert refusal(result) == ("invalid_manifest", [addition["id"]])
+    assert result.response["diagnostics"][0]["message"] == (
+        f"The element adds the file {pack}/x/one, but no enabled element deletes {pack}/x, which stands in its place.")
 
 
 def run_elements(repositories: Path, folder: Path, revision: str, manifest: dict, enabled: list[str],

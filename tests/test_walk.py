@@ -29,8 +29,8 @@ from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 
 from conftest import (LAPSE_TABLE, MODEL_CODE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE,
                       START, ROOT, StubEngine, TwoStages, WalkStub, build, change, cli, clone_state, commit,
-                      export_coordinates, folder_hashes, git, patch_text, projection_periods, record, stored,
-                      stub_request, throwaway, with_manifest, write_files, written_under)
+                      export_coordinates, folder_hashes, git, patch_text, projection_periods, record,
+                      revision_manifest, stored, stub_request, throwaway, with_manifest, write_files, written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
 
@@ -708,16 +708,6 @@ def test_walk_names_no_kind_of_reference():
 
 
 # --- the run request: a prefix of revisions and held kinds ---------------------------
-
-
-def revision_manifest(world: Path, ids, folder: str = "run") -> dict:
-    """Store a manifest of revisions beside the request, as ``derive`` writes it."""
-    entries = [{"id": i, "class": [], "description": i, "prerequisites": ids[k - 1:k] if k else [],
-                "conflicts": [], "realisation": {"type": "revision", "source": "git", "revision": i}}
-               for k, i in enumerate(ids)]
-    history = {"source": "git", "from": "rel", "to": ids[-1], "determines": ["input_data", "release_folder"],
-               "remainder": []}
-    return with_manifest(world, entries, [], folder, history=history)
 
 
 def test_a_prefix_of_revisions_restores_the_last_one_and_a_skipped_one_is_unmet(world):

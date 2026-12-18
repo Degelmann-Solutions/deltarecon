@@ -15,6 +15,7 @@ DeltaRecon is an open-source project. Contributors and agents read and write Eng
 - After any amend, rebase, or squash of a commit that will be pushed, run the full test suite again on the result before the push.
 - A pinned expected value (a result hash, an example digest) is never overwritten to make a test pass. A test fails when the pin and the present value differ outside the commit that intends the change.
 - The contract pack under `contracts/` is public. Every change to it bumps the contract version; version 1.0 is not amended in place.
+- Before a change to the contract pack is merged, a review checks its text against the code: every new rule, member and diagnostic code matches the code that writes or reads it, or the text says that no command of the tool applies it; every new document type and profile has an example. A text fix after the merge costs a contract version.
 - When contract text, README, or a comment describes behaviour, change it in the same commit as the code and check it against the code.
 - Actuarial semantics (time basis and period origin, quantity names, cost categories, which benefits are fixed by contract) are confirmed with the maintainer before the build, not inferred.
 - Before adding a helper, search the package for one that already does it. Copying recorded files, assembling run records, and building compare requests are common candidates.
