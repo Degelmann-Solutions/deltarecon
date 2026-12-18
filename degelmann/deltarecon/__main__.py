@@ -121,9 +121,11 @@ offer the split are usage errors; nothing is written then.
 
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
-``--output``: one CSV file per table, ``<table>.csv``, and ``model-points.json``, which names each
-table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
+``--output``: one CSV file per table, ``<table>.csv``, a copy of the run's response under the name its
+record gives it, and ``model-points.json``, which names the copy with its SHA-256 in ``response``, and
+each table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
 ``number``, ``date``, or ``key``), and the key columns by which a further table links to the first.
+A response named ``model-points.json`` or as the file of a table is a usage error.
 A value is text as it stands in the source, and an empty field is a missing value. The tables come
 from the optional engine operation ``model_point_tables``; no model point is projected, and the
 release of any engine version is read. The same record gives the same bytes.

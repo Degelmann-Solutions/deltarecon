@@ -22,7 +22,11 @@ the number format, a date ``YYYY-MM-DD``. A fault is the engine's and a usage er
 table, the column, and the model point; nothing is written.
 
 ``model-points`` (:func:`model_points`) reads the record of a succeeded run and writes, into a new
-folder, one CSV file per table, ``<name>.csv``, and the document ``model-points.json``.
+folder, one CSV file per table, ``<name>.csv``, a copy of the run's response under the name the record
+gives it, and the document ``model-points.json``, whose member ``response`` references that copy with its
+byte hash (contract 3.5), so that reader rule 21 applies from the document. ``release`` and ``changes``
+are those of the response, unchanged: their paths stay relative to the folder of the recorded response. A
+response named ``model-points.json`` or as the file of a table is a usage error; nothing is written.
 
 ``breakdown`` (:func:`breakdown`) reads the record of a comparison with the outcome ``compared`` under
 reader rules 15 to 17 of the run contract and reader rules 14 to 16 of the compare contract
@@ -328,7 +332,8 @@ class ModelPointsResult:
 
 def model_points(record_path: Path | str, output: Path | str, engine: Engine,
                  repositories: Path | str | None = None) -> ModelPointsResult:
-    """Write the model point tables of the state of a recorded succeeded run into the new folder ``output``."""
+    """Write the model point tables of the state of a recorded succeeded run into the new folder ``output``,
+    with a copy of the run's response under its recorded name, which the document references."""
     output = Path(output).resolve()
     if output.exists():
         raise UsageError(f"{output} exists already; model-points writes a new folder")
@@ -341,9 +346,15 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
     tables = check_tables(engine_tables(engine, state, repositories, response["run_id"]), ids,
                           response["run_id"]).tables
     files = {f"{table.name}.csv": table_bytes(table) for table in tables}
+    response_name = recorded.response_ref["path"]  # a name without a folder: the response sits beside its record
+    if response_name == TABLES_NAME or response_name in files:
+        raise UsageError(f"the response of the run is named {response_name}, as a file that model-points writes "
+                         "for the tables; nothing is written")
+    response_bytes = (recorded.folder / response_name).read_bytes()
     document = {
         "document": "model_point_tables", "contract_version": CONTRACT_VERSION, "stage": response["stage"],
-        "run_id": response["run_id"], "release": response["release"], "changes": response["changes"],
+        "run_id": response["run_id"], "response": {"path": response_name, "sha256": sha256_bytes(response_bytes)},
+        "release": response["release"], "changes": response["changes"],
         "tables": [{"name": table.name,
                     "data": {"path": f"{table.name}.csv", "sha256": sha256_bytes(files[f"{table.name}.csv"])},
                     "columns": [{"name": column.name, "kind": column.kind} for column in table.columns],
@@ -354,6 +365,7 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
     try:
         for name, content in files.items():
             write_new(output / name, content)
+        write_new(output / response_name, response_bytes)
         write_new(output / TABLES_NAME, data)
     except BaseException:  # also an interruption: leave no part of the folder behind
         shutil.rmtree(output, ignore_errors=True)

@@ -187,7 +187,8 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
 ### Changes from 3.4
 
 Version 3.5 is a minor version. It corrects the text of 3.4 where it departs
-from what the tool writes and reads:
+from what the tool writes and reads, and adds the optional member and the
+diagnostic codes these corrections need:
 
 - Reader rules 14 to 16 of [compare.md](compare.md#breakdown-result) and their
   diagnostics `result_mismatch`, `response_mismatch`, and
@@ -213,9 +214,26 @@ from what the tool writes and reads:
   entries of a `number` stand by decimal value, of a `date` by date, and of a
   `category` by code point; the lines of `added` and `removed` take all model
   points of that side's response in the place of the compared points.
+- The optional member `response` of a document of model point tables: the run
+  response, or a copy of it beside the document, by artifact reference with its
+  byte hash, so that reader rule 21 of [run.md](run.md#model-point-tables) can
+  be applied from the document, and rule 18 checks its file. A document of 3.4
+  does not hold it. `release` and `changes` stay relative to the folder in
+  which the run stored its response.
+- The order of the columns of a model point table: in the first table the
+  model point id column first, then the other columns in the order of the
+  source, see [Deterministic ordering](#deterministic-ordering). 3.4 said the
+  order of the source alone, which a source whose model point id column does
+  not stand first contradicts.
+- [Changes from 3.3](#changes-from-33) lists the exception of `release` and
+  `changes` of a document of model point tables from the rule of artifact
+  paths, which 3.4 stated under
+  [Artifact references](#artifact-references-and-byte-hashes) alone.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
+  `run.schema.json`: the optional member `response` of `model_point_tables`,
+  which a document of 3.4 does not hold.
   `changes.schema.json`: the closed shape of `revision_element` applies to a
   change manifest of 3.4 and of 3.5.
 
@@ -264,6 +282,11 @@ realisation type `revision_element`, which engines could declare under 3.3:
   whose tables break reader rules 19 to 22 of [run.md](run.md#model-point-tables).
 - The CSV profile admits an empty field in the file of a model point table, as
   the missing value; an export and a deviation file still hold none.
+- A document of model point tables repeats `release` and `changes` of the run
+  response unchanged, and their paths stay relative to the folder of the
+  response: an exception to the rule that a path is relative to the folder of
+  the document that carries it, see
+  [Artifact references](#artifact-references-and-byte-hashes).
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, or
   `3.4`. `run.schema.json`: the definition `model_point_tables`.
   `compare.schema.json`: the definition `breakdown_result`.
@@ -655,8 +678,10 @@ SHA-256 of its exact stored bytes, in lower-case hexadecimal:
   directory, so that each path resolves to the same file from each of them.
 - One exception, since 3.4: a document of model point tables repeats `release`
   and `changes` of the run response unchanged, and their paths stay relative to
-  the folder of the response, which need not be its own; they are no artifacts
-  of that document. See [run.md](run.md#model-point-tables).
+  the folder in which the run stored its response, which need not be the folder
+  of the document; they are no artifacts of that document. Since 3.5 its member
+  `response` names the response, or a copy of it beside the document, as an
+  artifact of its own. See [run.md](run.md#model-point-tables).
 - A byte hash is required only where a reference points to an artifact stored as
   a file. Exports, change manifests, patch files, and the documents listed in a
   run record are such files and always carry a hash.
@@ -704,9 +729,10 @@ A writer orders its output as follows, so that the same content gives the same f
   contribution in quantity order; missed contributions in history order, then
   quantity order; findings in the order the search meets them. See
   [localise.md](localise.md#search-result).
-- In a model point tables document: the tables, the first one first; the
-  columns of a table and its rows in the order of its source. See
-  [run.md](run.md#model-point-tables).
+- In a model point tables document: the tables, the first one first; in the
+  first table the model point id column first, then its other columns in the
+  order of its source; the columns of a further table, and the rows of every
+  table, in the order of its source. See [run.md](run.md#model-point-tables).
 - In a breakdown result: groups by the number of deviating model points, the
   largest first, then by the position of their first quantity; the quantities
   of a group in quantity order; lines by the number of model points, the

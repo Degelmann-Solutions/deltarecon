@@ -149,6 +149,10 @@
         "contract_version": { "enum": ["3.4", "3.5"] },
         "stage": { "$ref": "common.schema.json#/$defs/stage" },
         "run_id": { "$ref": "common.schema.json#/$defs/id" },
+        "response": {
+          "description": "Since 3.5, optional: the run response, by artifact reference with its byte hash. A document of 3.4 does not hold it.",
+          "$ref": "common.schema.json#/$defs/artifact"
+        },
         "release": { "$ref": "common.schema.json#/$defs/release" },
         "changes": { "$ref": "common.schema.json#/$defs/change_set" },
         "tables": {
@@ -157,7 +161,9 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/model_point_table" }
         }
-      }
+      },
+      "if": { "properties": { "contract_version": { "const": "3.4" } } },
+      "then": { "not": { "required": ["response"] } }
     },
     "model_point_table": {
       "type": "object",

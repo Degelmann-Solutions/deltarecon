@@ -169,13 +169,21 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     record = side(world, "run-tables")
     result = model_points(record, world / "points", TableEngine(), repositories=world)
     folder = world / "points"
-    assert sorted(p.name for p in folder.iterdir()) == ["account.csv", "location.csv", "model-points.json"]
+    assert sorted(p.name for p in folder.iterdir()) == ["account.csv", "location.csv", "model-points.json",
+                                                        "response.json"]
     document = stored(folder / "model-points.json")
     assert not schema_errors(document, MODEL_POINT_TABLES)
     response = stored(record.parent / "response.json")
     assert document["document"] == "model_point_tables" and document["contract_version"] == "3.5"
     for member in ("stage", "run_id", "release", "changes"):
         assert document[member] == response[member]
+    # C3: the response is copied under its recorded name and referenced with the hash of its bytes, so a reader
+    # finds it from the document; set back to 3.4 without it, the document is the one of 3.4.
+    assert list(document)[:6] == ["document", "contract_version", "stage", "run_id", "response", "release"]
+    assert document["response"] == {"path": "response.json", "sha256": sha256_file(record.parent / "response.json")}
+    assert (folder / document["response"]["path"]).read_bytes() == (record.parent / "response.json").read_bytes()
+    earlier = {name: value for name, value in document.items() if name != "response"}
+    assert not schema_errors({**earlier, "contract_version": "3.4"}, MODEL_POINT_TABLES)
     location, account = document["tables"]
     assert location["name"] == "location" and location["links"] == []
     assert account["links"] == ["PortNumber", "AccNumber"]
@@ -184,6 +192,23 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
         assert (folder / table["data"]["path"]).read_text("utf-8") == source  # values as they stand, empty kept
         assert sha256_file(folder / table["data"]["path"]) == table["data"]["sha256"]
     assert result.rows == {"location": 8, "account": 6}
+
+
+@pytest.mark.parametrize("name", ["model-points.json", "location.csv"])
+def test_a_response_named_as_a_file_model_points_writes_is_a_usage_error(world, monkeypatch, capsys, name):
+    """The copy of the response keeps its recorded name; a response named as the document or as the file of a table
+    ends with ``error:``, exit status 2, and nothing is written."""
+    record = side(world, "renamed")
+    (record.parent / "response.json").rename(record.parent / name)
+    document = stored(record)
+    (entry,) = [entry for entry in document["outputs"] if entry["role"] == "response"]
+    entry["artifact"]["path"] = name
+    record.write_bytes(document_bytes(document))
+    capsys.readouterr()
+    assert cli(monkeypatch, "model-points", record, "--output", world / "points", "--repositories", world,
+               "--engine", "test_attributes:TableEngine") == 2
+    assert f"error: the response of the run is named {name}" in capsys.readouterr().err
+    assert not (world / "points").exists()
 
 
 def test_model_points_names_a_text_patch_of_a_table(world):

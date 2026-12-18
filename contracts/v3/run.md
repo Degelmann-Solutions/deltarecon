@@ -464,6 +464,7 @@ version 3.4, lists them for one run:
   "contract_version": "3.5",
   "stage": "liability_cashflow",
   "run_id": "run-n-full",
+  "response": { "path": "response.json", "sha256": "…" },
   "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
   "changes": { "enabled": [] },
   "tables": [
@@ -485,7 +486,8 @@ version 3.4, lists them for one run:
 
 | Member | Meaning |
 |---|---|
-| `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder of the response, as there; it is no artifact of this document. |
+| `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder in which the run stored its response, as there, also when `response` names a copy of the response in another folder; it is no artifact of this document. |
+| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. A document of 3.4 does not hold it. |
 | `tables` | The tables, the first one first. |
 | `name` | The name of a table: a lower-case identifier, unique within the document. |
 | `data` | The CSV file of the table, by artifact reference with its byte hash. |
@@ -510,8 +512,9 @@ exception: a field may be empty. An empty field is the missing value, which is
 a value of its own. The header is the column names, in the order of
 `columns`; each further line is one row with one field per column. Every value
 is text as it stands in the source the engine reads. Where the source holds a
-placeholder of an absent value, the engine gives the missing value. The rows
-stand in the order of the source.
+placeholder of an absent value, the engine gives the missing value. The
+columns stand in the order of the source, in the first table with the model
+point id column first; the rows stand in the order of the source.
 
 - The first column of the first table is a key column that holds the model
   point id. Each id stands in one row, and every model point of the run's
@@ -523,14 +526,16 @@ stand in the order of the source.
   belongs to none. A model point may have several rows of a further table, or
   none.
 
-Schema assertions: all members above are present; `contract_version` is
-`3.4` or `3.5`, and no other version; `tables` holds at least one table, and a
-table at least one column; a name is a lower-case identifier; a kind is one of
+Schema assertions: all members above but `response` are present;
+`contract_version` is `3.4` or `3.5`, and no other version; a document of 3.4
+holds no `response`; `tables` holds at least one table, and a table at least
+one column; a name is a lower-case identifier; a kind is one of
 the four; `links` names no column twice.
 
 Reader rules:
 
-18. Every `data` file exists and has the stated hash, see
+18. Every `data` file, and the file `response` names when the document holds
+    it, exists and has the stated hash, see
     [README.md](README.md#artifact-references-and-byte-hashes).
 19. No two tables have the same name, and no table names a column twice. The
     first table names no link, and its first column is a key column. A further
@@ -540,8 +545,8 @@ Reader rules:
     header is the names of `columns` in their order, and every row has one
     field per column.
 21. The first column of the first table holds no missing value and no id twice.
-    Read together with the response of the run, it holds every model point id
-    of the response.
+    Read together with the response of the run, the one `response` names when
+    the document holds it, it holds every model point id of the response.
 22. Every value of a `number` column is the missing value or a number under the
     reader grammar of the number format, and every value of a `date` column is
     the missing value or a calendar date `YYYY-MM-DD`.

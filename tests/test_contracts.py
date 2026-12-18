@@ -629,6 +629,19 @@ def test_readme_states_the_changes_from_3_4():
                   "points"):
         assert named in flat, named
     assert "`differing` of a [breakdown result]" in section and "which 3.4 left open" in " ".join(section.split())
+    # The member response (C3), the order of the columns (C4), and the exception listed under 3.3 (C5).
+    flat_section, flat_readme = " ".join(section.split()), " ".join(readme.split())
+    run_text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    for named in ("The optional member `response` of a document of model point tables",
+                  "in the first table the model point id column first", "lists the exception of `release` and "
+                  "`changes` of a document of model point tables"):
+        assert named in flat_section, named
+    earlier = " ".join(readme.split("### Changes from 3.3")[1].split("### Changes from 3.2")[0].split())
+    assert "an exception to the rule that a path is relative to the folder of the document that carries it" in earlier
+    assert ("In a model point tables document: the tables, the first one first; in the first table the model point "
+            "id column first, then its other columns in the order of its source") in flat_readme
+    assert "the one `response` names when the document holds it, it holds every model point id" in run_text
+    assert "| `response` | Optional, since 3.5: the run response" in run_text
 
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
@@ -663,7 +676,12 @@ def first_table(document: dict, **members) -> dict:
 
 TABLES_SHAPES = {
     "example": (lambda: tables_example(), True),
-    "under-3.4": (lambda: {**tables_example(), "contract_version": "3.4"}, True),
+    "without-response": (lambda: {k: v for k, v in tables_example().items() if k != "response"}, True),
+    # C3: only a document of 3.5 may name the response.
+    "under-3.4": (lambda: {**{k: v for k, v in tables_example().items() if k != "response"},
+                           "contract_version": "3.4"}, True),
+    "under-3.4-with-response": (lambda: {**tables_example(), "contract_version": "3.4"}, False),
+    "a-response-without-hash": (lambda: {**tables_example(), "response": {"path": "full-run.response.json"}}, False),
     "under-3.3": (lambda: {**tables_example(), "contract_version": "3.3"}, False),
     "under-3.6": (lambda: {**tables_example(), "contract_version": "3.6"}, False),
     "without-tables": (lambda: {**tables_example(), "tables": []}, False),
