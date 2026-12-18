@@ -243,9 +243,9 @@ def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
                 raise UsageError(f"the column {column.name} of the table {table.name} of {where} has no declared kind "
                                  f"or an unknown one, {column.kind!r}; a kind is one of {', '.join(KINDS)}")
         for number, row in enumerate(table.rows, start=1):
-            if not isinstance(row, tuple):
-                raise UsageError(f"the row {number} of the table {table.name} of {where} is of the type "
-                                 f"{type(row).__name__}, not a tuple")
+            if not isinstance(row, tuple):  # table_bytes finds a row of one missing value by comparing tuples
+                raise UsageError(f"the table {table.name} of {where} gives its row {number} as {type(row).__name__}, "
+                                 "not as a tuple")
             if len(row) != len(columns) or not all(isinstance(value, str) for value in row):
                 raise UsageError(f"the row {number} of the table {table.name} of {where} does not hold one text per "
                                  "column")
@@ -421,7 +421,8 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
     releases = record["releases"]  # rule 17
     if len(releases) != 2 or not all(same_release(release, sides[side][0]["release"])
                                      for release, side in zip(releases, ("left", "right"))):
-        raise Rejection("request_mismatch", "The record holds other release identities than the two compared runs.")
+        raise Rejection("request_mismatch", "The record does not hold the release identities of the two compared "
+                        "runs, the left one first.")
     return Comparison(record_path, request, result, rows,
                       {"result": result_ref["sha256"], "deviations": deviations_ref["sha256"]}, sides)
 

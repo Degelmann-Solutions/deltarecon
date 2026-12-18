@@ -1,17 +1,17 @@
 """Model point tables and the breakdown of a comparison by attribute (``degelmann/deltarecon/attributes.py``).
 
-Every row of the I/O matrix of the plan "Model point tables and the breakdown of a comparison by
-attribute" runs here on a stub engine shaped like OasisLMF: the first table holds locations under a
+Both commands run here on a stub engine shaped like OasisLMF: the first table holds locations under a
 composite id, and a table of accounts links to it by two keys, with several rows per key. The reference
 model's operation is checked on the start commit of the reference chain, on a state with an enabled
-revision and a held kind, with text patches, and on a release of another engine version; the row
-"Element manifest written under 3.3" is in ``test_elements.py``. The success signal, the comparisons of
-the search of 2026-10-23, is checked on that local folder and recorded in the plan.
+revision and a held kind, with text patches, and on a release of another engine version; an element
+manifest written under contract 3.3 is checked in ``test_elements.py``. The breakdown of the comparisons
+of the search of 2026-10-23 is checked by hand on that local folder, which the repository does not hold.
 
 The reading of a compare record is checked as that of a run record: reader rule 16 on every document
 the record lists, rule 17 on its two release identities, in order, and a request or result outside the
-record's folder. Further tests cover every fault of the tables an engine gives, also columns, rows, or
-links that are no sequence; the decimal comparison and the order of the attributes that differ between
+record's folder. Further tests cover every fault ``check_tables`` refuses in the tables an engine gives,
+also columns, rows, or links that are no sequence and a row of one missing value as the CSV file writes
+it; the decimal comparison and the order of the attributes that differ between
 the sides; the least text of one decimal value as a range end and a detail value; the state of an
 enabled revision with a held kind through ``model-points``; the elements of a revision in the reference
 model; the rejection of ``model-points``; and an attribute two tables share.
@@ -29,7 +29,8 @@ from pathlib import Path
 import pytest
 
 from degelmann.deltarecon import changes as changes_contract
-from degelmann.deltarecon.attributes import BREAKDOWN_RESULT, MODEL_POINT_TABLES, breakdown, model_points, render
+from degelmann.deltarecon.attributes import (BREAKDOWN_RESULT, MODEL_POINT_TABLES, breakdown, model_points, render,
+                                             table_bytes)
 from degelmann.deltarecon.compare import compare
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, Rejection, document_bytes, schema_errors,
                                             sha256_file)
@@ -257,8 +258,21 @@ def test_model_points_asks_for_the_state_of_an_enabled_revision_with_a_held_kind
                              "gives its links as NoneType, not as a tuple or a list"),
     ("link-not-a-text", "the table account of the model point tables the engine gives for the run run-faulty names a "
                         "link that is no text: ['PortNumber']"),
-    ("row-not-a-tuple", "the row 1 of the table location of the model point tables the engine gives for the run "
-                        "run-faulty is of the type list, not a tuple"),
+    ("row-not-a-tuple", "the table location of the model point tables the engine gives for the run run-faulty gives "
+                        "its row 1 as list, not as a tuple"),
+    ("value-not-a-text", "the row 2 of the table location of the model point tables the engine gives for the run "
+                         "run-faulty does not hold one text per column"),
+    ("no-table", "the model point tables the engine gives for the run run-faulty hold no table"),
+    ("not-a-table", "the model point tables the engine gives for the run run-faulty hold str, which is no model "
+                    "point table"),
+    ("no-column", "the table location of the model point tables the engine gives for the run run-faulty has no "
+                  "column"),
+    ("bad-column-name", "the table location of the model point tables the engine gives for the run run-faulty holds "
+                        "a column that has no name a column can have: TableColumn(name='', kind='category')"),
+    ("link-twice", "the table account of the model point tables the engine gives for the run run-faulty names no "
+                   "link to the first table, or one twice"),
+    ("unlinked-not-a-number", "holds 'many' in the column LayerLimit for a row that belongs to no model point, "
+                              "which is not a number"),
 ])
 def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(world, monkeypatch, capsys, fault,
                                                                                message):
@@ -314,6 +328,20 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
             account = dataclasses.replace(account, links=(["PortNumber"], "AccNumber"))
         elif fault == "row-not-a-tuple":
             whole["rows"] = (list(location.rows[0]),) + location.rows[1:]
+        elif fault == "value-not-a-text":
+            rows[1][7] = None
+        elif fault == "no-table":
+            return ()
+        elif fault == "not-a-table":
+            further = ("account.csv",)
+        elif fault == "no-column":
+            whole["columns"] = ()
+        elif fault == "bad-column-name":
+            columns[4] = TableColumn("", "category")
+        elif fault == "link-twice":
+            account = dataclasses.replace(account, links=("PortNumber", "PortNumber"))
+        elif fault == "unlinked-not-a-number":  # an account that no location has
+            account = dataclasses.replace(account, rows=account.rows + (("9", "9", "P9", "QQ1", "many"),))
         location = dataclasses.replace(location, **{"columns": tuple(columns), "rows": tuple(tuple(r) for r in rows),
                                                     **whole})
         return (location, account, *further)
@@ -330,6 +358,15 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
         assert cli(monkeypatch, "breakdown", record, "--output", world / "breakdown.json", "--repositories", world,
                    "--engine", "test_attributes:TableEngine") == 2
         assert message in capsys.readouterr().err and not (world / "breakdown.json").exists()
+
+
+def test_a_row_of_one_missing_value_is_written_as_an_empty_text():
+    """A row of a one-column table whose value is missing is written ``""``, since an empty line is no row of the
+    CSV profile; a missing value among others is an empty field."""
+    notes = ModelPointTable("note", (TableColumn("note", "category"),), (("",), ("a",)))
+    assert table_bytes(notes) == b'note\n""\na\n'
+    pair = ModelPointTable("pair", (TableColumn("a", "category"), TableColumn("b", "category")), (("", ""),))
+    assert table_bytes(pair) == b"a,b\n,\n"
 
 
 def test_an_engine_without_the_operation_ends_both_commands_with_an_error(world, monkeypatch, capsys):
@@ -683,7 +720,7 @@ def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypa
     assert not (world / "points").exists()
 
 
-@pytest.mark.parametrize("edit", ["label", "reference", "left-out", "swapped"])
+@pytest.mark.parametrize("edit", ["label", "reference", "left-out", "swapped", "added"])
 def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, capsys, edit):
     """Reader rule 17: the record of a comparison holds the release identities of the two compared runs, the left
     one first. No document hashes the record, so an edited record passes rule 15."""
@@ -699,13 +736,15 @@ def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, 
         document["releases"] = releases[:1]
     elif edit == "swapped":
         document["releases"] = releases[::-1]
+    elif edit == "added":
+        document["releases"] = releases + releases[:1]
     record.write_bytes(document_bytes(document))
     capsys.readouterr()
     assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
                "--engine", "test_attributes:TableEngine") == 1
     assert capsys.readouterr().out.splitlines()[:2] == [
-        "breakdown: rejected", "diagnostic: request_mismatch: The record holds other release identities than the "
-        "two compared runs."]
+        "breakdown: rejected", "diagnostic: request_mismatch: The record does not hold the release identities of the "
+        "two compared runs, the left one first."]
     assert not (world / "out.json").exists()
 
 
@@ -828,8 +867,8 @@ def test_the_reference_model_gives_the_table_of_a_walk_state():
 
 def test_the_reference_model_gives_the_table_with_the_elements_of_a_revision_enabled():
     """CAP-1, elements: every element of ``2d05ecf`` on the table enabled on the start commit, whose table is that
-    of the revision's parent ``54b4bca``, gives the table of ``2d05ecf``; its first element alone gives a table
-    between the two."""
+    of the revision's parent ``54b4bca``, gives the table of ``2d05ecf``; its first element alone gives the table
+    of the parent with the lines of that element taken from the revision, which is neither of the two."""
     from degelmann.deltarecon.elements import split
     from degelmann.deltarecon.engines.reference_model import ReferenceModel
     revision, parent = "2d05ecfae6aeb0100eeecbf860debb2ce42e79b2", "54b4bcac9cb6d2966da6860f485fbd05df6200cd"
@@ -840,6 +879,11 @@ def test_the_reference_model_gives_the_table_with_the_elements_of_a_revision_ena
     (table,) = reference_tables(reference_release(), elements)
     assert table.rows == expected_rows(source_table(revision)) != expected_rows(source_table())
     (first,) = reference_tables(reference_release(), elements[:1])
+    old, new = (elements[0]["realisation"][side] for side in ("old", "new"))
+    before, after = (io.BytesIO(committed(POINT_TABLE, name)).readlines() for name in (parent, revision))
+    spliced = (before[:old["start"] - 1] + after[new["start"] - 1:new["start"] - 1 + new["count"]]
+               + before[old["start"] - 1 + old["count"]:])
+    assert first.rows == expected_rows(list(csv.reader(io.StringIO(b"".join(spliced).decode("utf-8"), newline=""))))
     assert first.rows not in (expected_rows(source_table()), expected_rows(source_table(revision)))
 
 
