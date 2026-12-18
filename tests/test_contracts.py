@@ -9,9 +9,14 @@ documents.
 """
 from __future__ import annotations
 
+import ast
+import csv
+import dataclasses
 import hashlib
+import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -23,14 +28,17 @@ from hatchling.builders.wheel import WheelBuilder
 from jsonschema import Draft202012Validator
 
 from degelmann.deltarecon import documents
+from degelmann.deltarecon.attributes import check_tables
 from degelmann.deltarecon.documents import load_schemas, strict_json_text, validator
 from degelmann.deltarecon.export import (INTEGER, READER_INTEGER, export_errors, export_rows,
                                is_profile_number, is_readable_number)
+from degelmann.deltarecon.protocol import ModelPointTable, TableColumn, UsageError
 
 from conftest import EXACT, EXAMPLES, artifacts, deviates, rounded
 
 ROOT = Path(__file__).resolve().parent.parent
 PACK = ROOT / "contracts" / "v3"
+PACKAGE = ROOT / "degelmann" / "deltarecon"
 # The published packs of the earlier versions the tool reads, by version.
 EARLIER_PACKS = {"1.0": ROOT / "contracts" / "v1", "2.0": ROOT / "contracts" / "v2"}
 SCHEMAS = PACK / "schemas"
@@ -42,7 +50,7 @@ MATRIX_ROWS = {
     "model-point-failure", "incompatible-compare", "coverage-difference",
     "tolerance-boundary", "parameter-diff", "change-combination", "signature-table",
     "derived-manifest", "engine-error", "non-finite-difference", "deviation-file", "walk", "search",
-    "model-point-tables", "breakdown",
+    "model-point-tables", "revision-elements", "breakdown",
 }
 # Rows whose behaviour is a rejection, and the outcome an example of the row must have.
 EXPECTED_BY_ROW = {
@@ -644,14 +652,15 @@ def test_readme_states_the_changes_from_3_4():
     assert "| `response` | Optional, since 3.5: the run response" in run_text
 
 
-def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
+def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
     """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
-    tool writes them."""
+    tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
-        if document.get("document") in ("model_point_tables", "breakdown_result"):
+        if document.get("document") in ("model_point_tables", "breakdown_result") \
+                or path == EXAMPLES / "reference" / "changes.elements.json":
             assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path
@@ -792,6 +801,201 @@ def test_the_examples_name_no_domain_reference():
         assert "domain_reference" not in path.read_text("utf-8"), path
 
 
+def tables_of(path: Path) -> tuple[ModelPointTable, ...]:
+    """The model point tables a document of the pack names, read from their files as an engine gives them."""
+    document = strict_json(path)
+    tables = []
+    for table in document["tables"]:
+        rows = list(csv.reader(io.StringIO((path.parent / table["data"]["path"]).read_text("utf-8"), newline="")))
+        assert rows[0] == [column["name"] for column in table["columns"]], table["name"]
+        tables.append(ModelPointTable(table["name"],
+                                      tuple(TableColumn(column["name"], column["kind"]) for column in table["columns"]),
+                                      tuple(tuple(row) for row in rows[1:]), tuple(table["links"])))
+    return tuple(tables)
+
+
+def test_the_rejected_model_point_tables_break_the_rule_their_case_names():
+    """C2: the rejected example of ``invalid_model_point_table`` breaks reader rule 19, a further table without a
+    link; the tool's check of the tables an engine gives refuses it for that reason, and the same tables with the
+    link pass. The document itself passes its schema, which allows an empty list of links."""
+    example = case("invalid-model-point-table")
+    assert (example["expected"], example["level"], example["diagnostic"]) == (
+        "reject", "semantic", "invalid_model_point_table")
+    assert example["rules"] == ["run.md#model-point-tables"] and "rule 19" in example["shows"]
+    (document,) = example["documents"]
+    path = EXAMPLES / document["path"]
+    first, further = tables_of(path)
+    ids = [row[0] for row in first.rows]
+    with pytest.raises(UsageError, match="names no link to the first table"):
+        check_tables((first, further), ids, strict_json(path)["run_id"])
+    check_tables((first, dataclasses.replace(further, links=("model_point_id",))), ids, strict_json(path)["run_id"])
+    text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    assert ("No command of the tool reads a document of model point tables, so none applies rules 18 to 22 to one "
+            "or gives `invalid_model_point_table`") in text
+
+
+def test_the_element_example_is_a_manifest_of_the_elements_of_one_revision():
+    """C8: the example of the revision-element profile splits the second revision of the derived example into one
+    element per hunk, in the order of their paths, each with the class of its path, an id of the revision, the
+    path, and its number, and a description that names the path and the lines and quotes no line."""
+    manifest = strict_json(EXAMPLES / "reference" / "changes.elements.json")
+    revision = derived_manifest()["changes"][1]
+    before = derived_manifest()["changes"][0]["id"]
+    assert manifest["contract_version"] == "3.5" and "history" not in manifest
+    assert manifest["manifest_id"] == f"elements-{before}-{revision['id']}"
+    changes = manifest["changes"]
+    assert [change["realisation"]["path"] for change in changes] == sorted(change["realisation"]["path"]
+                                                                          for change in changes)
+    assert sorted(change["class"] for change in changes) == sorted(revision["class"])
+    for change in changes:
+        realisation = change["realisation"]
+        assert realisation["type"] == "revision_element" and realisation["revision"] == revision["id"]
+        assert change["id"] == f"{revision['id']}:{realisation['path']}:1"
+        assert change["description"].startswith(f"{realisation['path']}: lines ")
+        assert change["prerequisites"] == change["conflicts"] == []
+    assert not list(validator("changes.schema.json").iter_errors(manifest))
+    # The closed shape of 3.5 refuses a further member of an element.
+    changes[0]["realisation"]["note"] = "x"
+    assert list(validator("changes.schema.json").iter_errors(manifest))
+
+
+# --- the consistency of the pack ----------------------------------------------------
+#
+# Each check is a function of a pack folder and, for the codes, the folder of the package, so that it runs on the
+# published pack, where it finds nothing, and on a copy with one item injected, where it finds that item.
+
+
+def index_cases(pack: Path) -> list[dict]:
+    return json.loads((pack / "examples" / "index.json").read_text("utf-8"))["cases"]
+
+
+def diagnostic_codes(pack: Path) -> list[str]:
+    """The codes of the table of the section Diagnostics of the pack's README."""
+    table = (pack / "README.md").read_text("utf-8").split("\n## Diagnostics\n")[1].split("\n## ")[0]
+    return re.findall(r"^\| `([a-z][a-z0-9_]*)` \|", table, re.MULTILINE)
+
+
+def given_codes(package: Path) -> set[str]:
+    """Every text constant of every module below ``package``, the engines included."""
+    found = set()
+    for path in sorted(package.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"), filename=str(path))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.add(node.value)
+    return found
+
+
+def unbacked_codes(pack: Path, package: Path) -> list[str]:
+    """The diagnostic codes that no module of the package gives and no case that is not accepted names."""
+    shown = {example.get("diagnostic") for example in index_cases(pack) if example["expected"] != "accept"}
+    given = given_codes(package)
+    return [code for code in diagnostic_codes(pack) if code not in given and code not in shown]
+
+
+def document_types(pack: Path) -> list[str]:
+    """The ``const`` and ``enum`` values of every member ``document`` of the schemas of the pack."""
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            member = (node.get("properties") or {}).get("document") if isinstance(node.get("properties"), dict) \
+                else None
+            if isinstance(member, dict):
+                found.extend([member["const"]] if "const" in member else member.get("enum", []))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for path in sorted((pack / "schemas").glob("*.schema.json")):
+        walk(json.loads(path.read_text("utf-8")))
+    return list(dict.fromkeys(found))
+
+
+def types_without_example(pack: Path) -> list[str]:
+    """The document types of the schemas of which no case lists a document."""
+    shown = set()
+    for example in index_cases(pack):
+        for document in example["documents"]:
+            try:
+                value = json.loads((pack / "examples" / document["path"]).read_text("utf-8"))
+            except ValueError:  # a case whose file is no JSON shows no type
+                continue
+            if isinstance(value, dict):
+                shown.add(value.get("document"))
+    return [name for name in document_types(pack) if name not in shown]
+
+
+def profiles_without_example(pack: Path) -> list[str]:
+    """The realisation profiles of the changes contract, its headings ``## ... profile``, whose section no case
+    cites in its rules."""
+    text = (pack / "changes.md").read_text("utf-8")
+    cited = {rule.partition("#")[2] for example in index_cases(pack) for rule in example["rules"]
+             if rule.startswith("changes.md#")}
+    return [heading for heading in re.findall(r"^## (.+ profile)$", text, re.MULTILINE)
+            if not anchors(f"## {heading}") <= cited]
+
+
+def test_every_code_type_and_profile_of_the_pack_is_backed():
+    """Every diagnostic code has a module of the package that gives it or a case that is not accepted, every
+    document type of the schemas a listed document, and every realisation profile a case that cites it."""
+    assert len(diagnostic_codes(PACK)) >= 40 and "invalid_model_point_table" in diagnostic_codes(PACK)
+    assert unbacked_codes(PACK, PACKAGE) == []
+    assert set(document_types(PACK)) == {
+        "run_request", "run_response", "model_point_tables", "change_manifest", "compare_request", "compare_result",
+        "signature_table", "breakdown_result", "walk_result", "search_result", "run_record"}
+    assert types_without_example(PACK) == []
+    assert len(re.findall(r"^## (.+ profile)$", (PACK / "changes.md").read_text("utf-8"), re.MULTILINE)) == 3
+    assert profiles_without_example(PACK) == []
+
+
+def pack_copy(tmp_path: Path) -> Path:
+    copy = tmp_path / "v3"
+    shutil.copytree(PACK, copy)
+    return copy
+
+
+def test_the_pack_test_finds_a_code_without_reader_or_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    readme = pack / "README.md"
+    row = "| `walk_mismatch` |"
+    text = readme.read_text("utf-8")
+    end = text.index("\n", text.index(row))
+    readme.write_text(text[:end] + "\n| `invented_code` | No module gives it and no case names it. |" + text[end:],
+                      "utf-8")
+    assert unbacked_codes(pack, PACKAGE) == ["invented_code"]
+    # The rejected example is what backs invalid_model_point_table: without its case the code is found.
+    index = pack / "examples" / "index.json"
+    data = json.loads(index.read_text("utf-8"))
+    data["cases"] = [example for example in data["cases"] if example["id"] != "invalid-model-point-table"]
+    index.write_text(json.dumps(data), "utf-8")
+    assert unbacked_codes(pack, PACKAGE) == ["invalid_model_point_table", "invented_code"]
+
+
+def test_the_pack_test_finds_a_document_type_without_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    schema = pack / "schemas" / "compare.schema.json"
+    data = json.loads(schema.read_text("utf-8"))
+    data["$defs"]["invented_result"] = {"type": "object", "additionalProperties": False,
+                                        "properties": {"document": {"const": "invented_result"}}}
+    schema.write_text(json.dumps(data), "utf-8")
+    assert types_without_example(pack) == ["invented_result"]
+
+
+def test_the_pack_test_finds_a_profile_without_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    changes = pack / "changes.md"
+    changes.write_text(changes.read_text("utf-8") + "\n## Invented profile\n\nA profile no case shows.\n", "utf-8")
+    assert profiles_without_example(pack) == ["Invented profile"]
+    # The element example is what shows the revision-element profile: without its case the profile is found.
+    index = pack / "examples" / "index.json"
+    data = json.loads(index.read_text("utf-8"))
+    data["cases"] = [example for example in data["cases"] if example["id"] != "element-manifest"]
+    index.write_text(json.dumps(data), "utf-8")
+    assert profiles_without_example(pack) == ["Revision-element profile", "Invented profile"]
+
+
 # --- index --------------------------------------------------------------------------
 
 
@@ -859,9 +1063,9 @@ def test_readme_capability_map_names_existing_cases_and_sections():
     rows = [line for line in table.splitlines() if line.startswith("| ") and "---" not in line][1:]
     assert [row.split("|")[1].strip() for row in rows] == [
         "Stage identity", "Subset runs", "Per-model-point export", "Parameter diff", "Signature table",
-        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown"]
-    assert f"{['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][len(rows)]} " \
-        "capabilities must be" in readme
+        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown", "Elements of a revision"]
+    numbers = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven']
+    assert f"{numbers[len(rows)]} capabilities must be" in readme
     sections = {name: anchors((PACK / name).read_text("utf-8")) for name in TEXT_FILES}
     for row in rows:
         _, _, specified, examples, _ = row.split("|")

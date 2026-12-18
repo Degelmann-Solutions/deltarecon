@@ -1,0 +1,68 @@
+{
+  "document": "model_point_tables",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "run_id": "run-n-full",
+  "release": {
+    "label": "N",
+    "references": [
+      {
+        "kind": "code_state",
+        "value": "workspace revision 8841"
+      },
+      {
+        "kind": "engine_version",
+        "value": "engine build 2026.09"
+      }
+    ]
+  },
+  "changes": {
+    "enabled": []
+  },
+  "tables": [
+    {
+      "name": "model_points",
+      "data": {
+        "path": "model_points.csv",
+        "sha256": "f43a3fce018fe3925df1fdd02f7dabe65575a36aae8fcdc62ba11eecad08377e"
+      },
+      "columns": [
+        {
+          "name": "model_point_id",
+          "kind": "key"
+        },
+        {
+          "name": "issue_age",
+          "kind": "number"
+        },
+        {
+          "name": "sex",
+          "kind": "category"
+        }
+      ],
+      "links": []
+    },
+    {
+      "name": "riders",
+      "data": {
+        "path": "riders.csv",
+        "sha256": "76ea7005ac3efcb97c5910d08cd176a8114838018db062be7b6d5180f30e14c6"
+      },
+      "columns": [
+        {
+          "name": "model_point_id",
+          "kind": "key"
+        },
+        {
+          "name": "rider",
+          "kind": "key"
+        },
+        {
+          "name": "start_date",
+          "kind": "date"
+        }
+      ],
+      "links": []
+    }
+  ]
+}

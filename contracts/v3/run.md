@@ -529,8 +529,8 @@ point id column first; the rows stand in the order of the source.
 Schema assertions: all members above but `response` are present;
 `contract_version` is `3.4` or `3.5`, and no other version; a document of 3.4
 holds no `response`; `tables` holds at least one table, and a table at least
-one column; a name is a lower-case identifier; a kind is one of
-the four; `links` names no column twice.
+one column; a name is a lower-case identifier; a kind is one of the four;
+`links` names no column twice.
 
 Reader rules:
 
@@ -554,6 +554,12 @@ Reader rules:
 A reader rejects a document that breaks rule 18 with `artifact_missing` or
 `artifact_hash_mismatch`, and one that breaks rules 19 to 22 with
 `invalid_model_point_table`. A writer writes the document only when its tables
-pass them. The document holds no time and no generated identifier, so the same
-state gives the same files. A [breakdown result](compare.md#breakdown-result)
+pass them. No command of the tool reads a document of model point tables, so
+none applies rules 18 to 22 to one or gives `invalid_model_point_table`: the
+tool applies rules 19 to 22 to the tables an engine gives before it writes the
+document, and a [breakdown](compare.md#breakdown-result) asks the engine for
+the tables of each compared state. The rejected example
+[negative/invalid-model-point-table/](examples/negative/invalid-model-point-table/)
+breaks rule 19. The document holds no time and no generated identifier, so the
+same state gives the same files. A [breakdown result](compare.md#breakdown-result)
 reads the tables of the states of two compared runs.

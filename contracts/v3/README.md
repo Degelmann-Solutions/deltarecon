@@ -187,8 +187,10 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
 ### Changes from 3.4
 
 Version 3.5 is a minor version. It corrects the text of 3.4 where it departs
-from what the tool writes and reads, and adds the optional member and the
-diagnostic codes these corrections need:
+from what the tool writes and reads, adds the optional member and the
+diagnostic codes these corrections need, and adds the examples that the
+diagnostic `invalid_model_point_table` and the revision-element profile
+lacked:
 
 - Reader rules 14 to 16 of [compare.md](compare.md#breakdown-result) and their
   diagnostics `result_mismatch`, `response_mismatch`, and
@@ -229,6 +231,18 @@ diagnostic codes these corrections need:
   `changes` of a document of model point tables from the rule of artifact
   paths, which 3.4 stated under
   [Artifact references](#artifact-references-and-byte-hashes) alone.
+- A rejected example of model point tables,
+  [negative/invalid-model-point-table/](examples/negative/invalid-model-point-table/),
+  whose further table names no link and so breaks reader rule 19 of
+  [run.md](run.md#model-point-tables), with the diagnostic
+  `invalid_model_point_table`. [run.md](run.md#model-point-tables) states that
+  no command of the tool reads a document of model point tables, so none gives
+  that diagnostic.
+- An example of the [revision-element profile](changes.md#revision-element-profile),
+  [reference/changes.elements.json](examples/reference/changes.elements.json),
+  a change manifest of 3.5, with the row `revision-elements` of the
+  [behaviour matrix](#behaviour-matrix) and the capability "Elements of a
+  revision" of the [capability map](#capability-map).
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
@@ -241,7 +255,7 @@ A 3.5 reader reads every document written under 3.4 as before. The replay of a
 run recorded under 3.4 with the outcome `error` writes its repeated response
 under 3.5; the two responses may differ in `contract_version` only. The
 examples of this pack carry `3.0` and stay valid, apart from the examples of
-the two document types of 3.4, which carry `3.5`. A reader of 3.4 rejects a
+the two document types of 3.4 and the manifest of elements, which carry `3.5`. A reader of 3.4 rejects a
 3.5 document with `unsupported_version`, since a reader accepts exactly the
 versions it implements.
 
@@ -860,11 +874,12 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. A table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`. | [run.md](run.md#model-point-tables) |
+| `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
 | `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. | [compare.md](compare.md#breakdown-result) |
 
 ## Capability map
 
-Ten capabilities must be implementable from this pack alone. Each is specified
+Eleven capabilities must be implementable from this pack alone. Each is specified
 by the sections named here and shown by at least one example.
 
 | Capability | Specified in | Example cases in `examples/index.json` |
@@ -877,8 +892,9 @@ by the sections named here and shown by at least one example.
 | Derived manifest | [changes.md, Revision profile](changes.md#revision-profile); [changes.md, Derived manifest](changes.md#derived-manifest); [Release identity](#release-identity); [Deterministic ordering](#deterministic-ordering) | `derived-manifest`, `change-manifest` |
 | Walk | [localise.md, Walk](localise.md#walk); [localise.md, Contribution](localise.md#contribution); [localise.md, Walk result](localise.md#walk-result); [changes.md, Revision profile](changes.md#revision-profile) | `walk-result`, `authored-revision` |
 | Search | [localise.md, Search](localise.md#search); [localise.md, Reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder); [localise.md, Search result](localise.md#search-result) | `search-result` |
-| Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables` |
+| Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables`, `invalid-model-point-table` |
 | Breakdown | [compare.md, Breakdown result](compare.md#breakdown-result); [run.md, Model point tables](run.md#model-point-tables); [Deterministic ordering](#deterministic-ordering) | `breakdown-result` |
+| Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Combination rules](changes.md#combination-rules); [Deterministic ordering](#deterministic-ordering) | `element-manifest` |
 
 ## Examples
 
@@ -887,7 +903,7 @@ no real portfolio and no real calculation.
 
 | Folder | Content |
 |---|---|
-| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`. |
+| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. |
 | [examples/opaque-identity/](examples/opaque-identity/) | A run whose release identity has no byte hash, whose time basis is the valuation year, whose model points are output groups, and which exports six of the eleven quantities. |
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |

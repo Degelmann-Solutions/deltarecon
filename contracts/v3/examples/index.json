@@ -603,6 +603,26 @@
       ]
     },
     {
+      "id": "element-manifest",
+      "expected": "accept",
+      "matrix_rows": [
+        "revision-elements"
+      ],
+      "rules": [
+        "changes.md#revision-element-profile",
+        "changes.md#change-entry",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "The elements of the second revision of reference/changes.derived.json, which adds the parameter claim_expense and reads the claim expense per death from it: a change manifest on the state before the revision with one element per hunk, each realised as a revision_element that names the revision, the path, and the lines before and after it, and holds no line of the file. The elements stand in the order of their paths; each has the one class of its path, parameter or code, and names no prerequisite, so any set of them may be enabled. The description names the path and the lines and quotes no line and no log message. A document of version 3.5, whose schema closes the shape of the type.",
+      "documents": [
+        {
+          "path": "reference/changes.elements.json",
+          "schema": "changes.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
       "id": "empty-selection",
       "expected": "reject",
       "level": "schema",
@@ -1257,6 +1277,30 @@
       ],
       "exports": [
         "negative/deviation-duplicate-coordinate/compare.deviations.csv"
+      ]
+    },
+    {
+      "id": "invalid-model-point-table",
+      "expected": "reject",
+      "level": "semantic",
+      "diagnostic": "invalid_model_point_table",
+      "matrix_rows": [
+        "model-point-tables"
+      ],
+      "rules": [
+        "run.md#model-point-tables"
+      ],
+      "shows": "A document of model point tables of a release named by opaque references alone. Its further table riders names no link to the first table, which breaks reader rule 19: a reader cannot tell which model point a rider belongs to. The document passes its schema, which allows an empty list of links, and every file has its stated hash; a reader rejects it with invalid_model_point_table. No command of the tool reads such a document.",
+      "documents": [
+        {
+          "path": "negative/invalid-model-point-table/model-points.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": [],
+      "tables": [
+        "negative/invalid-model-point-table/model_points.csv",
+        "negative/invalid-model-point-table/riders.csv"
       ]
     }
   ]

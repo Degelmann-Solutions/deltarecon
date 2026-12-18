@@ -1,0 +1,51 @@
+{
+  "document": "change_manifest",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "manifest_id": "elements-f291e79376fd8157cefa009bc06d213711b6490b-0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f",
+  "base_release": "before",
+  "changes": [
+    {
+      "id": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f:parameters.csv:1",
+      "class": "parameter",
+      "description": "parameters.csv: lines 7 to 9 before, lines 7 to 10 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f",
+        "path": "parameters.csv",
+        "old": {
+          "start": 7,
+          "count": 3
+        },
+        "new": {
+          "start": 7,
+          "count": 4
+        }
+      }
+    },
+    {
+      "id": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f:projection.rules:1",
+      "class": "code",
+      "description": "projection.rules: lines 1 to 4 before, lines 1 to 4 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f",
+        "path": "projection.rules",
+        "old": {
+          "start": 1,
+          "count": 4
+        },
+        "new": {
+          "start": 1,
+          "count": 4
+        }
+      }
+    }
+  ]
+}
