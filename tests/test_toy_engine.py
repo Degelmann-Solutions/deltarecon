@@ -4,7 +4,9 @@ module alone, whose history is a folder and not a Git repository.
 Each stage runs through ``request``, ``run``, ``regression``, ``compare``, and ``search`` on the
 command line, with the engine loaded through ``--engine`` and ``--engine-path`` and its default
 repositories folder, the history beside the module; ``derive`` and ``walk`` show that every manifest
-names the history source ``toy_folders``.
+names the history source ``toy_folders``. A walk and a search that hold ``input_data`` name the
+revisions that change a file the stage uses, which the engine gives through ``stage_classes``;
+without a held kind both write and print what they did before the engine offered the operation.
 """
 from __future__ import annotations
 
@@ -20,9 +22,10 @@ import pytest
 
 from degelmann.deltarecon.__main__ import ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, main
 from degelmann.deltarecon.compare import compare_request_document
-from degelmann.deltarecon.documents import CHANGES_SCHEMA, artifact_reference, document_bytes, schema_errors
+from degelmann.deltarecon.documents import (CHANGES_SCHEMA, artifact_reference, document_bytes, read_document,
+                                            schema_errors, sha256_file)
 
-from conftest import ROOT, assert_documents_valid, folder_hashes, stored
+from conftest import ROOT, assert_documents_valid, folder_hashes, stored, text_digest
 
 TOY = ROOT / "examples" / "toy_engine"
 ENGINE = ["--engine", "toy_engine:ToyEngine", "--engine-path", "examples/toy_engine"]
@@ -210,6 +213,95 @@ def test_derive_walk_and_search_name_the_history_source_toy_folders(toy, tmp_pat
         assert {change["realisation"]["source"] for change in manifest["changes"]} == {"toy_folders"}, path
         assert [change["id"] for change in manifest["changes"]] == line[line.index("r1") + 1:line.index("r5") + 1]
     assert (folder / "changes.json").read_bytes() == (folder / "walk" / "changes.json").read_bytes()
+
+
+# What the code before the operation ``stage_classes`` (1436400b5238a229af599ca85739d2b22658d4d3) wrote and
+# printed for a walk and a search between the records of r1 and r5, which hold no kind: per command and stage the
+# SHA-256 of the result and that of the printed lines without the last one, which names the result by its path
+# (``text_digest``). Recorded on that revision in a detached worktree, the search without ``--quantity``.
+BEFORE_THE_OPERATION = {
+    ("walk", "toy_premium"): ("b61ae003f3018eaf0214d6a5b7b80e516ad876265400789dc514963075150d8b",
+                              "be1db1ec4c77aa3817bdfd7fa54bd39b36c3df82930f069302e787b81e5a58d4"),
+    ("walk", "toy_claims"): ("e9ba8e195acdd5646bf12055e70da23973439dcacfb374ee1d7fb6486b6f8eac",
+                             "e5dadc54b21ee5eecb00456774f7f7801b3082d4342cfa964e51ef3294f7089e"),
+    ("search", "toy_premium"): ("f81bb83d9d65cb812adde881ed2b55e6f841fb856ea45e3a4675ab6815cb9534",
+                                "e3b44f927fac2d67a86c974dc788140d222674de34ffbbd6b50ff6600a36e05d"),
+    ("search", "toy_claims"): ("4ced4124d2d215be052b61efae856b0ce0e0b601ca9e9367e82e3be1ec4415c6",
+                               "d92d3eb0cfd27a203a5ae749cd500e7e3300321b3160ea12888b85708655198c"),
+}
+
+
+def asked_of_the_toy_engine(monkeypatch) -> list[tuple]:
+    """The arguments of every call of ``stage_classes`` of the toy engine from here on, as they come in."""
+    from degelmann.deltarecon.__main__ import engine_class
+
+    cls = engine_class("toy_engine:ToyEngine", "examples/toy_engine")
+    offered, asked = cls.stage_classes, []
+
+    def recording(self, *arguments):
+        asked.append(arguments)
+        return offered(self, *arguments)
+
+    monkeypatch.setattr(cls, "stage_classes", recording)
+    return asked
+
+
+@pytest.mark.parametrize("stage", list(TARGETS))
+def test_a_walk_and_a_search_that_hold_the_input_data_name_the_revisions_the_stage_uses(toy, tmp_path, capsys,
+                                                                                         monkeypatch, stage):
+    """A regression of r5 on the input data of the run of r1: the walk and the search between the two records
+    hold ``input_data``, and r4 alone changes ``points.csv`` between them. Both stages read every file, so the
+    engine names r4 for either stage and the member equals ``not_shown``; it is asked once per command."""
+    folder = tmp_path / stage
+    older, _ = recorded_ends(folder, stage)
+    assert main(["regression", str(older), "--revision", "r5", "--output", str(folder / "regression"), *ENGINE]) == 1
+    newer = folder / "regression" / "run" / "run-record.json"
+    asked = asked_of_the_toy_engine(monkeypatch)
+    held = [{"kind": "input_data", "classes": ["data"], "not_shown": ["r4"], "not_shown_for_stage": ["r4"]}]
+    line = "held: input_data; the effect on it of 1 revisions is not shown; 1 of them changes a path the stage uses"
+    capsys.readouterr()
+    assert main(["walk", str(older), str(newer), "--output", str(folder / "walk"), *ENGINE]) == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert read_document(folder / "walk" / "walk.result.json", "localise.schema.json")["held"] == held
+    assert main(["search", str(older), str(newer), "--quantity", TARGETS[stage][0], "--output",
+                 str(folder / "search"), *ENGINE]) == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert read_document(folder / "search" / "search.result.json", "localise.schema.json")["held"] == held
+    releases = [stored(path)["releases"][0] for path in (older, newer)]
+    assert [(asked_stage, *asked_releases) for asked_stage, *asked_releases, _ in asked] == [(stage, *releases)] * 2
+
+
+@pytest.mark.parametrize("stage", list(TARGETS))
+def test_a_walk_and_a_search_that_hold_no_kind_write_what_they_wrote_before_the_operation(toy, tmp_path, capsys,
+                                                                                           monkeypatch, stage):
+    """The records of r1 and r5 name their own input data, so nothing is held: the engine is not asked, and
+    the result and the printout of each command are those of the code before the operation."""
+    folder = tmp_path / stage
+    older, newer = recorded_ends(folder, stage)
+    asked = asked_of_the_toy_engine(monkeypatch)
+    for command in ("walk", "search"):
+        capsys.readouterr()
+        assert main([command, str(older), str(newer), "--output", str(folder / command), *ENGINE]) == 0
+        lines = capsys.readouterr().out.splitlines()[:-1]
+        result = folder / command / f"{command}.result.json"
+        assert stored(result)["held"] == []
+        assert (sha256_file(result), text_digest(lines)) == BEFORE_THE_OPERATION[command, stage]
+    assert asked == []
+
+
+def test_the_toy_engine_names_for_each_stage_the_classes_its_history_gives(toy):
+    """``stage_classes`` gives per revision the classes of ``history``, for either stage: both read all three
+    files, and the history names a class only for a file whose bytes differ."""
+    from degelmann.deltarecon.__main__ import engine_class
+
+    engine = engine_class("toy_engine:ToyEngine", "examples/toy_engine")()
+    repositories = engine.repositories_folder(None)
+    older, newer = (engine.describe("toy_premium", revision, revision, {}, repositories) for revision in ("r1", "r5"))
+    classes = {revision.id: revision.classes for revision in engine.history(older, newer, repositories).revisions}
+    assert classes == {"r2": frozenset({"parameter"}), "r3": frozenset({"code"}), "r4": frozenset({"data"}),
+                       "r5": frozenset({"code"})}
+    for stage in TARGETS:
+        assert engine.stage_classes(stage, older, newer, repositories) == classes
 
 
 def test_a_revision_of_another_history_source_is_rejected_and_nothing_runs(toy, tmp_path, capsys):
