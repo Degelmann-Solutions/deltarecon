@@ -2,7 +2,9 @@
 
 A search starts, as the walk does, from the records of two succeeded runs without enabled
 changes, the older one first, and needs no walk. Its checks before the first run are those
-of the walk (:func:`degelmann.deltarecon.walk.prepare`). It runs state 0 and state n and checks them
+of the walk (:func:`degelmann.deltarecon.walk.prepare`), and when it holds a kind it asks the engine,
+as the walk does and before it reads its target or a walk folder, which revisions change a path the
+stage uses (:func:`degelmann.deltarecon.walk.ask_stage_classes`). It runs state 0 and state n and checks them
 against the two recorded results, then halves the history for a target: the quantities
 and periods asked about, by default every coordinate.
 
@@ -28,7 +30,10 @@ and periods asked about, by default every coordinate.
 
 With a walk folder of the same two records the search reads it under the reader rules of a
 walk folder before anything runs, copies it into ``walk/``, recomputes from its state
-exports which steps change the target, and names the contributions it missed. The opt-in
+exports which steps change the target, and names the contributions it missed. The held kinds of
+the walk are those of the search; ``not_shown_for_stage`` of a held kind is compared only when the
+walk result and the search both carry it, and the search result carries it as the present engine
+gives it (:func:`degelmann.deltarecon.walk.held_mismatch`). The opt-in
 switch ``reuse_walk`` takes every state the search needs from that copy instead of running
 it: a reused state is no run, keeps the walk's run id, and is counted in ``runs.reused``.
 
@@ -63,8 +68,8 @@ from .protocol import Engine, UsageError
 from .replay import check_response
 from .run import EXPORT_NAME, RECORD_NAME as STATE_RECORD_NAME, RESPONSE_NAME, RunResult, written_values
 from .walk import (LOCALISE_SCHEMA, MANIFEST_NAME, NEWER, OLDER, REQUEST_NAME, RESULT_NAME as WALK_RESULT_NAME,
-                   Prepared, States, WalkFolder, as_checked, closure, compare_in_memory, flags, new_folder, prepare,
-                   read_walk_folder, same_environment, same_manifest)
+                   Prepared, States, WalkFolder, as_checked, ask_stage_classes, closure, compare_in_memory, flags,
+                   held_mismatch, new_folder, prepare, read_walk_folder, same_environment, same_manifest)
 
 RESULT_NAME = "search.result.json"
 RECORD_NAME = "search.run-record.json"
@@ -432,6 +437,7 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
     if output.exists():
         raise UsageError(f"{output} exists already; a search overwrites no file")
     prepared = prepare(older_record, newer_record, engine, repositories, tolerance, procedure="search")
+    ask_stage_classes(prepared, engine, repositories)
     target = read_target(quantities, periods, prepared)
     if target_only and not target.narrowed:
         raise UsageError("the switch target_only runs the inner states on the target and needs a target "
@@ -554,8 +560,9 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
         raise mismatch("The manifest of the search is not the one derived again.")
     if result["tolerance"] != prepared.profile:
         raise mismatch("The search has another tolerance profile.")
-    if result["held"] != prepared.held():
-        raise mismatch("The search holds other kinds.")
+    difference = held_mismatch(result["held"], prepared, "search")
+    if difference is not None:
+        raise mismatch(difference)
 
     ids = prepared.ids
     n = len(ids)

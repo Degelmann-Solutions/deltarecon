@@ -1,0 +1,9 @@
+model_point_id,period,quantity,left,right
+MP-A,0,Netto-Cashflow,19.695,19.89
+MP-A,1,Netto-Cashflow,21.21,21.42
+MP-B,0,Netto-Cashflow,2.02,2.04
+MP-B,1,Netto-Cashflow,4.04,4.08
+MP-B,2,Netto-Cashflow,6.0600000000000005,6.12
+MP-C,0,Netto-Cashflow,1.0100000000000002e-5,1.02e-5
+MP-D,0,Netto-Cashflow,4.04e16,4.08e16
+MP-D,1,Netto-Cashflow,5.05e16,5.1e16

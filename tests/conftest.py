@@ -840,7 +840,7 @@ class WalkStub(StubEngine):
 
 
 def build(world: Path, line=LINE) -> None:
-    for name, _, _, points, params in line:
+    for name, _, _, points, params, *_ in line:
         folder = world / name
         folder.mkdir(exist_ok=True)
         if points is not None:
@@ -882,6 +882,168 @@ class TwoStages(WalkStub):
             session.quantities = [(name, unit) for name, (_, unit)
                                   in zip(self.stages[stage].quantities, StubSession.quantities)]
             yield session
+
+
+# --- a stub of two stages that use different data, for the revisions a held kind hides per stage ---
+
+# name, log message, classes, points, parameters, and per stage the classes of the changed paths the stage uses.
+# r1 changes the data of the first stage, r2 that of the second, r3 that of both, and r4 code alone. The stub reads
+# one data file, so what a stage uses is declared here, as the classes of ``history`` are. The folders r0, r3, and r4
+# hold the same points, and so do r1 and r2: the records of two such folders name one input, which a walk holds.
+STAGED = (
+    ("r0", "The base.\n", (), POINTS, PARAMS, {}),
+    ("r1", "Raise MP-B in the model points of the first stage\n", ("data",), POINTS_B, PARAMS,
+     {"liability_cashflow": ("data",)}),
+    ("r2", "Change a table that the second stage alone reads\n", ("data",), POINTS_B, PARAMS,
+     {"other_stage": ("data",)}),
+    ("r3", "Lower MP-B again and change the table of the second stage\n", ("data",), POINTS, PARAMS,
+     {"liability_cashflow": ("data",), "other_stage": ("data",)}),
+    ("r4", "Raise the rate in the calculation rule\n", ("code",), POINTS, PARAMS_RATE,
+     {"liability_cashflow": ("code",), "other_stage": ("code",)}),
+)
+
+
+class Staged(TwoStages):
+    """The stub of two stages on the main line :data:`STAGED`. It is called with the worker count alone, so
+    ``--engine conftest:Staged`` loads it. It offers no ``stage_classes``."""
+
+    def __init__(self, workers=None, line=STAGED, **options):
+        super().__init__(line, **options)
+        self.uses = {name: uses for name, _, _, _, _, uses in line}
+
+
+class StageClasses(Staged):
+    """:class:`Staged` with the optional operation ``stage_classes``: per revision the classes :data:`STAGED`
+    declares for the stage, and no entry for a revision that changes nothing the stage uses. ``asked`` holds the
+    stage of every call."""
+
+    def __init__(self, workers=None, line=STAGED, **options):
+        super().__init__(workers, line, **options)
+        self.asked = []
+
+    def stage_classes(self, stage, older, newer, repositories):
+        self.asked.append(stage)
+        return {revision.id: frozenset(self.uses[revision.id][stage])
+                for revision in self.history(older, newer, repositories).revisions if stage in self.uses[revision.id]}
+
+
+class Faulty(StageClasses):
+    """:class:`StageClasses` whose answer ``fault`` replaces; ``fault`` may raise in its place."""
+
+    def __init__(self, fault):
+        super().__init__()
+        self.fault = fault
+
+    def stage_classes(self, stage, older, newer, repositories):
+        return self.fault(super().stage_classes(stage, older, newer, repositories))
+
+
+def raising(error: Exception):
+    """A fault of :class:`Faulty` that raises ``error`` in the place of an answer."""
+    def fault(answer):
+        raise error
+    return fault
+
+
+# Faults of an answer of ``stage_classes`` on the pair r0 and r4 of STAGED: what :class:`Faulty` gives in the place
+# of the answer, the exit status of the command, and a part of what it prints: on the error stream for the status
+# 2, and as the diagnostic of a refusal for the status 1. A :class:`Rejection` and a :class:`UsageError` of the
+# engine pass as those of ``history`` do; every other fault is a usage error.
+STAGE_FAULTS = {
+    "revision-outside-the-history": (lambda answer: {**answer, "r9": frozenset({"data"})}, 2,
+                                     "it names the revision r9, which the history between the two records does not "
+                                     "hold"),
+    "class-the-history-omits": (lambda answer: {**answer, "r4": frozenset({"code", "data"})}, 2,
+                                "for the revision r4 it names data, which is no class of the paths the revision "
+                                "touches"),
+    "no-mapping": (lambda answer: sorted(answer), 2, "it is no mapping from revisions to sets of classes"),
+    "no-set-of-classes": (lambda answer: {**answer, "r1": ["data"]}, 2,
+                          "it is no mapping from revisions to sets of classes"),
+    "no-identifier": (lambda answer: {**answer, 3: frozenset({"data"})}, 2,
+                      "it is no mapping from revisions to sets of classes"),
+    "no-answer": (lambda answer: None, 2, "it is no mapping from revisions to sets of classes"),
+    "raises": (raising(RuntimeError("The first line.\nThe table is gone.")), 2,
+               "the engine cannot name the classes of the changed paths it uses for the stage liability_cashflow: "
+               "RuntimeError: The table is gone."),
+    "usage-error": (raising(UsageError("The history at hand is cut off.")), 2, "error: The history at hand is cut off."),
+    "rejection": (raising(Rejection("unknown_reference", "The engine reads no such revision.")), 1,
+                  "diagnostic: unknown_reference: The engine reads no such revision."),
+}
+
+
+# The two pairs of folders of STAGED the tests run: the records of r0 and r4 name the same points, so a walk holds
+# the input data, whose revisions are r1, r2, and r3; those of r0 and r2 do not, so nothing is held.
+STAGED_PAIRS = {"held": ("r0", "r4"), "moving": ("r0", "r2")}
+
+# What the code before the operation ``stage_classes`` (1436400b5238a229af599ca85739d2b22658d4d3) wrote and
+# printed for STAGED, on Staged and on StageClasses alike: per command, stage, and pair of STAGED_PAIRS the SHA-256
+# of the result and that of the printed lines without the last one (:func:`text_digest`). Recorded on that revision
+# in a detached worktree, with the labels N and N+1 and the output folders ``walk`` and ``search``.
+STAGED_BASELINE = {
+    ("walk", "liability_cashflow", "held"): ("3e461153a1e33fa3e60db38761d718e16e24241699ea196ea4865283a14fe686",
+                                             "f4cbd16e4ee0f1105df7c8d92f125addefc93b73583066b520dfab54c771f415"),
+    ("walk", "other_stage", "held"): ("43af7c6ecc6346867979a49ff7d63c221aa9506e54eb94bbe0bcd58d3573b360",
+                                      "29a90b8d1badeedf91b6385126e8d32242a2727c16df3ee9e1438b03cb19cb9c"),
+    ("walk", "liability_cashflow", "moving"): ("df82d7abf5f9b601085267a4d652a10f60ac294154dacb3ce4c272f7c3d36462",
+                                               "9b5192a6e53a5a3b4c5206602487553d7922dce5ae0b0a9a35d80b222ee12a09"),
+    ("walk", "other_stage", "moving"): ("f65238c6fda0c96f97d6852df8a79c4fb063a77d7a2be5a5ae5bc51f4f7a426b",
+                                        "cf39de061545f334efc8408496a01b2d884468ba42f8478c7dd96c6680d93a9a"),
+    ("search", "liability_cashflow", "held"): ("e3605d02c6fceb58977437cfaecc9aed798981ce669c0abb69d98049c93dde5e",
+                                               "292881384472bb4d35ab49cbb7a5672770a81bc8723ce99569eb9e59ed37deb2"),
+    ("search", "other_stage", "held"): ("452ce6fed43468228422e37a577b7eab66fbe6f5eb48ca8c62cc1847a0503258",
+                                        "ba134195d742e6e76dadd5014574a8d2353539b1d3884f49a3f02bb6c8cd6e8a"),
+    ("search", "liability_cashflow", "moving"): ("74c6a10aa5516b306cd23fedd2571256ef3d37857dca6f571ed1399deafaddfc",
+                                                 "d3303274e64c64763f83211f0a4208e00df84bd0573c6786eae9c7b5e42ab265"),
+    ("search", "other_stage", "moving"): ("0564cb50a2fcecd2565e1d98f21831ae71d2d54252151872c8be9d374bcd9ac9",
+                                          "85010ced504f7c5a2b56de9cdfc914e786ddc97792a42f827cb0d9eed786c294"),
+}
+# The line of the held kind in these printouts, and what follows it where the engine names the revisions of a stage.
+HELD_LINE = "held: input_data; the effect on it of {} revisions is not shown"
+FOR_STAGE = re.compile(r"; [0-9]+ of them changes? a path the stage uses$")
+
+
+def staged_records(world: Path, older: str, newer: str, stage: str = "liability_cashflow") -> tuple[Path, Path]:
+    """The records of two folders of :data:`STAGED`, which :func:`build` wrote, run on ``stage`` with the labels N
+    and N+1."""
+    return (record(world, older, Staged(), label="N", stage=stage),
+            record(world, newer, Staged(), label="N+1", stage=stage))
+
+
+def walk_held(world: Path) -> dict[str, bytes]:
+    """The files of the example ``walk-held`` of the pack, as the tool writes them, by their path in the folder of
+    the example: the walk on ``liability_cashflow`` between the records of r0 and r4 of :data:`STAGED`, in the
+    folders ``run-n`` and ``run-n1``, on the engine that names the revisions of a stage; of its folder the walk
+    result and every file it references, directly or through a referenced document, as ``examples/walk/`` holds
+    them. A test writes them again and compares them with the folder."""
+    from degelmann.deltarecon.walk import closure, walk
+    build(world, STAGED)
+    older = record(world, "r0", Staged(), folder="run-n", label="N")
+    newer = record(world, "r4", Staged(), folder="run-n1", label="N+1")
+    assert walk(older, newer, world / "walk", StageClasses(), repositories=world).attributed
+    return {name: (world / "walk" / name).read_bytes() for name in closure(world / "walk", ["walk.result.json"])}
+
+
+def set_back(path: Path) -> str:
+    """The SHA-256 of a walk or a search result without ``not_shown_for_stage`` in its held entries: what the
+    result hashed to before the member."""
+    result = stored(path)
+    for entry in result["held"]:
+        entry.pop("not_shown_for_stage", None)
+    return hashlib.sha256(document_bytes(result)).hexdigest()
+
+
+def through_main(monkeypatch, capsys, engine, *arguments) -> tuple[int, list[str]]:
+    """A command through ``main`` on the engine ``engine``: its exit status and the lines it prints, without the
+    last one, which names the result by its path."""
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    capsys.readouterr()
+    status = main([str(argument) for argument in arguments])
+    return status, capsys.readouterr().out.splitlines()[:-1]
+
+
+def text_digest(lines: list[str]) -> str:
+    """The SHA-256 of printed lines, joined by line feeds."""
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 # --- the stub histories of the search ---

@@ -218,12 +218,14 @@ class Engine(Protocol):
     passes the folder it returns to the other operations. The core looks up no folder itself, so
     each engine finds its own history.
 
-    Two operations are optional, both described at the end of this class. ``revision_files``: an
+    Three operations are optional, all described at the end of this class. ``revision_files``: an
     engine offers it together with the realisation type ``revision_element``, and ``elements`` then
     splits a revision into changes a run can enable one by one. ``model_point_tables``: with it
     ``model-points`` writes the model point tables of a recorded run, and ``breakdown`` breaks a
-    comparison down by the attributes of its model points. An engine without one of them works with
-    every other command.
+    comparison down by the attributes of its model points. ``stage_classes``: with it ``walk`` and
+    ``search`` name, for each kind they hold, the revisions that change a path the stage uses. An
+    engine without one of them works with every other command, and ``walk`` and ``search`` work
+    without ``stage_classes``.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -378,3 +380,20 @@ class Engine(Protocol):
     # where a change needs one, as :meth:`open` writes it. It raises a :class:`Rejection` as
     # :meth:`open` does; any other exception is a fault of the engine, and the command that called
     # it writes nothing.
+    #
+    # An engine may also offer ``stage_classes(stage, older, newer, repositories)``: a mapping from
+    # the full identifier of a revision to a frozenset of ``data``, ``parameter``, and ``code``. For
+    # the history :meth:`history` gives for the same two release identities, it names per revision
+    # the classes of the changed paths the engine uses for the stage ``stage``. A revision the
+    # mapping does not name changes no such path. A path whose bytes stay the same, as when only the
+    # mode of a file changed, counts as unchanged, although :meth:`history` lists it as touched; so
+    # the classes of a revision are among those :meth:`history` gives for it. :meth:`history` keeps
+    # its result: it names the classes of every path a revision touches, whatever stage uses it.
+    # ``walk`` and ``search`` ask once, with the two recorded release identities and only when they
+    # hold a kind, after their checks before the first run and before anything is run or written.
+    # Each held kind of their result then names, beside the revisions of its classes, those among
+    # them that change a path of these classes the stage uses. Nothing is restored and nothing is
+    # written. It raises a :class:`Rejection` and a :class:`UsageError` as :meth:`history` does. A
+    # mapping that names a revision outside that history, or for a revision a class :meth:`history`
+    # does not give for it, an answer of another form, and any other exception are faults of the
+    # engine: the command ends as for a :class:`UsageError`, and nothing is run or written.

@@ -26,10 +26,11 @@ from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
-from conftest import (CANCEL, CASH, HISTORY, LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B,
-                      POINT_TABLE, ROOT, StubEngine, TwoStages, WalkStub, build, clone_state, commit,
-                      export_coordinates, folder_hashes, projection_periods, record, stored, stub_request, throwaway,
-                      write_files, written_under)
+from conftest import (CANCEL, CASH, FOR_STAGE, HELD_LINE, HISTORY, LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS,
+                      POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty,
+                      StageClasses, Staged, StubEngine, TwoStages, WalkStub, build, clone_state, commit,
+                      export_coordinates, folder_hashes, projection_periods, record, set_back, staged_records, stored,
+                      stub_request, text_digest, through_main, throwaway, write_files, written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -1115,6 +1116,231 @@ def test_a_walk_that_does_not_fit_is_refused_with_walk_mismatch(cancel, case):
     if case == "other-domain-reference":
         assert "names another domain reference than the two records" in caught.value.message
     assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+# --- the revisions a held kind hides for the stage -------------------------------------
+
+# Per stage of STAGED the revisions that change a path of the class ``data`` the stage uses, among r1, r2, and r3,
+# which change a path of that class.
+FOR_EACH_STAGE = {"liability_cashflow": ["r1", "r3"], "other_stage": ["r2", "r3"]}
+HELD = {"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"]}
+
+
+def staged_search(world: Path, monkeypatch, capsys, engine, older: Path, newer: Path, *options):
+    """The command ``search`` between two records of STAGED: its exit status and the lines it prints without the
+    last, which names the result by its path."""
+    return through_main(monkeypatch, capsys, engine, "search", older, newer, "--output", world / "search",
+                        "--repositories", world, *options)
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world, monkeypatch, capsys, stage):
+    """Both records name the points of r0, so the search holds the input data. r1 changes the data of the first
+    stage, r2 that of the second, r3 that of both: ``not_shown`` names the three on either stage, the new member
+    those of the stage. Apart from the member and the end of its line the search writes and prints what it did
+    before the operation."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r0", "r4", stage))
+    assert status == 0 and engine.asked == [stage]
+    result = assert_search_folder_valid(world / "search")
+    assert result["contract_version"] == "3.5"
+    assert result["held"] == [{**HELD, "not_shown_for_stage": FOR_EACH_STAGE[stage]}]
+    assert list(result["held"][0]) == ["kind", "classes", "not_shown", "not_shown_for_stage"]
+    assert HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines
+    digest, printed = STAGED_BASELINE["search", stage, "held"]
+    assert set_back(world / "search" / "search.result.json") == digest
+    assert text_digest([FOR_STAGE.sub("", line) for line in lines]) == printed
+
+
+@pytest.mark.parametrize("stage, named, ending", [
+    ("liability_cashflow", [], "0 of them change a path the stage uses"),
+    ("other_stage", ["r2"], "1 of them changes a path the stage uses")], ids=["none", "one"])
+def test_the_member_is_written_when_it_is_empty_and_its_line_counts_one_revision(world, monkeypatch, capsys, stage,
+                                                                                 named, ending):
+    """The records of r1 and r2 name the same points. r2, the one revision between them, changes data the second
+    stage alone uses."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r1", "r2", stage))
+    assert status == 0 and engine.asked == [stage]
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r2"],
+                               "not_shown_for_stage": named}]
+    assert f"{HELD_LINE.format(1)}; {ending}" in lines
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+@pytest.mark.parametrize("pair", list(STAGED_PAIRS))
+def test_an_engine_without_the_operation_writes_and_prints_what_it_did_before(world, monkeypatch, capsys, stage,
+                                                                               pair):
+    build(world, STAGED)
+    status, lines = staged_search(world, monkeypatch, capsys, Staged(),
+                                  *staged_records(world, *STAGED_PAIRS[pair], stage))
+    assert status == 0
+    result = assert_search_folder_valid(world / "search")
+    assert [list(entry) for entry in result["held"]] == [["kind", "classes", "not_shown"]] * (pair == "held")
+    assert (sha256_file(world / "search" / "search.result.json"), text_digest(lines)) == STAGED_BASELINE[
+        "search", stage, pair]
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_search_that_holds_no_kind_does_not_ask_the_engine(world, monkeypatch, capsys, stage):
+    """The records of r0 and r2 name different points: nothing is held, the engine is not asked, and the search
+    writes and prints what it did before the operation."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine,
+                                  *staged_records(world, *STAGED_PAIRS["moving"], stage))
+    assert status == 0 and engine.asked == []
+    assert assert_search_folder_valid(world / "search")["held"] == []
+    assert (sha256_file(world / "search" / "search.result.json"), text_digest(lines)) == STAGED_BASELINE[
+        "search", stage, "moving"]
+
+
+@pytest.mark.parametrize("fault", sorted(STAGE_FAULTS))
+def test_a_faulty_answer_of_the_engine_ends_the_search_before_a_state_is_opened(world, monkeypatch, capsys, fault):
+    """The fault ends the search before it reads its target or the walk folder: the target names no quantity of
+    the stage and the walk folder does not exist, and neither is what the command reports."""
+    answer, status, message = STAGE_FAULTS[fault]
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    before = folder_hashes(world)
+    engine = Faulty(answer)
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
+                 "--quantity", "No quantity of the stage", "--walk", str(world / "no-walk")]) == status
+    output = capsys.readouterr()
+    if status == 2:
+        assert output.err.startswith("error: ") and message in output.err and output.out == ""
+    else:
+        assert output.out.startswith("search: rejected") and message in output.out
+    assert engine.asked == ["liability_cashflow"] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys):
+    """Records given in the wrong order are refused as before; the engine, whose answer would be a fault, is not
+    asked."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    engine = Faulty(STAGE_FAULTS["no-answer"][0])
+    status, _ = staged_search(world, monkeypatch, capsys, engine, newer, older)
+    assert status == 1 and engine.asked == [] and not (world / "search").exists()
+
+
+REUSE = pytest.mark.parametrize("reuse", [(), ("--reuse-walk",)], ids=["checked", "reused"])
+
+
+@REUSE
+def test_a_walk_folder_that_names_the_revisions_the_engine_names_is_a_reference(world, monkeypatch, capsys, reuse):
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, StageClasses()).attributed
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, older, newer, "--walk", world / "walk", *reuse)
+    assert status == 0 and engine.asked == ["liability_cashflow"] and (engine.opened == 0) == bool(reuse)
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == stored(world / "walk" / "walk.result.json")["held"] == [
+        {**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+    assert HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines
+    assert result["missed"] == []
+
+
+def name_one_revision(result):
+    result["held"][0]["not_shown_for_stage"] = ["r1"]
+
+
+def name_another_revision(result):
+    result["held"][0]["not_shown_for_stage"] = ["r1", "r2"]
+
+
+def hide_one_revision(result):
+    result["held"][0]["not_shown"] = ["r1", "r3"]
+
+
+def hold_nothing(result):
+    result["held"] = []
+
+
+@REUSE
+@pytest.mark.parametrize("edit, engine, message", [
+    (name_one_revision, StageClasses,
+     "The walk names other revisions that change a path the stage uses for the held kind input_data."),
+    (name_another_revision, StageClasses,
+     "The walk names other revisions that change a path the stage uses for the held kind input_data."),
+    (hide_one_revision, StageClasses, "The walk holds other kinds."),
+    (hide_one_revision, Staged, "The walk holds other kinds."),
+    (hold_nothing, StageClasses, "The walk holds other kinds."),
+], ids=["fewer-for-the-stage", "others-for-the-stage", "other-not-shown", "other-not-shown-without-the-operation",
+        "nothing-held"])
+def test_a_walk_folder_whose_held_kinds_differ_is_refused_and_nothing_is_written(world, monkeypatch, capsys, reuse,
+                                                                                 edit, engine, message):
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, StageClasses()).attributed
+    rewrite_walk_result(world / "walk", edit)
+    before = folder_hashes(world)
+    searching = engine()
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: searching)
+    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
+                 "--walk", str(world / "walk"), *reuse]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("search: rejected") and f"diagnostic: walk_mismatch: {message}" in out
+    assert searching.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+
+
+@REUSE
+@pytest.mark.parametrize("walking, searching, named", [(Staged, StageClasses, True), (StageClasses, Staged, False)],
+                         ids=["walk-without-the-operation", "search-without-the-operation"])
+def test_a_member_one_side_alone_carries_is_not_compared(world, monkeypatch, capsys, reuse, walking, searching,
+                                                         named):
+    """A walk written on an engine without the operation is a reference for a search on one with it, and the
+    other way round. The search result carries the member as the engine of the search gives it, or none; the copy
+    of the walk keeps its bytes."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, walking()).attributed
+    walked = stored(world / "walk" / "walk.result.json")["held"]
+    assert walked == [{**HELD, "not_shown_for_stage": ["r1", "r3"]} if not named else HELD]
+    status, lines = staged_search(world, monkeypatch, capsys, searching(), older, newer, "--walk", world / "walk",
+                                  *reuse)
+    assert status == 0
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]} if named else HELD]
+    assert (HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines) == named
+    assert (HELD_LINE.format(3) in lines) != named
+    assert (world / "search" / "walk" / "walk.result.json").read_bytes() == (
+        world / "walk" / "walk.result.json").read_bytes()
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4"])
+def test_a_result_of_an_earlier_version_that_holds_the_member_is_not_read(world, version):
+    """The member is one of version 3.5: a walk result and a search result of an earlier version are read
+    without it and give ``schema_violation`` with it, and such a walk folder is no reference."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    with written_under(version):
+        assert run_walk(world, older, newer, Staged()).attributed
+        assert run_search(world, older, newer, Staged()).searched
+    for folder, document in (("walk", "walk_result"), ("search", "search_result")):
+        path = world / folder / f"{folder}.result.json"
+        result = stored(path)
+        assert result["contract_version"] == version and result["held"] == [HELD]
+        assert read_document(path, "localise.schema.json", document) == result
+        result["held"][0]["not_shown_for_stage"] = ["r1", "r3"]
+        (world / f"{folder}.json").write_bytes(document_bytes(result))
+        with pytest.raises(Rejection) as caught:
+            read_document(world / f"{folder}.json", "localise.schema.json", document)
+        assert caught.value.code == "schema_violation"
+    # The walk folder of the earlier version is a reference for a search on the engine that names the revisions.
+    checked = run_search(world, older, newer, StageClasses(), output="checked", walk=world / "walk").result
+    assert checked["contract_version"] == "3.5" and checked["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+    rewrite_walk_result(world / "walk", lambda result: result["held"][0].update(not_shown_for_stage=["r1", "r3"]))
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, StageClasses(), output="refused", walk=world / "walk")
+    assert caught.value.code == "walk_mismatch" and "fails a reader rule" in caught.value.message
+    assert not (world / "refused").exists()
 
 
 class Versioned(WalkStub):

@@ -56,7 +56,12 @@ of the manifest. The walk treats each of them in one of two ways:
 
 The walk does not show the effect of a revision on a held input. The walk result
 names every held kind with the revisions of the classes that carry it, see
-[Walk result](#walk-result).
+[Walk result](#walk-result). These revisions are read from the history alone:
+every revision that touches a path of these classes, whether or not the stage
+uses that path. Since 3.5 an engine may name, per revision, the classes of the
+changed paths it uses for the stage; the walk result then also names, per held
+kind, the revisions among them that change such a path of the kind's classes,
+see [Before the first run](#before-the-first-run).
 
 Kinds that no revision determines are not attributed. Where they differ between
 the two results they are named as the remainder, as in the derived manifest. An
@@ -92,6 +97,20 @@ Nothing runs and nothing is written:
    reference names is the engine's matter.
 6. The engine resolves the release identity of the requests, see rule 4 of
    [README.md](README.md#release-identity).
+
+Since 3.5: a walk that holds a kind, on an engine that names per revision the
+classes of the changed paths it uses for the stage, asks the engine for them
+once, for the two recorded release identities, after these checks and before a
+state runs or anything is written. A search asks in the same way, before it
+reads its target or a walk folder. A walk and a search that hold no kind do not
+ask. The answer names revisions of the manifest only, and for each of them
+classes of its `class` in the manifest only. A revision the answer does not name
+changes no path the stage uses, and a path whose bytes stay the same, as after a
+change of its mode alone, counts as unchanged, also where the manifest lists
+its class for the revision. An answer that names another revision or another class,
+or that has another form, and an engine that fails to answer, are faults of the
+call, not diagnostics: nothing runs and nothing is written. A refusal of the
+engine keeps its diagnostic, as in rule 4.
 
 ### Ends
 
@@ -204,7 +223,7 @@ not run or is not reproduced, these are all of them.
 ```
 
 The block is shortened: `"…"` stands for hashes and revisions, and the lists for
-their full content. [examples/walk/](examples/walk/) holds the walk result of a walk over four revisions with the documents it references: the derived manifest, the response and export of every state with its copy of the manifest, and the compare results and deviation files of the steps that contribute. The requests, the run records, the copies of the recorded runs, and the run record of the walk are left out.
+their full content. [examples/walk/](examples/walk/) holds the walk result of a walk over four revisions with the documents it references: the derived manifest, the response and export of every state with its copy of the manifest, and the compare results and deviation files of the steps that contribute. The requests, the run records, the copies of the recorded runs, and the run record of the walk are left out. [examples/walk-held/](examples/walk-held/) holds, cut in the same way, a walk that holds a kind, whose entry of `held` names three revisions in `not_shown` and two of them in `not_shown_for_stage`.
 
 | Member | Meaning |
 |---|---|
@@ -212,7 +231,8 @@ their full content. [examples/walk/](examples/walk/) holds the walk result of a 
 | `manifest` | The derived manifest, by artifact reference. |
 | `older`, `newer` | The run id and the release label of each recorded result. |
 | `tolerance` | The tolerance profile of the walk, in the form of [compare.md](compare.md#compare-request). It is empty without one. |
-| `held` | Per held kind: `kind`, the `classes` of the paths that carry it as the engine declares them, and `not_shown`, the revisions of these classes, whose effect on that input the walk does not show. |
+| `held` | Per held kind: `kind`, the `classes` of the paths that carry it as the engine declares them, and `not_shown`, the revisions of these classes, whose effect on that input the walk does not show: every revision of the manifest whose `class` names one of these classes, so every revision that touches a path of these classes, whether or not the stage uses that path. |
+| `not_shown_for_stage` | Since 3.5, in an entry of `held`, after `not_shown`: the revisions of `not_shown` that change a path of the entry's `classes` the engine uses for the stage, as the engine names them, see [Before the first run](#before-the-first-run). The member is present exactly when the engine names them, also when it is empty, and absent on every other engine. A document of an earlier version does not hold it. |
 | `remainder` | The remainder of the manifest: the kinds no revision determines that differ between the two results. |
 | `ends` | `zero` and `n`: the state checked, and `reproduced`, `not_reproduced` with the comparison, or `not_run`. |
 | `states` | Every state that was requested: its number, its revision (absent for state 0), its run id, the outcome of its run, its response, and for `succeeded` its export. |
@@ -237,12 +257,15 @@ Orders:
 - `contributions` and `totals` in the quantity order of the older recorded
   response, which is that of the domain reference.
 - `held` by kind, by Unicode code point; `classes` in the order `data`,
-  `parameter`, `code`; `not_shown` and `unattributed` in history order.
+  `parameter`, `code`; `not_shown`, `not_shown_for_stage`, and `unattributed` in
+  history order.
 - `remainder` as in the derived manifest.
 - `findings` in the order the walk meets them: state 0 and its check, then state
   by state with its step, then the check of state n, then the totals.
 
-Schema assertions: every member above is present; a state has an export exactly
+Schema assertions: every member above is present, apart from
+`not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`
+only; a state has an export exactly
 when it succeeded, and a revision exactly when it is not state 0; an end has a
 comparison exactly when it is not reproduced; a step carries at least one
 revision, holds at least one contribution, and has a comparison exactly when one
@@ -408,6 +431,17 @@ Before anything runs, the search reads the walk folder under the
   `3.1`, `3.2`, `3.3`, or `3.4`), or when it fails the
   [environment rule](#same-environment).
 
+The walk holds the same kinds as the search when the entries of `held` agree,
+one by one, in `kind`, `classes`, and `not_shown`. Since 3.5
+`not_shown_for_stage` is compared as well, but only for an entry that carries it
+on both sides, in the walk result and in the search: there it names the same
+revisions, otherwise `walk_mismatch`. A walk result without the member, written
+on an engine that does not name these revisions or under an earlier version, is
+a reference for a search on an engine that names them, and a walk result with
+the member for a search on an engine that does not. The search result carries
+the member as the present engine gives it, or not at all, whatever the walk
+result holds; the copy of the walk keeps its bytes.
+
 A refused search writes nothing.
 
 ### Reuse of the walk's states
@@ -530,7 +564,8 @@ refuses a folder that breaks one with `search_mismatch`:
 - The search result `search.result.json` passes its schema. Its `search_id` is
   that of the two records; it names the manifest derived again, byte for byte
   apart from a `contract_version` the reader reads, the tolerance profile, and
-  the held kinds of the two records; its target names quantities of the older
+  the held kinds of the two records, compared in `kind`, `classes`, and
+  `not_shown` alone; its target names quantities of the older
   recorded response, in their order.
 - `states` holds each state at most once, in order, among the states 0 to n.
   State k names revision k of the manifest. A state the search ran itself has
@@ -623,7 +658,7 @@ copies of the recorded runs, and the run record of the search are left out.
 | `search_id` | `search-<older run id>-<newer run id>`. It does not name the target; one folder holds one search. |
 | `switches` | The opt-in switches that were on, by name and in name order: `reuse_walk`, see [Reuse of the walk's states](#reuse-of-the-walks-states), and `target_only`, see [Target-only inner states](#target-only-inner-states). Absent when no switch was on. |
 | `walk` | With a walk only: its `walk_id` and the copied walk result `walk/walk.result.json`, by artifact reference. |
-| `manifest`, `older`, `newer`, `tolerance`, `held`, `remainder`, `ends` | As in the walk result. |
+| `manifest`, `older`, `newer`, `tolerance`, `held`, `remainder`, `ends` | As in the walk result, `held` with `not_shown_for_stage` where the engine of the search names the revisions that change a path the stage uses. |
 | `states` | Every state the search requested, in the form of the walk result. Under `reuse_walk` every state it took from the walk, with `reused` true, the walk's run id, and paths into `walk/`. |
 | `target` | `quantities`, in quantity order, and, when a range was asked for, `periods` with `first` and `last`, projection periods counted from the valuation date, see [Target](#target). |
 | `intervals` | Every interval judged: `from_state`, `to_state`, the `revisions` between them, and `differs`: among the quantities the interval is judged for, those its parent passes on, the ones for which its ends differ. |
@@ -725,7 +760,10 @@ Nothing runs and nothing is written:
    [environment rule](#same-environment): otherwise `walk_not_attributed` or
    `walk_mismatch`, as for a search checked against a walk. A search folder
    passes the reader rules of a search folder and the environment rule:
-   otherwise `search_mismatch`.
+   otherwise `search_mismatch`. The isolation does not ask the engine which
+   revisions change a path the stage uses: of a held kind it compares `kind`,
+   `classes`, and `not_shown` alone, in a walk folder and in a search folder,
+   and reads a folder that holds `not_shown_for_stage` as one that does not.
 3. A step of the walk or a contribution of the search carries the revision;
    otherwise `revision_not_carried`, also for a name that is no revision of the
    manifest. A search names no contribution for a revision inside an interval

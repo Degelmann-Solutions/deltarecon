@@ -142,6 +142,12 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "common.schema.json#/$defs/id" }
+        },
+        "not_shown_for_stage": {
+          "description": "Since 3.5, optional: the revisions of not_shown that change a path of these classes the engine uses for the stage. Present exactly when the engine names them, also when empty. A walk result and a search result of an earlier version do not hold it.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/id" }
         }
       }
     },
@@ -246,6 +252,12 @@
         "held", "remainder", "ends", "states", "target", "intervals", "contributions", "runs", "findings"
       ],
       "dependentRequired": { "walk": ["missed"], "missed": ["walk"] },
+      "allOf": [
+        {
+          "if": { "properties": { "contract_version": { "const": "3.5" } } },
+          "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } }
+        }
+      ],
       "if": { "required": ["switches"], "properties": { "switches": { "contains": { "const": "reuse_walk" } } } },
       "then": { "required": ["walk"], "properties": { "runs": { "required": ["reused"] } } },
       "else": {
@@ -510,6 +522,8 @@
         "document", "contract_version", "stage", "walk_id", "manifest", "older", "newer", "tolerance",
         "held", "remainder", "ends", "states", "steps", "unattributed", "totals", "findings"
       ],
+      "if": { "properties": { "contract_version": { "const": "3.5" } } },
+      "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } },
       "properties": {
         "document": { "const": "walk_result" },
         "contract_version": { "$ref": "common.schema.json#/$defs/contract_version" },

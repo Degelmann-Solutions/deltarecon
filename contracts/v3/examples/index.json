@@ -415,6 +415,78 @@
       ]
     },
     {
+      "id": "walk-held",
+      "expected": "accept",
+      "matrix_rows": [
+        "walk"
+      ],
+      "rules": [
+        "localise.md#held-and-moving-kinds",
+        "localise.md#before-the-first-run",
+        "localise.md#walk-result",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "A walk on the stage liability_cashflow over four revisions of a history, whose two recorded results name the same input data: the walk holds input_data, so every state after state 0 names it in changes.hold and runs on the input data of the older release. Revisions 1 to 3 touch a path of the class data, the class that carries the held kind, and not_shown names the three. The engine names, per revision, the classes of the changed paths it uses for the stage: revisions 1 and 3 change data this stage uses, revision 2 changes data that another stage alone uses, so not_shown_for_stage names revisions 1 and 3, in history order. The steps of the three revisions contribute nothing, since the input is held, and have no comparison. Revision 4 changes code and raises the rate: its step contributes to Netto-Cashflow, and its compare result names the parameter. State 0 reproduces the older and state 4 the newer recorded result. The tool wrote the walk on a test engine whose model points are synthetic; the responses name the domain reference, as documents of 3.5 do. The walk result references the manifest, the responses and exports of the states, and the compare result with its deviation file, and no run record. Documents of version 3.5.",
+      "documents": [
+        {
+          "path": "walk-held/walk.result.json",
+          "schema": "localise.schema.json"
+        },
+        {
+          "path": "walk-held/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-00/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-01/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-01/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-02/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-02/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-03/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-03/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-04/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-04/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/step-04.compare.result.json",
+          "schema": "compare.schema.json"
+        }
+      ],
+      "exports": [
+        "walk-held/state-00/results.csv",
+        "walk-held/state-01/results.csv",
+        "walk-held/state-02/results.csv",
+        "walk-held/state-03/results.csv",
+        "walk-held/state-04/results.csv",
+        "walk-held/step-04.compare.deviations.csv"
+      ]
+    },
+    {
       "id": "search-result",
       "expected": "accept",
       "matrix_rows": [

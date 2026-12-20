@@ -77,13 +77,25 @@ older revision to the newer one on the selection of both records into the new fo
 ``--output``, checks state 0 against the older and the last state against the newer
 record, and writes ``walk.result.json``: per revision and quantity whether the revision
 contributes, the exact sum of the differences and of their absolute values, and the
-signature row. It prints one line per step and every finding. Records of different
+signature row. It prints one line per step and every finding. A kind of reference the engine
+can hold and that both records name alike is held at the older release for every state: the result
+names it with ``not_shown``, the revisions that touch a path of its classes, and the command prints
+``held: <kind>; the effect on it of <n> revisions is not shown``. Where the engine offers the
+optional operation ``stage_classes``, the command asks it once, before the first run, which
+revisions change a path the stage uses; each held kind then names in ``not_shown_for_stage`` the
+revisions of ``not_shown`` that change such a path of its classes, also when there is none, and
+its line ends with ``; <m> of them change a path the stage uses`` (``1 of them changes``). An
+answer that names a revision outside the history, a class the history does not give for a
+revision, or that has another form, and an engine that fails while it answers, are usage errors:
+nothing runs and nothing is written. Records of different
 selections, references that do not fit the history, and the refusals of ``derive`` are
 rejected with their diagnostic code, and nothing is written.
 
 ``search`` reads the same two records and makes the same checks as ``walk``, but runs only
 the states it needs: state 0 and the last state, checked against the two records, and then
-the states that halve the history for a target into the new folder ``--output``. The target
+the states that halve the history for a target into the new folder ``--output``. It holds the
+kinds a walk holds, names and prints them as ``walk`` does, and asks an engine that offers
+``stage_classes`` in the same way, before it reads its target or a walk folder. The target
 is every coordinate, or the quantities ``--quantity NAME`` (repeatable) names in the periods
 ``--periods FIRST-LAST`` (inclusive, counted from the valuation date); a list that names every
 quantity, without periods, is every coordinate. It writes ``search.result.json``: the contributions per
@@ -93,7 +105,10 @@ With ``--walk FOLDER``, a walk folder of the same two records, it copies the wal
 ``walk/`` and names the contributions it missed. A search does not see contributions that
 cancel within one interval. A walk that does not attribute every revision or does not fit the
 search is refused with ``walk_not_attributed`` or ``walk_mismatch``, also a walk folder one of whose
-states names a target, and nothing is written;
+states names a target, and one that names, in ``not_shown_for_stage`` of a held kind, other
+revisions than the search does, and nothing is written; a walk folder written without that member,
+or read on an engine that does not offer ``stage_classes``, fits when the held kinds agree in their
+other members, and the search result names the member as the present engine gives it;
 an unknown quantity or an empty period range is a usage error. ``--reuse-walk`` (with ``--walk``
 only) takes every state the search needs from the copied walk instead of running it, with the
 same findings; a reused state is no run, and the result and the run record name the switch.
@@ -292,8 +307,9 @@ cannot start, for example because an output exists already, an engine option is 
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
 of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
-exist, the engine does not split a revision, the history of the clone is cut off, or the engine does not give
-model point tables or gives faulty ones.
+exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
+model point tables or gives faulty ones, or the engine gives a faulty answer of ``stage_classes`` to a walk or a
+search that holds a kind.
 """
 from __future__ import annotations
 
@@ -312,7 +328,7 @@ from .derive import derive, derive_elements
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
 from .isolate import isolate
 from .search import TARGET_ONLY, search
-from .walk import walk
+from .walk import NOT_SHOWN_FOR_STAGE, walk
 from .regression import read_regression_input, regression
 from .protocol import UsageError
 from .replay import replay
@@ -625,6 +641,16 @@ def _number(value) -> str:
     return "not finite" if value is None else f"{value:.12g}"
 
 
+def held_line(held: dict) -> str:
+    """The line of a held kind of a walk or a search result; where the engine named the revisions that change
+    a path the stage uses, the line ends with their count."""
+    line = f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown"
+    if NOT_SHOWN_FOR_STAGE in held:
+        count = len(held[NOT_SHOWN_FOR_STAGE])
+        line += f"; {count} of them {'changes' if count == 1 else 'change'} a path the stage uses"
+    return line
+
+
 def command_walk(args) -> int:
     try:
         done = walk(Path(args.older_record), Path(args.newer_record), Path(args.output), state_engine(args),
@@ -640,7 +666,7 @@ def command_walk(args) -> int:
     say(f"state {ends['zero']['state']} against the older record: {ends['zero']['outcome'].replace('_', ' ')}")
     say(f"state {ends['n']['state']} against the newer record: {ends['n']['outcome'].replace('_', ' ')}")
     for held in result["held"]:
-        say(f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown")
+        say(held_line(held))
     kinds = [entry["kind"] for entry in result["remainder"]]
     say(f"remainder: {', '.join(kinds) if kinds else 'none'}")
     for step in result["steps"]:
@@ -699,7 +725,7 @@ def command_search(args) -> int:
         else:
             say("inner states: none run on the target")
     for held in result["held"]:
-        say(f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown")
+        say(held_line(held))
     say(f"intervals judged: {len(result['intervals'])}")
     for entry in result["contributions"]:
         say(f"contribution from state {entry['from_state']} to {entry['to_state']}: {', '.join(entry['revisions'])}")

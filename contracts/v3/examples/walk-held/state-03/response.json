@@ -1,0 +1,83 @@
+{
+  "document": "run_response",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "domain_reference": {
+    "id": "liability_cashflow",
+    "version": "3"
+  },
+  "run_id": "walk-run-n-run-n1-state-3",
+  "outcome": "succeeded",
+  "release": {
+    "label": "N",
+    "references": [
+      {
+        "kind": "release_folder",
+        "value": "r0"
+      },
+      {
+        "kind": "input_data",
+        "value": "points.csv sha256:9d21ddbf31a763785e6c386e64e69bf31071328b3e476bebf6fceb5e1d037b04"
+      }
+    ]
+  },
+  "changes": {
+    "enabled": [
+      "r1",
+      "r2",
+      "r3"
+    ],
+    "manifest": {
+      "path": "changes.json",
+      "sha256": "4106bea2f468f5772c3c000cc94a3d2b2e6ff53d387fe0f1a191ccb66884b276"
+    },
+    "hold": [
+      "input_data"
+    ]
+  },
+  "selection": {
+    "mode": "full"
+  },
+  "time_basis": {
+    "id": "policy_month"
+  },
+  "quantities": [
+    {
+      "name": "Anzahl Verträge",
+      "unit": "policies"
+    },
+    {
+      "name": "Netto-Cashflow",
+      "unit": "EUR"
+    }
+  ],
+  "model_points": [
+    {
+      "model_point_id": "MP-A",
+      "first_period": 12,
+      "last_period": 13
+    },
+    {
+      "model_point_id": "MP-B",
+      "first_period": 0,
+      "last_period": 2
+    },
+    {
+      "model_point_id": "MP-C",
+      "first_period": 0,
+      "last_period": 0
+    },
+    {
+      "model_point_id": "MP-D",
+      "first_period": 3,
+      "last_period": 4
+    }
+  ],
+  "export": {
+    "artifact": {
+      "path": "results.csv",
+      "sha256": "6b379881d276bc4f793345f34e88ae9fccf4fb5148a848bff740941773e9533d"
+    },
+    "data_rows": 8
+  }
+}

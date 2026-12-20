@@ -460,6 +460,157 @@ def test_the_walk_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(result))
 
 
+def walk_held_example() -> dict:
+    return json.loads((EXAMPLES / "walk-held" / "walk.result.json").read_text("utf-8"))
+
+
+def test_the_example_of_a_walk_that_holds_a_kind_names_the_revisions_of_the_stage():
+    """The example ``walk-held``: a walk result of 3.5 whose one held kind names more revisions in ``not_shown``
+    than in ``not_shown_for_stage``, both in history order; every state after state 0 holds the kind; the steps of
+    the revisions not shown contribute nothing, and a later step contributes. Its documents name no engine and no
+    language (``tests/test_walk.py`` writes the folder again and compares it byte for byte)."""
+    folder = EXAMPLES / "walk-held"
+    result = walk_held_example()
+    assert result["contract_version"] == "3.5" and not list(validator("localise.schema.json").iter_errors(result))
+    ids = [change["id"] for change in strict_json(folder / "changes.json")["changes"]]
+    classes = {change["id"]: change["class"] for change in strict_json(folder / "changes.json")["changes"]}
+    (held,) = result["held"]
+    assert list(held) == ["kind", "classes", "not_shown", "not_shown_for_stage"]
+    assert held["not_shown"] == [i for i in ids if set(classes[i]) & set(held["classes"])]
+    named = held["not_shown_for_stage"]
+    assert named and len(named) < len(held["not_shown"]) and named == [i for i in held["not_shown"] if i in named]
+    for state in result["states"]:
+        response = strict_json(folder / state["response"]["path"])
+        assert response["changes"].get("hold", []) == ([held["kind"]] if state["state"] else [])
+    quiet = [step for step in result["steps"] if set(step["revisions"]) & set(held["not_shown"])]
+    assert quiet and not any(c["contributes"] for step in quiet for c in step["contributions"])
+    assert any(c["contributes"] for step in result["steps"] for c in step["contributions"])
+    assert result["ends"]["zero"]["outcome"] == result["ends"]["n"]["outcome"] == "reproduced"
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert not re.search("modelx|python|pandas|stub|engine", path.read_text("utf-8"), re.IGNORECASE), path
+
+
+HELD_FOR_STAGE = {"kind": "input_data", "classes": ["data"], "not_shown": ["a", "b"], "not_shown_for_stage": ["a"]}
+
+
+@pytest.mark.parametrize("build", [walk_example, lambda: search_example()], ids=["walk", "search"])
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+def test_a_held_kind_names_the_revisions_of_the_stage_in_a_document_of_3_5_alone(build, version):
+    """``not_shown_for_stage`` is an optional member of a held entry of a walk result and of a search result of
+    3.5, also when it is empty; a result of an earlier version does not hold it, and reads without it."""
+    result = {**build(), "contract_version": version}
+    plain = {name: value for name, value in HELD_FOR_STAGE.items() if name != "not_shown_for_stage"}
+    assert not list(validator("localise.schema.json").iter_errors({**result, "held": [plain]}))
+    for named in (["a"], [], ["a", "b"]):
+        errors = list(validator("localise.schema.json").iter_errors(
+            {**result, "held": [{**plain, "not_shown_for_stage": named}]}))
+        assert (not errors) == (version == "3.5"), (named, errors[:1])
+
+
+@pytest.mark.parametrize("build", [walk_example, lambda: search_example()], ids=["walk", "search"])
+@pytest.mark.parametrize("member", [["a", "a"], "a", [1], None, [""]],
+                         ids=["twice", "no-list", "no-identifier", "null", "empty-identifier"])
+def test_the_revisions_of_the_stage_are_a_list_of_identifiers_each_once(build, member):
+    result = {**build(), "contract_version": "3.5", "held": [{**HELD_FOR_STAGE, "not_shown_for_stage": member}]}
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_an_isolation_result_holds_no_revisions_of_a_stage():
+    """The held entries of an isolation result name elements; the member of the walk and the search result is
+    none of theirs."""
+    result = isolation_example()
+    assert not list(validator("localise.schema.json").iter_errors(result))
+    result["held"] = [{"kind": "input_data", "classes": ["data"], "elements": [], "not_shown_for_stage": []}]
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
+    """REQ-20 to 24, 27, 28: localise.md states that ``not_shown`` is read from the history alone, describes the
+    member in the member table of the walk result with its presence and its order, when the engine is asked and
+    that a faulty answer is a fault of the call, that a search compares the member only where both sides carry it,
+    and that an isolation compares neither; README.md lists each of these under "Changes from 3.4" and names the
+    member in the matrix rows, the ordering, the row of ``walk_mismatch``, the capability map, and the examples."""
+    localise = (PACK / "localise.md").read_text("utf-8")
+    flat = " ".join(localise.split())
+    kinds = " ".join(localise.split("\n### Held and moving kinds\n")[1].split("\n### ")[0].split())
+    assert ("These revisions are read from the history alone: every revision that touches a path of these classes, "
+            "whether or not the stage uses that path.") in kinds
+    before = " ".join(localise.split("\n### Before the first run\n")[1].split("\n### ")[0].split())
+    for named in ("Since 3.5: a walk that holds a kind, on an engine that names per revision the classes of the "
+                  "changed paths it uses for the stage, asks the engine for them once, for the two recorded release "
+                  "identities, after these checks and before a state runs or anything is written.",
+                  "A search asks in the same way, before it reads its target or a walk folder.",
+                  "A walk and a search that hold no kind do not ask.",
+                  "The answer names revisions of the manifest only, and for each of them classes of its `class` in the "
+                  "manifest only.",
+                  "a path whose bytes stay the same, as after a change of its mode alone, counts as unchanged",
+                  "are faults of the call, not diagnostics: nothing runs and nothing is written"):
+        assert named in before, named
+    result = localise.split("\n## Walk result\n")[1].split("\n## ")[0]
+    (held,) = [line for line in result.splitlines() if line.startswith("| `held` |")]
+    assert "whether or not the stage uses that path" in held
+    (member,) = [line for line in result.splitlines() if line.startswith("| `not_shown_for_stage` |")]
+    for named in ("Since 3.5, in an entry of `held`, after `not_shown`", "the revisions of `not_shown` that change a "
+                  "path of the entry's `classes` the engine uses for the stage", "The member is present exactly when "
+                  "the engine names them, also when it is empty, and absent on every other engine.",
+                  "A document of an earlier version does not hold it."):
+        assert named in member, named
+    assert "`not_shown`, `not_shown_for_stage`, and `unattributed` in history order" in " ".join(result.split())
+    assert ("apart from `not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5` only"
+            ) in " ".join(result.split())
+    check = " ".join(localise.split("\n### Check against a walk\n")[1].split("\n### ")[0].split())
+    for named in ("The walk holds the same kinds as the search when the entries of `held` agree, one by one, in "
+                  "`kind`, `classes`, and `not_shown`.",
+                  "`not_shown_for_stage` is compared as well, but only for an entry that carries it on both sides",
+                  "otherwise `walk_mismatch`",
+                  "The search result carries the member as the present engine gives it, or not at all, whatever the "
+                  "walk result holds"):
+        assert named in check, named
+    subset = " ".join(localise.split("\n### Before the first subset run\n")[1].split("\n### ")[0].split())
+    assert ("The isolation does not ask the engine which revisions change a path the stage uses: of a held kind it "
+            "compares `kind`, `classes`, and `not_shown` alone") in subset.split(" 2. ")[1].split(" 3. ")[0]
+    reader = " ".join(localise.split("\n### Reader rules of a search folder\n")[1].split("\n### ")[0].split())
+    assert "the held kinds of the two records, compared in `kind`, `classes`, and `not_shown` alone" in reader
+    assert "`held` with `not_shown_for_stage` where the engine of the search names" in flat
+
+    text = (PACK / "README.md").read_text("utf-8")
+    section = " ".join(text.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    for named in ("adds the optional member `not_shown_for_stage` of a held kind of a walk result and of a search "
+                  "result", "are read from the history alone", "`not_shown` keeps its content",
+                  "The optional member `not_shown_for_stage` of an entry of `held` of a walk result and of a search "
+                  "result, after `not_shown`", "The member is present exactly when the engine names them, also when "
+                  "it is empty", "When the engine is asked for these classes", "No diagnostic code is added",
+                  "The held kinds of a search checked against a walk", "An isolation does not ask the engine for "
+                  "these classes", "An example of the member, [walk-held/](examples/walk-held/)",
+                  "The order of `not_shown` and `not_shown_for_stage`: in history order",
+                  "the optional member `not_shown_for_stage` of the definition `held`, which a `walk_result` and a "
+                  "`search_result` admit in a document of `3.5` alone",
+                  "and the example of a walk that holds a kind, which carry `3.5`"):
+        assert named in section, named
+    row = text.split("| `walk` |")[1].split("\n")[0]
+    assert ("the walk result names it with the revisions whose effect on it is not shown and, where the engine names "
+            "per revision the classes of the changed paths it uses for the stage, with those among them that change "
+            "such a path of the kind's classes") in row
+    assert "names the held kinds as a walk result does" in text.split("| `search` |")[1].split("\n")[0]
+    ordering = " ".join(text.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
+    assert ("the held kinds by name, the revisions of `not_shown` and of `not_shown_for_stage` of each in history "
+            "order") in ordering
+    assert ("for a held kind other revisions in `not_shown_for_stage` than the search where both name them"
+            ) in text.split("| `walk_mismatch` |")[1].split("\n")[0]
+    assert "`walk-held`" in text.split("| Walk |")[1].split("\n")[0]
+    assert "| [examples/walk-held/](examples/walk-held/) |" in text
+    held_case = case("walk-held")
+    assert held_case["expected"] == "accept" and held_case["matrix_rows"] == ["walk"]
+    assert "localise.md#before-the-first-run" in held_case["rules"]
+    # The schema: the member is optional in the closed definition, and each result admits it under 3.5 alone.
+    definitions = load_schemas()["localise.schema.json"]["$defs"]
+    assert definitions["held"]["additionalProperties"] is False
+    assert "not_shown_for_stage" in definitions["held"]["properties"]
+    assert "not_shown_for_stage" not in definitions["held"]["required"]
+    assert "not_shown_for_stage" not in json.dumps(definitions["isolation_result"])
+
+
 def search_example() -> dict:
     return json.loads((EXAMPLES / "search" / "search.result.json").read_text("utf-8"))
 
@@ -818,14 +969,15 @@ def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_e
     """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
     tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open, and every
     document of the example of an isolation, which the tool computed under 3.5 with its reference model, the engine
-    version set to a neutral value while it ran (contracts/v3/README.md, Examples)."""
+    version set to a neutral value while it ran, and of the example of a walk that holds a kind, which the tool
+    wrote under 3.5 on a test engine (contracts/v3/README.md, Examples)."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
         if document.get("document") in ("model_point_tables", "breakdown_result") \
                 or path == EXAMPLES / "reference" / "changes.elements.json" \
-                or path.relative_to(EXAMPLES).parts[0] == "isolate":
+                or path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held"):
             assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path
@@ -1015,10 +1167,11 @@ def test_the_element_is_closed_in_a_manifest_of_3_4_or_3_5_and_open_before(reali
 
 def test_the_examples_name_no_domain_reference():
     """The examples are 3.0 documents: none carries the member of 3.2, apart from the responses of the example of
-    an isolation, which the tool computed under 3.5 with its reference model, and every one of which names it."""
+    an isolation, which the tool computed under 3.5 with its reference model, and of the example of a walk that
+    holds a kind, which the tool wrote under 3.5 on a test engine: every one of these responses names it."""
     for path in EXAMPLES.rglob("*.json"):
         named = "domain_reference" in path.read_text("utf-8")
-        if path.relative_to(EXAMPLES).parts[0] == "isolate":
+        if path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held"):
             assert named == (strict_json(path)["document"] == "run_response"), path
         else:
             assert not named, path

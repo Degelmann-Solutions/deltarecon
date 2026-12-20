@@ -500,6 +500,54 @@ def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world
     assert_brute_force_agrees(world, world / "isolate")
 
 
+class Asked(ElementStub):
+    """The element stub with the optional operation ``stage_classes``. It reads every file for its one stage, so
+    it names the classes ``history`` gives. ``asked`` holds the stage of every call."""
+
+    def __init__(self, workers: int | None = None):
+        super().__init__(workers)
+        self.asked = []
+
+    def stage_classes(self, stage, older, newer, repositories):
+        self.asked.append(stage)
+        return {revision.id: revision.classes for revision in self.history(older, newer, repositories).revisions}
+
+
+@pytest.mark.parametrize("procedure", ["walk", "search"])
+def test_an_isolation_asks_no_engine_which_revisions_change_a_path_the_stage_uses(world, procedure):
+    """Both records run on the points of r0, so the walk and the search hold the input data; r1 changes the points
+    as well. A folder written on an engine with the operation names the revisions of the stage, one written without
+    it does not. An isolation of either, on an engine with the operation or without it, compares the kinds, their
+    classes, and the revisions not shown alone and does not ask: it leaves the same elements out, selects the same
+    set, and runs the same subsets."""
+    from degelmann.deltarecon.search import search
+    build_line(world, {**CAUSE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    older = record(world, "r0", ElementStub(), label="N")
+    newer = held_record(world, "r1", "r0", ElementStub())
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": ["r1"]}
+    results = {}
+    for writing in (ElementStub, Asked):
+        folder, engine = world / f"{procedure}-{writing.__name__}", writing()
+        done = (walk if procedure == "walk" else search)(older, newer, folder, engine, repositories=world)
+        assert done.result["held"] == [{**held, "not_shown_for_stage": ["r1"]} if writing is Asked else held]
+        assert getattr(engine, "asked", ["liability_cashflow"]) == ["liability_cashflow"]
+        for isolating in (ElementStub, Asked):
+            engine = isolating()
+            output = world / f"isolate-{writing.__name__}-{isolating.__name__}"
+            result = isolate(folder, "r1", output, engine, repositories=world).result
+            assert result == assert_isolation_folder_valid(output)
+            assert getattr(engine, "asked", []) == []
+            assert_brute_force_agrees(world, output)
+            results[writing, isolating] = {member: result[member] for member in (
+                "held", "elements", "levels", "selected", "without", "counts", "runs")}
+    first = results[ElementStub, ElementStub]
+    assert first["held"] == [{"kind": "input_data", "classes": ["data"], "elements": ["r1:points.csv:1"]}]
+    assert first["elements"] == ["r1:rules.txt:1", "r1:rules.txt:2", "r1:rules.txt:3", "r1:points.csv:1"]
+    assert first["selected"] == ["r1:rules.txt:2"] and first["runs"]
+    for variant, result in results.items():
+        assert result == first, variant
+
+
 def test_a_revision_of_one_searched_element_selects_it_without_a_run(world):
     """Both records run on the points of r0, so the walk holds the input data; r1 changes the points and one rule.
     The one element left to search is the full set: it reproduces, and the empty set, the state before, does not."""

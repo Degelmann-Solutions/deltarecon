@@ -1,0 +1,53 @@
+{
+  "document": "compare_result",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "compare_id": "walk-run-n-run-n1-step-4",
+  "outcome": "compared",
+  "left": {
+    "run_id": "walk-run-n-run-n1-state-3",
+    "release_label": "N"
+  },
+  "right": {
+    "run_id": "walk-run-n-run-n1-state-4",
+    "release_label": "N"
+  },
+  "tolerance": {
+    "per_quantity": {}
+  },
+  "time_basis": {
+    "id": "policy_month"
+  },
+  "quantities": [
+    {
+      "name": "Anzahl Verträge",
+      "unit": "policies"
+    },
+    {
+      "name": "Netto-Cashflow",
+      "unit": "EUR"
+    }
+  ],
+  "compared_coordinates": 16,
+  "deviations": {
+    "path": "step-04.compare.deviations.csv",
+    "sha256": "24f63fb33d78351c1914d70bc300d2b81c96bd269a534c27b7f1ded801e43ecf"
+  },
+  "deviating_model_points": [
+    "MP-A",
+    "MP-B",
+    "MP-C",
+    "MP-D"
+  ],
+  "added": [],
+  "removed": [],
+  "parameter_diff": [
+    {
+      "name": "rate",
+      "change": "changed",
+      "type": "scalar",
+      "old": 0.01,
+      "new": 0.02
+    }
+  ]
+}

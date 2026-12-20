@@ -200,7 +200,10 @@ document of model point tables with reader rule 23 of
 same document, which names the rows its writer leaves out, adds reader rules 14
 to 16 of a breakdown with three diagnostic codes, of which `response_mismatch`
 also serves rule 23, adds the examples that the diagnostic
-`invalid_model_point_table` and the revision-element profile lacked, and adds
+`invalid_model_point_table` and the revision-element profile lacked, adds the
+optional member `not_shown_for_stage` of a held kind of a walk result and of a
+search result, which names the revisions that change a path the stage uses,
+with an example, and adds
 the isolation, the search within a revision, with two document types, a
 procedure type, and five diagnostic codes of its own:
 
@@ -362,6 +365,54 @@ procedure type, and five diagnostic codes of its own:
   order, so every manifest of elements it wrote keeps it. No reader rule checks
   the order beyond rule 4 of [changes.md](changes.md#change-entry), a
   prerequisite before the change that names it.
+- The revisions `not_shown` of a held kind of a
+  [walk result](localise.md#walk-result) and of a search result are read from
+  the history alone: every revision of the manifest whose `class` names a class
+  that carries the kind, so every revision that touches a path of these
+  classes, whether or not the stage uses that path. 3.4 said "the revisions of
+  these classes" and left open that a revision which changes nothing the stage
+  reads is among them. `not_shown` keeps its content.
+- The optional member `not_shown_for_stage` of an entry of `held` of a walk
+  result and of a search result, after `not_shown`: the revisions of `not_shown`
+  that change a path of the entry's classes the engine uses for the stage, in
+  history order. An engine may name, per revision, the classes of the changed
+  paths it uses for a stage, where a path whose bytes stay the same counts as
+  unchanged. The member is present exactly when the engine names them, also
+  when it is empty, and absent on every other engine; a document of an earlier
+  version does not hold it. A walk result and a search result on an engine that
+  does not name them, and those of a walk and a search that hold no kind, hold
+  no new member.
+- When the engine is asked for these classes, see
+  [localise.md](localise.md#before-the-first-run): once, by a walk or a search
+  that holds a kind, after the checks before the first run and before a state
+  runs or anything is written, a search before it reads its target or a walk
+  folder. An answer that names a revision outside the manifest, or for a
+  revision a class the manifest does not list for it, or that has another form,
+  and an engine that fails to answer, are faults of the call, not diagnostics:
+  nothing runs and nothing is written. No diagnostic code is added.
+- The held kinds of a search checked against a walk, see
+  [localise.md](localise.md#check-against-a-walk): the entries of `held` agree
+  in `kind`, `classes`, and `not_shown`, as before, and in
+  `not_shown_for_stage` where both the walk result and the search carry it;
+  where they name other revisions the search is refused with `walk_mismatch`.
+  A walk result without the member is a reference for a search on an engine
+  that names these revisions, and the other way round; the search result
+  carries the member as the present engine gives it.
+- An isolation does not ask the engine for these classes and compares `kind`,
+  `classes`, and `not_shown` of a held kind alone, see rule 2 of
+  [localise.md](localise.md#before-the-first-subset-run) and the
+  [reader rules of a search folder](localise.md#reader-rules-of-a-search-folder):
+  it reads a walk folder and a search folder with the member as one without it.
+  The isolation result is unchanged.
+- An example of the member, [walk-held/](examples/walk-held/), a walk that
+  holds a kind: a case of the row `walk` of the
+  [behaviour matrix](#behaviour-matrix), which states the member, as the row
+  `search` does, and of the capability "Walk" of the
+  [capability map](#capability-map). The row of `walk_mismatch` under
+  [Diagnostics](#diagnostics) names the member.
+- The order of `not_shown` and `not_shown_for_stage`: in history order, see
+  [Deterministic ordering](#deterministic-ordering), which named the held kinds
+  alone.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, or `3.5`. `run.schema.json` and `compare.schema.json`: the document
   types `model_point_tables` and `breakdown_result` accept `3.4` and `3.5`.
@@ -370,7 +421,9 @@ procedure type, and five diagnostic codes of its own:
   `left_out_row` of an entry of `left_out`.
   `changes.schema.json`: the closed shape of `revision_element` applies to a
   change manifest of 3.4 and of 3.5. `localise.schema.json`: the definitions
-  `isolation_result` and `element_order`, which accept `3.5` alone.
+  `isolation_result` and `element_order`, which accept `3.5` alone, and the
+  optional member `not_shown_for_stage` of the definition `held`, which a
+  `walk_result` and a `search_result` admit in a document of `3.5` alone.
 
 A 3.5 reader reads every document written under 3.4 as before, with one
 exception: a breakdown rejects the faults of rules 14 to 16 of
@@ -379,8 +432,9 @@ with their own codes, where the tool of 3.4 gave `request_mismatch`. The
 replay of a run recorded under 3.4 with the outcome `error` writes its repeated
 response under 3.5; the two responses may differ in `contract_version` only.
 The examples of this pack carry `3.0` and stay valid, apart from the examples
-of the two document types of 3.4, the manifest of elements, and the example of
-an isolation with its order file, which carry `3.5`. A reader of 3.4 rejects a 3.5 document with `unsupported_version`, since
+of the two document types of 3.4, the manifest of elements, the example of
+an isolation with its order file, and the example of a walk that holds a kind,
+which carry `3.5`. A reader of 3.4 rejects a 3.5 document with `unsupported_version`, since
 a reader accepts exactly the versions it implements.
 
 ### Changes from 3.3
@@ -866,7 +920,9 @@ A writer orders its output as follows, so that the same content gives the same f
   added file, several such by path; the elements of one file by their lines.
   See [changes.md](changes.md#revision-element-profile).
 - In a walk result: states, steps, and the revisions of a step in history order;
-  contributions and totals in quantity order; the held kinds by name; findings in
+  contributions and totals in quantity order; the held kinds by name, the
+  revisions of `not_shown` and of `not_shown_for_stage` of each in history
+  order; findings in
   the order the walk meets them. See [localise.md](localise.md#walk-result).
 - In a search result: states and contributions in history order; intervals in
   the order judged; the target quantities and the contributions of a
@@ -978,7 +1034,7 @@ first broken rule in that order.
 | `reference_mismatch` | A walk is asked for two recorded results whose moving references do not fit the history: the base revision does not name what the older result names, or the last revision not what the newer one names. Nothing runs. |
 | `walk_not_attributed` | A search is checked against a walk that does not attribute every revision, or an isolation reads one. Nothing runs. |
 | `target_only_record` | A regression, a derivation, a walk, or a search is asked for the record of a target-only run, a run whose request names a target, or an isolation reads a folder whose copy of a record is such a record. Nothing runs. |
-| `walk_mismatch` | A search is checked against a walk folder that fails the reader rules of a walk folder, among them a state whose request names a target or whose response names another domain reference than the two records, or whose walk names other records, another tolerance profile, other held kinds, another manifest, or ran its states on another request or engine than the search would use; or an isolation reads such a walk folder, or one whose run record does not list the copies of the two recorded runs. Nothing runs. |
+| `walk_mismatch` | A search is checked against a walk folder that fails the reader rules of a walk folder, among them a state whose request names a target or whose response names another domain reference than the two records, or whose walk names other records, another tolerance profile, other held kinds, for a held kind other revisions in `not_shown_for_stage` than the search where both name them, another manifest, or ran its states on another request or engine than the search would use; or an isolation reads such a walk folder, or one whose run record does not list the copies of the two recorded runs. Nothing runs. |
 | `revision_not_carried` | An isolation is asked for a revision that no step of its walk or contribution of its search carries, also a name that is no revision of the manifest, a revision inside an interval of the search whose ends agree on the target or that the search did not resolve, and every revision of a search that stopped. Nothing runs. |
 | `several_revisions` | An isolation is asked for a revision whose step or contribution carries more than one revision. Nothing runs. |
 | `no_deviation` | An isolation is asked for a revision whose step contributes to no quantity: the state before the revision already reproduces it. Nothing runs. |
@@ -1014,8 +1070,8 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `parameter-diff` | Parameter added, removed, or changed | One typed entry per parameter with the old and the new value. | [compare.md](compare.md#parameter-diff) |
 | `signature-table` | A compare result with the outcome `compared` | One row per stage and quantity that deviates, in quantity order, derived from the result and its deviation file alone. The same result and file give the same table; without deviation the table has no row. | [compare.md](compare.md#signature-table) |
 | `change-combination` | Enabled changes with an unmet prerequisite or a conflict; a set of revisions that is no prefix; a change of the type `revision` in a manifest without `history`; a held kind the engine cannot hold; an enabled revision whose source is not the engine's | Reject the combination, or the manifest with `schema_violation`; a revision of a foreign source with `unsupported_realisation`. | [changes.md](changes.md#combination-rules), [changes.md](changes.md#revision-profile) |
-| `walk` | Two recorded results of one selection whose revisions lie on one main line | Every state from the older to the newer revision runs; state 0 and state n are checked against the two results; per revision and quantity the walk result states whether it contributes, the signed and the absolute sum of the differences, and the signature row. A state that does not run is a finding and its revisions are carried by the next state that runs. The signed sums add up to the difference of state n and state 0. Different selections give `selection_mismatch`, references that do not fit the history `reference_mismatch`, the record of a target-only run `target_only_record`, and nothing runs. | [localise.md](localise.md#walk) |
-| `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
+| `walk` | Two recorded results of one selection whose revisions lie on one main line | Every state from the older to the newer revision runs; state 0 and state n are checked against the two results; per revision and quantity the walk result states whether it contributes, the signed and the absolute sum of the differences, and the signature row. A state that does not run is a finding and its revisions are carried by the next state that runs. The signed sums add up to the difference of state n and state 0. A kind both results name alike and the engine can hold is held at the older release: the walk result names it with the revisions whose effect on it is not shown and, where the engine names per revision the classes of the changed paths it uses for the stage, with those among them that change such a path of the kind's classes. Different selections give `selection_mismatch`, references that do not fit the history `reference_mismatch`, the record of a target-only run `target_only_record`, and nothing runs. | [localise.md](localise.md#walk) |
+| `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved, and names the held kinds as a walk result does; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. The writer leaves out every row that belongs to no model point of the run and breaks reader rule 21 or 22: each row of an id that the first table repeats, a row of the first table without an id, and a row with a number or a date that is none. The document, of 3.5, names each row left out in `left_out` by its table, its number among the rows the engine gives, the rules it breaks, and, for a row of the first table that has one, its model point id. When a row of a model point of the run breaks one of these rules, no document is written. In a document, a table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
 | `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
@@ -1035,7 +1091,7 @@ by the sections named here and shown by at least one example.
 | Parameter diff | [compare.md, Parameter model](compare.md#parameter-model); [compare.md, Parameter diff](compare.md#parameter-diff); [run.md, Run record](run.md#run-record) | `compare-result`, `run-record` |
 | Signature table | [compare.md, Compare result](compare.md#compare-result); [compare.md, Deviation file](compare.md#deviation-file); [compare.md, Signature table](compare.md#signature-table); [Deterministic ordering](#deterministic-ordering) | `signature-table`, `signature-table-tie`, `signature-table-empty`, `compare-result` |
 | Derived manifest | [changes.md, Revision profile](changes.md#revision-profile); [changes.md, Derived manifest](changes.md#derived-manifest); [Release identity](#release-identity); [Deterministic ordering](#deterministic-ordering) | `derived-manifest`, `change-manifest` |
-| Walk | [localise.md, Walk](localise.md#walk); [localise.md, Contribution](localise.md#contribution); [localise.md, Walk result](localise.md#walk-result); [changes.md, Revision profile](changes.md#revision-profile) | `walk-result`, `authored-revision` |
+| Walk | [localise.md, Walk](localise.md#walk); [localise.md, Contribution](localise.md#contribution); [localise.md, Walk result](localise.md#walk-result); [changes.md, Revision profile](changes.md#revision-profile) | `walk-result`, `walk-held`, `authored-revision` |
 | Search | [localise.md, Search](localise.md#search); [localise.md, Reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder); [localise.md, Search result](localise.md#search-result) | `search-result` |
 | Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables`, `model-points-left-out`, `invalid-model-point-table` |
 | Breakdown | [compare.md, Breakdown result](compare.md#breakdown-result); [run.md, Model point tables](run.md#model-point-tables); [Deterministic ordering](#deterministic-ordering) | `breakdown-result` |
@@ -1044,11 +1100,14 @@ by the sections named here and shown by at least one example.
 
 ## Examples
 
-The example values are synthetic, built to show the rules, with one exception:
-the values of the example of an isolation, [examples/isolate/](examples/isolate/),
-come from a calculation, since a subset of the elements of a revision is judged
-by its run. No example comes from a real portfolio. The tool computed that
-example with the engine it is published with, on one revision of that engine's
+The example values are synthetic, built to show the rules, with two exceptions.
+The tool wrote the example of a walk that holds a kind,
+[examples/walk-held/](examples/walk-held/), on a test engine of two stages with
+four synthetic model points, so its values come from the runs of its states.
+The values of the example of an isolation, [examples/isolate/](examples/isolate/),
+come from a calculation as well, since a subset of the elements of a revision is judged
+by its run. No example comes from a real portfolio. The tool computed the
+example of an isolation with the engine it is published with, on one revision of that engine's
 demonstration history and two of its model points, which are synthetic. Only the
 value of the reference `engine_version` was set to the neutral
 `engine build 2026.12 export` in place of the engine's own while it ran, so that
@@ -1066,6 +1125,7 @@ a subset run.
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |
 | [examples/walk/](examples/walk/) | A walk over the four revisions of `reference/changes.derived.json`: the walk result, the derived manifest, the response and export of every state, and the compare results and deviation files of the steps that contribute. |
+| [examples/walk-held/](examples/walk-held/) | A walk over four revisions that holds the kind `input_data`, since both recorded results name the same input data: three revisions touch a path of the class `data`, and two of them change data the stage uses. The walk result, whose held kind names the three in `not_shown` and the two in `not_shown_for_stage`, the derived manifest, the response and export of every state with its copy of the manifest, and the compare result and deviation file of the one step that contributes. The requests, the run records, and the copies of the recorded runs are left out, as in [examples/walk/](examples/walk/). Documents of version 3.5. |
 | [examples/search/](examples/search/) | A search over the same four revisions for the target `Anzahl Verträge` in period 0, checked against the walk of [examples/walk/](examples/walk/): the search result, the derived manifest, the response and export of every state it ran, the compare result and deviation file of its contribution, and the walk result with the documents it references, copied into `walk/`. |
 | [examples/isolate/](examples/isolate/) | An isolation of one revision of a demonstration history on two synthetic model points, whose two elements of one file reproduce the step of the walk only together: the isolation result, the manifest of the elements, the response of every subset run with its copy of the manifest and, for the one that succeeded, its export, the comparison of that run with the state after, and the walk result with the documents it references, copied into `walk/`; beside it `order.json`, an order file of the two elements, which stands for itself. Documents of version 3.5. |
 | [examples/model-points-left-out/](examples/model-points-left-out/) | The model point tables of a subset run whose engine gives rows that the writer leaves out, two tables of a release named by opaque references: the document, whose member `left_out` names the five rows, and the files of the two tables without them. No run of this pack holds these tables, so the document names no `response`. A document of version 3.5. |

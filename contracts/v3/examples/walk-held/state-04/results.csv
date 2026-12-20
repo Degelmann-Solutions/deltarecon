@@ -1,0 +1,9 @@
+model_point_id,period,Anzahl Verträge,Netto-Cashflow
+MP-A,12,1.5,19.89
+MP-A,13,1.5,21.42
+MP-B,0,2,2.04
+MP-B,1,2,4.08
+MP-B,2,2,6.12
+MP-C,0,1e-5,1.02e-5
+MP-D,3,1e16,4.08e16
+MP-D,4,1e16,5.1e16
