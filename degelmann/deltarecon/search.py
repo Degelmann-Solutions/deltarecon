@@ -262,7 +262,8 @@ class _Search(States):
         return differs
 
     def target_view(self, k: int) -> tuple[Path, CheckedRun]:
-        """The target view of the full state ``k``, written once into ``<state>.target/`` (:func:`write_target_view`)."""
+        """The target view of the full state ``k``, written once into ``<state>.target/``
+        (:func:`write_target_view`)."""
         if k in self.views:
             return self.views[k]
         run, _ = self.ran[k]

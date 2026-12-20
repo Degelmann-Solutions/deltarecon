@@ -270,8 +270,9 @@ a request, regression, or split whose revision, release, or clone the repositori
 hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
 cannot start, for example because an output exists already, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
-no element, the revision of an isolation is a prefix of several revisions, the engine does not split a revision, the history of the clone is cut off, or the engine does not give model point tables or
-gives faulty ones.
+no element, the revision of an isolation is a prefix of several revisions or its order file does not exist, the
+engine does not split a revision, the history of the clone is cut off, or the engine does not give model point
+tables or gives faulty ones.
 """
 from __future__ import annotations
 

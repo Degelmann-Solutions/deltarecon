@@ -2,12 +2,13 @@
 
 An isolation reads a walk folder or a search folder and names one revision. The step of the walk or the
 contribution of the search that carries the revision alone leads from the state before the revision to the state
-after it. The isolation cuts the revision into its
-elements as ``elements`` does (:func:`~degelmann.deltarecon.derive.element_manifest`) and searches them with
-``ddmin``, as Zeller and Hildebrandt published it in 2002, for a set that alone reproduces the deviation of the
-step and that no longer reproduces without any one of its elements: a 1-minimal set.
+after it. The isolation cuts the revision into its elements as ``elements`` does
+(:func:`~degelmann.deltarecon.derive.element_manifest`) and searches them with ``ddmin``, as Zeller and
+Hildebrandt published it in 2002, for a set that alone reproduces the deviation of the step or the contribution
+and that no longer reproduces without any one of its elements: a 1-minimal set.
 
-- The states before and after the revision are those of the step, taken from the folder: neither runs.
+- The states before and after the revision are those of the step or the contribution, taken from the folder:
+  neither runs.
 - A subset of the elements is one run of the run contract on the state before the revision: the release the
   engine records for the state after the revision before it (:meth:`Engine.state_release`), with the held
   kinds taken from the older release and the label of the older record; the elements of the subset enabled,
@@ -27,9 +28,13 @@ step and that no longer reproduces without any one of its elements: a 1-minimal 
   the files it kept that share an identifier, ordered by their first element; and over the elements of the
   groups it kept, each a unit of its own. Two elements of one file share an identifier when one token is
   changed by both (:func:`changed_tokens`), and a group is a connected component of them; an element that changes
-  no token another one changes stands alone. Each set of elements runs at most once: the outcomes are kept by
-  set; the empty set is the state before and does not reproduce, the full searched set is the state after and
-  reproduces, and neither runs. When ``ddmin`` ends, the selected set is judged without each of its elements.
+  no token another one changes stands alone. With an order file, a document ``element_order``
+  (:func:`read_order`), ``ddmin`` runs in two levels: over its groups in its order, an element left out for a
+  held kind dropped and a group left empty dropped, the searched elements it does not name each a group of its
+  own after them in manifest order (:func:`order_units`); and over the elements of the groups it kept. Each set
+  of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does not
+  reproduce, the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the
+  selected set is judged without each of its elements.
 
 Before anything is written, in this order: the output must not exist (a usage error); the folder holds
 ``walk.result.json`` or ``search.result.json`` (a usage error otherwise); the copies of the two recorded runs its
@@ -39,14 +44,17 @@ environment rule (``walk_not_attributed``, ``walk_mismatch``), a search folder t
 (:func:`~degelmann.deltarecon.search.read_search_folder`, ``search_mismatch``); the revision is a full
 identifier or a prefix that names one revision of the manifest (an ambiguous prefix is a usage error); a step
 or a contribution carries it (``revision_not_carried``), and no other revision (``several_revisions``), and a
-step contributes to a quantity (``no_deviation``); the engine splits the revision (a usage error as for
-``elements``); and the engine resolves the release of the subset runs. A refusal raises a :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
+step contributes to a quantity (``no_deviation``); an order file passes the JSON profile, its version, and its
+schema (its diagnostics; a missing file is a usage error); the engine splits the revision (a usage error as for
+``elements``); the order file names only elements of the revision, each once (``invalid_order``); and the
+engine resolves the release of the subset runs. A refusal raises a
+:class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
 
 The output folder receives:
 
 - ``walk/`` or ``search/``: byte copies of the folder as a search copies a walk, so that every reference
   resolves inside;
-- ``elements.json``, the manifest of the elements;
+- ``elements.json``, the manifest of the elements, and ``order.json``, the byte copy of an order file;
 - ``run-<n>/`` per subset run, ``n`` of three digits at least: its request, a copy of the manifest, its
   response, its export when it succeeded, and its run record;
 - ``run-<n>.compare.*``: the comparison of a subset run that succeeded with the state after; under the switch
@@ -373,7 +381,7 @@ class _Isolation(States):
         for element in selected:
             reproduces = self.test([[other] for other in selected if other != element])
             run = self.known[frozenset(selected) - {element}][1]
-            entries.append({"element": element, "reproduces": reproduces, **({"run": run} if run else {})})
+            entries.append({"element": element, "reproduces": reproduces, **({"run": run} if run is not None else {})})
         return entries
 
     def counts(self) -> dict:

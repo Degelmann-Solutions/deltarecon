@@ -814,7 +814,8 @@ def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_e
             continue
         document = strict_json(path)
         if document.get("document") in ("model_point_tables", "breakdown_result") \
-                or path == EXAMPLES / "reference" / "changes.elements.json" or "isolate" in path.relative_to(EXAMPLES).parts[:1]:
+                or path == EXAMPLES / "reference" / "changes.elements.json" \
+                or path.relative_to(EXAMPLES).parts[0] == "isolate":
             assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path

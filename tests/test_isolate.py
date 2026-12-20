@@ -28,7 +28,7 @@ from degelmann.deltarecon.documents import (CHANGES_SCHEMA, RECORD_SCHEMA, RUN_S
                                             read_document, schema_errors, sha256_file)
 from degelmann.deltarecon.elements import REVISION_ELEMENT, subset_contents
 from degelmann.deltarecon.isolate import isolate
-from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, RevisionFiles, UsageError
+from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, RevisionFiles
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
@@ -462,7 +462,7 @@ def record_of(world: Path, folder: str, identity: dict, engine, **members) -> Pa
 
 def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world):
     """Both records run on the points of r0, so the walk holds the input data; r1 changes the points as well."""
-    names = build_line(world, {**CAUSE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    build_line(world, {**CAUSE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
     engine = ElementStub()
     older = record(world, "r0", engine, label="N")
     newer = held_record(world, "r1", "r0", engine)
@@ -482,7 +482,7 @@ def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world
 
 
 def test_every_subset_runs_on_the_selection_of_the_folder(world):
-    names = build_line(world, CAUSE)
+    build_line(world, CAUSE)
     engine = ElementStub()
     selection = {"mode": "subset", "model_point_ids": ["MP-A", "MP-B"]}
     older = record(world, "r0", engine, label="N", selection=selection)
@@ -499,7 +499,7 @@ def test_every_subset_runs_on_the_selection_of_the_folder(world):
 
 
 def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
-    names = build_line(world, INDEPENDENT)
+    build_line(world, INDEPENDENT)
     folder = walked(world, "r0", "r1")
     engine = ElementStub()
     done = isolate(folder, "r1", world / "isolate", engine, repositories=world)
@@ -554,7 +554,8 @@ def tamper(folder: Path) -> None:
 ])
 def test_a_refused_input_writes_nothing(world, monkeypatch, capsys, case, code):
     if case == "two-revisions":  # the state of r1 does not run, so the step to r2 carries both revisions
-        build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")}, {"rules.txt": rules_text(_10="factor = 2")})
+        build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")},
+                   {"rules.txt": rules_text(_10="factor = 2")})
         folder, revision = walked(world, "r0", "r2"), "r2"
         assert stored(folder / "walk.result.json")["steps"][0]["revisions"] == ["r1", "r2"]
     elif case == "no-deviation":
@@ -647,7 +648,7 @@ MARKED = {"rules.txt": rules_text(_2="zqmarkone = 3  # zqmarktwo", _10="factor =
 
 
 def test_no_line_of_a_file_and_no_identifier_is_printed_or_written(world, monkeypatch, capsys):
-    names = build_line(world, MARKED)
+    build_line(world, MARKED)
     folder = walked(world, "r0", "r1")
     monkeypatch.chdir(world)
     assert main(["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"), "--repositories",
@@ -665,7 +666,8 @@ def test_no_line_of_a_file_and_no_identifier_is_printed_or_written(world, monkey
 
 # --- the reference model --------------------------------------------------------------------
 
-COMMENT_BEFORE, COMMENT_AFTER = "# This file is part of a modelx model.\n", "# This file is part of a modelx model, still.\n"
+COMMENT_BEFORE = "# This file is part of a modelx model.\n"
+COMMENT_AFTER = "# This file is part of a modelx model, still.\n"
 
 
 @pytest.fixture(scope="module")
@@ -719,7 +721,8 @@ def test_the_reference_model_selects_the_mortality_and_the_sum_assured(chain):
     state = clone_state(chain["clone"])
     result = reference_isolate(chain, "walk", "isolate")
     revision = chain["revision"]
-    comment, mortality, points = f"{revision}:{MODEL_CODE}:1", f"{revision}:{MODEL_CODE}:2", f"{revision}:{POINT_TABLE}:1"
+    comment, mortality = f"{revision}:{MODEL_CODE}:1", f"{revision}:{MODEL_CODE}:2"
+    points = f"{revision}:{POINT_TABLE}:1"
     assert result["elements"] == [comment, mortality, points] and result["held"] == []
     assert result["selected"] == [mortality, points]
     assert_brute_force_agrees(chain["tmp"], chain["tmp"] / "isolate", ReferenceModel(1), chain["repositories"])
@@ -815,7 +818,8 @@ TARGET = ["--quantity", COUNT, "--periods", "0-1"]
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
                                     "derivation": "A test bound of 0.01 policies."}}}
 FACTOR = {"rules.txt": rules_text(_10="factor = 2")}
-MIXED = {"points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4"), "params.csv": PARAMS.replace("rate,0.01", "rate,0.02"),
+MIXED = {"points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4"),
+         "params.csv": PARAMS.replace("rate,0.01", "rate,0.02"),
          "rules.txt": rules_text(_10="factor = 2", _20="offset = 0.005")}
 NOTE = {"notes.txt": "A later note.\n"}
 
