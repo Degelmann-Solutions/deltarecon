@@ -296,6 +296,9 @@ def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositori
     result = stored(folder / "isolate.result.json")
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = frozenset(element for element in result["elements"] if element not in held)
+    if not result["runs"]:  # one searched element: it is the full set, which needs no run
+        assert len(searched) == 1 and frozenset(result["selected"]) == searched
+        return result
     outcomes = brute_force(world, folder, engine, repositories)
     # The empty set is the state before and does not reproduce; the full set is the state after and reproduces.
     assert outcomes[frozenset()][1] is False and outcomes[searched] == ("succeeded", True)
@@ -504,6 +507,12 @@ def test_a_walk_with_a_tolerance_profile_judges_every_coordinate_under_it(world)
     build_line(world, {"rules.txt": rules_text(_10="factor = 2", _20="offset = 0.005")})
     (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
     folder = walked(world, "r0", "r1", tolerance=world / "tolerance.json")
+    # Compared exactly, the two states of the step differ in the count by the offset; the profile tolerates that.
+    before, after = (export_coordinates(folder / name / "results.csv") for name in ("state-00", "state-01"))
+    counts = [key for key in before if key[2] == COUNT]
+    assert counts and all(abs(after[key] - before[key]) <= 0.005 + 1e-12 for key in counts)
+    assert any(deviates(before[key], after[key], EXACT) for key in counts)
+    assert not any(deviates(before[key], after[key], PROFILE["per_quantity"][COUNT]) for key in counts)
     result = run_isolate(world, folder, "r1").result
     assert result["tolerance"] == PROFILE and result["target"] == {"quantities": [COUNT, CASH]}
     assert result["elements"] == ["r1:rules.txt:1", "r1:rules.txt:2"] and result["selected"] == ["r1:rules.txt:1"]
@@ -938,13 +947,15 @@ def test_a_search_folder_written_under_an_earlier_version_is_read(world, version
 
 def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):
     """Both records run on the points of r0, so the search holds the input data. r1 raises the offset of the count
-    and is a contribution of its own; r2 changes the factor, the offset again, and the points, which are held. The
-    subset runs of r2 run on the state after r1 with the points of the older record."""
+    and is a contribution of its own; it also adds a period to MP-B, outside the target periods. r2 changes the
+    factor, the offset again, and the points, which are held. The subset runs of r2 run on the state after r1 with
+    the points of the older record, not with those of r1."""
     import json
     from degelmann.deltarecon.search import search
-    build_line(world, {"rules.txt": rules_text(_20="offset = 1")},
+    build_line(world, {"rules.txt": rules_text(_20="offset = 1"),
+                       "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,3,2")},
                {"rules.txt": rules_text(_10="factor = 2", _20="offset = 2"),
-                "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+                "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,3,4")})
     (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
     engine = ElementStub()
     older = record(world, "r0", engine, label="N")
@@ -959,6 +970,9 @@ def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data
     assert result["elements"] == ["r2:rules.txt:1", "r2:rules.txt:2", "r2:points.csv:1"]
     assert result["selected"] == ["r2:rules.txt:2"] and result["runs"]
     release = ElementStub().state_release(stored(older)["releases"][0], "r1", frozenset({"input_data"}), world)
+    points_of = {name: StubEngine.references(world / name, name)[1] for name in ("r0", "r1")}
+    assert points_of["r0"] != points_of["r1"]
+    assert [r for r in release["references"] if r["kind"] == "input_data"] == [points_of["r0"]]
     for entry in result["runs"]:
         request = stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")
         assert request["release"] == release and "hold" not in request["changes"]
@@ -1033,6 +1047,16 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
 
 RESULT_EDITS = ("other-revision", "broken-chain", "duplicated-state", "end-of-a-failed-state", "other-tolerance",
                 "other-run-id")
+# The rule that refuses each edit, by a fragment of its message.
+REFUSED_BY = {"another-target": "names another target than the search runs it on",
+              "no-target": "names another target than the search runs it on",
+              "other-revision": "State 1 of the search does not name revision 1 of the manifest",
+              "broken-chain": "does not lead from a state that succeeded to a later one",
+              "duplicated-state": "each at most once and in order",
+              "end-of-a-failed-state": "The ends of the search do not agree with the outcomes",
+              "other-tolerance": "The search has another tolerance profile",
+              "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id",
+              "other-switches": "names other switches than its result"}
 
 
 @pytest.mark.parametrize("edit", ["another-target", "no-target", *RESULT_EDITS, "other-switches"])
@@ -1078,7 +1102,7 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
     assert not schema_errors(record_document, RECORD_SCHEMA) and not schema_errors(result, "localise.schema.json")
     with pytest.raises(Rejection) as caught:
         run_isolate(world, folder, "r2")
-    assert caught.value.code == "search_mismatch", caught.value.message
+    assert caught.value.code == "search_mismatch" and REFUSED_BY[edit] in caught.value.message, caught.value.message
     assert not (world / "isolate").exists()
 
 

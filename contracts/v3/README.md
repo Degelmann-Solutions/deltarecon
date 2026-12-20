@@ -247,7 +247,9 @@ of its own:
 - The diagnostics `revision_not_carried`, `several_revisions`, `no_deviation`,
   `search_mismatch`, and `invalid_order`: an isolation is refused before the
   first subset run when no step or contribution carries the revision, also for a
-  search that stopped, when the step or the contribution carries more than one
+  revision inside an interval of a search whose ends agree on the target or that
+  the search did not resolve, and for a search that stopped, when the step or
+  the contribution carries more than one
   revision, when a step contributes to no quantity, when the search folder fails
   a reader rule of a search folder or the environment rule, or when the order
   file names an id that is no element of the revision, or one id twice; an order
@@ -945,7 +947,7 @@ first broken rule in that order.
 | `walk_not_attributed` | A search is checked against a walk that does not attribute every revision, or an isolation reads one. Nothing runs. |
 | `target_only_record` | A regression, a derivation, a walk, or a search is asked for the record of a target-only run, a run whose request names a target, or an isolation reads a folder whose copy of a record is such a record. Nothing runs. |
 | `walk_mismatch` | A search is checked against a walk folder that fails the reader rules of a walk folder, among them a state whose request names a target or whose response names another domain reference than the two records, or whose walk names other records, another tolerance profile, other held kinds, another manifest, or ran its states on another request or engine than the search would use; or an isolation reads such a walk folder, or one whose run record does not list the copies of the two recorded runs. Nothing runs. |
-| `revision_not_carried` | An isolation is asked for a revision that no step of its walk or contribution of its search carries, also a name that is no revision of the manifest, and every revision of a search that stopped. Nothing runs. |
+| `revision_not_carried` | An isolation is asked for a revision that no step of its walk or contribution of its search carries, also a name that is no revision of the manifest, a revision inside an interval of the search whose ends agree on the target or that the search did not resolve, and every revision of a search that stopped. Nothing runs. |
 | `several_revisions` | An isolation is asked for a revision whose step or contribution carries more than one revision. Nothing runs. |
 | `no_deviation` | An isolation is asked for a revision whose step contributes to no quantity: the state before the revision already reproduces it. Nothing runs. |
 | `invalid_order` | An isolation is given an order file that names an id that is no element of its revision, or one id twice, in one group or in two. Nothing runs. |
@@ -1010,17 +1012,20 @@ by the sections named here and shown by at least one example.
 
 ## Examples
 
-All example values are synthetic. They are built to show the rules and come from
-no real portfolio. All but one come from no calculation. The example of an
-isolation, [examples/isolate/](examples/isolate/), was computed, since a subset
-of the elements of a revision is judged by its run: by the tool with the engine
-it is published with, on a revision of that engine's demonstration history and
-two synthetic model points of it. Only the value of the reference `engine_version`
-was set to the neutral `engine build 2026.12 export` in place of the engine's
-own while it ran, so every hash holds. Everything else stands as the engine and
-the history gave it: the paths of the files of the model in the element ids and
-descriptions, the log message of the revision in the copied manifest, and the
-message of a model point that failed in a subset run.
+The example values are synthetic, built to show the rules, with one exception:
+the values of the example of an isolation, [examples/isolate/](examples/isolate/),
+come from a calculation, since a subset of the elements of a revision is judged
+by its run. No example comes from a real portfolio. The tool computed that
+example with the engine it is published with, on one revision of that engine's
+demonstration history and two of its model points, which are synthetic. Only the
+value of the reference `engine_version` was set to the neutral
+`engine build 2026.12 export` in place of the engine's own while it ran, so that
+every hash holds. Everything else stands as the engine and the history gave it:
+the release references, which name the repository of the history and its commits
+by their hashes; the model point ids; the paths of the files of the model in the
+element ids and descriptions; the log message of the revision, with its trailer,
+in the copied manifests; and the messages of the two model points that failed in
+a subset run.
 
 | Folder | Content |
 |---|---|

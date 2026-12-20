@@ -34,7 +34,10 @@ and that no longer reproduces without any one of its elements: a 1-minimal set.
   own after them in manifest order (:func:`order_units`); and over the elements of the groups it kept. Each set
   of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does not
   reproduce, the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the
-  selected set is judged without each of its elements.
+  selected set is judged without each of its elements. Known limit: when the state after is a target-only run of
+  a search, which evaluated no model check and computed no period outside the target window, the full searched
+  set is taken as reproducing, though as a full run it could fail a model check or a model point outside the
+  window.
 
 Before anything is written, in this order: the output must not exist (a usage error); the folder holds
 ``walk.result.json`` or ``search.result.json`` (a usage error otherwise); the copies of the two recorded runs its
@@ -42,12 +45,13 @@ run record lists pass the checks of a walk before the first run (:func:`~degelma
 with the tolerance file of the folder; a walk folder passes the reader rules of a walk folder and the
 environment rule (``walk_not_attributed``, ``walk_mismatch``), a search folder those of a search folder
 (:func:`~degelmann.deltarecon.search.read_search_folder`, ``search_mismatch``); the revision is a full
-identifier or a prefix that names one revision of the manifest (an ambiguous prefix is a usage error); a step
-or a contribution carries it (``revision_not_carried``), and no other revision (``several_revisions``), and a
-step contributes to a quantity (``no_deviation``); an order file passes the JSON profile, its version, and its
-schema (its diagnostics; a missing file is a usage error); the engine splits the revision (a usage error as for
-``elements``); the order file names only elements of the revision, each once (``invalid_order``); and the
-engine resolves the release of the subset runs. A refusal raises a
+identifier or a prefix that names one revision of the manifest (an empty name and an ambiguous prefix are usage
+errors); a step or a contribution carries it (``revision_not_carried``), and no other revision
+(``several_revisions``), and a step contributes to a quantity (``no_deviation``); an order file passes the JSON
+profile, its version, and its schema (its diagnostics; a missing file is a usage error); the engine splits the
+revision (a usage error as for ``elements``); not every element is of the classes of a held kind (a usage
+error); the order file names only elements of the revision, each once (``invalid_order``); and the engine
+resolves the release of the subset runs. A refusal raises a
 :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
 
 The output folder receives:
@@ -239,14 +243,15 @@ def named_revision(name: str, ids: list[str]) -> str | None:
     return matches[0] if matches else None
 
 
-def carrier(steps: list[dict], name: str, revision: str | None) -> dict:
+def carrier(steps: list[dict], name: str, revision: str | None, procedure: str = "walk") -> dict:
     """The step of a walk or the contribution of a search that carries the revision alone and contributes to a
-    quantity."""
+    quantity. ``procedure`` is ``walk`` or ``search``, the folder the steps come from."""
     found = [step for step in steps if revision is not None and revision in step["revisions"]]
     if not found:
-        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision {name}. "
-                        "A search names no contribution for a revision inside an interval whose ends agree on its "
-                        "target or that it did not resolve, nor for any revision when it stopped.")
+        hint = (" A search names no contribution for a revision inside an interval whose ends agree on its target or "
+                "that it did not resolve, nor for any revision when it stopped.") if procedure == "search" else ""
+        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision "
+                        f"{name}.{hint}")
     step = found[0]
     if len(step["revisions"]) > 1:
         raise Rejection("several_revisions", f"The step from state {step['from_state']} to state {step['to_state']} "
@@ -447,7 +452,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         raise UsageError(f"{output} exists already; an isolation overwrites no file")
     source, prepared = _source(Path(folder).resolve(), engine, repositories)
     named = named_revision(revision, prepared.ids)
-    step = carrier(source.carriers, revision, named)
+    step = carrier(source.carriers, revision, named, source.procedure)
     a, b = step["from_state"], step["to_state"]
     stage, old_release = prepared.stage, prepared.releases[0]
     target = source.target

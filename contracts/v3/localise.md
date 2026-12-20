@@ -699,8 +699,9 @@ folder, see [Reader rules of a search folder](#reader-rules-of-a-search-folder),
 and optionally an order file, a document `element_order`, see
 [Element order](#element-order). It is given one revision: its full identifier,
 or a prefix that names one revision of the manifest of the folder and no other. A
-folder that holds neither a walk result nor a search result, and a prefix of
-several revisions, are faults of the call: nothing runs and nothing is written.
+folder that holds neither a walk result nor a search result, an empty name, and a
+prefix of several revisions are faults of the call: nothing runs and nothing is
+written.
 A walk folder or a search folder written under an earlier version the reader
 reads is read as a search checked against a walk reads a walk folder: its change
 manifests may differ from the manifest derived again in `contract_version` only. The step or the contribution that
@@ -790,12 +791,6 @@ search is its target, see [Target](#target), on which the search judged its
 intervals. A state after that is a target-only run of the search is aligned by
 its target, as an inner state of the search is judged.
 
-Known limit: a state after that is a target-only run of a search under the switch
-`target_only` evaluated no model check, while every subset run is a full run with
-every check. The full subset is taken as the state after without a run; as a
-full run it could fail a model check that the target-only state did not
-evaluate, and the isolation does not see that.
-
 - A subset run that ends `rejected` **does not apply**: for example an added file
   enabled without the deletion that blocks its path, which combination rule 8 of
   [changes.md](changes.md#combination-rules) refuses.
@@ -805,6 +800,13 @@ evaluate, and the isolation does not see that.
 - The empty subset is the state before: it does not reproduce, since the step
   or the contribution contributes. The full subset, every element that is not
   left out, is the state after: it reproduces. Neither runs.
+
+Known limit: a state after that is a target-only run of a search under the switch
+`target_only` evaluated no model check and computed no period outside the target
+window of a model point, while every subset run is a full run. The full subset
+is taken as reproducing without a run; as a full run it could fail a model check
+or a model point outside the target window that the target-only state did not
+compute, and the isolation does not see that.
 
 For every subset run that succeeded, the isolation keeps the comparison of the
 subset run with the state after as evidence, at the root of the folder as

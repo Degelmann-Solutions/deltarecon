@@ -136,12 +136,13 @@ folder; a kind the folder holds is taken from the older record, and the elements
 named. It writes into the new folder ``--output`` a copy of the folder in ``walk/`` or ``search/``,
 ``elements.json``, ``run-<n>/`` per subset run, the comparison of every subset run that succeeded with the state
 after (under the switch ``target_only`` of a search on the target, a full run through its target view
-``run-<n>.target/`` or ``<state>.target/``), ``wall-times.csv``,
-``isolate.result.json``, and ``isolate.run-record.json``. It prints the folder and the step or contribution, the
-number of searched elements, the held kinds with the ids of the elements left out, the number of units of each
-level, each run with its number of elements, its outcome, and whether it reproduces, the selected ids, the counts
-of the runs, and the path of the result; neither what it prints nor the isolation result holds a line of a file
-or a token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
+``run-<n>.target/`` or ``<state>.target/``), ``wall-times.csv``, ``isolate.result.json``, and
+``isolate.run-record.json``. It prints a summary line with the number of selected and of all elements and the
+number of subset runs, then the walk or search id with the step or contribution and its revision, the number of
+searched elements, the held kinds with the ids of the elements left out, the number of units of each level, each
+run with its number of elements, its outcome, and whether it reproduces, the selected ids, the counts of the
+runs, and the path of the result; neither what it prints nor the isolation result holds a line of a file or a
+token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
 records. A walk folder that does not fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search
 folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried``, one
 carried with others with ``several_revisions``, and a step that contributes to nothing with ``no_deviation``; a
