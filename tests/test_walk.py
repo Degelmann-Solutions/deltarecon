@@ -990,13 +990,73 @@ def test_a_regression_pair_holds_the_input_data_on_the_reference_engine(adapter_
     capsys.readouterr()
     assert cli(monkeypatch, "walk", older, newer, "--repositories", repositories, "--output", tmp / "held") == 0
     out = capsys.readouterr().out
-    assert "held: input_data; the effect on it of 2 revisions is not shown" in out
+    # Revisions 4 and 5 both change the bytes of the model point table, so the stage uses what each changes.
+    assert ("held: input_data; the effect on it of 2 revisions is not shown; 2 of them change a path the stage uses"
+            ) in out.splitlines()
     result = assert_walk_folder_valid(tmp / "held")
-    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": revisions[3:]}]
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": revisions[3:],
+                               "not_shown_for_stage": revisions[3:]}]
     # With the input data held, the empty model point table of revision 4 is not restored.
     assert [s["outcome"] for s in result["states"]] == ["succeeded", "succeeded", "error", "succeeded", "succeeded",
                                                        "succeeded"]
     assert stored(tmp / "held" / "state-04" / "request.json")["changes"]["hold"] == ["input_data"]
+
+
+def test_the_reference_engine_names_the_revisions_that_change_the_bytes_of_a_held_path(tmp_path, monkeypatch,
+                                                                                         capsys):
+    """A regression pair on a history written here, so the walk and the search hold the input data. The first
+    revision changes the mode of the model point table alone, the second its bytes, the third its mode again and
+    the bytes of a parameter table. Each touches the table, so ``history`` gives each the class ``data`` and
+    ``not_shown`` names the three. The revisions of the stage are those whose bytes of a ``data`` path change:
+    exactly the revisions whose ``revision_files`` hold a file of that class, the second one alone."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    repositories, clone = throwaway(tmp_path)
+    lines = (clone / POINT_TABLE).read_text("utf-8").splitlines(keepends=True)
+    write_files(clone, {POINT_TABLE: "".join(lines[:3])})
+    base = commit(clone, "Keep two model points")
+    (clone / POINT_TABLE).chmod(0o755)
+    mode = commit(clone, "Change the mode of the model point table")
+    assert git(clone, "diff", "--name-only", base, mode).decode("utf-8").split() == [POINT_TABLE]
+    write_files(clone, {POINT_TABLE: "".join(lines[:2])})
+    data = commit(clone, "Keep one model point")
+    lapse = (clone / LAPSE_TABLE).read_text("utf-8")
+    assert "\n1,0.06," in lapse
+    write_files(clone, {LAPSE_TABLE: lapse.replace("\n1,0.06,", "\n1,0.05,")})
+    (clone / POINT_TABLE).chmod(0o644)
+    both = commit(clone, "Lower the lapse rate of policy year 1 and change the mode of the table back")
+    assert sorted(git(clone, "diff", "--name-only", data, both).decode("utf-8").split()) == sorted(
+        [LAPSE_TABLE, POINT_TABLE])
+    folder = tmp_path / "older"
+    assert main(["request", "--revision", base, "--repositories", str(repositories), "--label", "older",
+                 "--run-id", "run-older", "--output", str(folder / "request.json")]) == 0
+    assert main(["run", str(folder / "request.json"), "--repositories", str(repositories)]) == 0
+    older = folder / "run-record.json"
+    assert cli(monkeypatch, "regression", older, "--revision", both, "--repositories", repositories,
+               "--output", tmp_path / "regression") == 1
+    newer = tmp_path / "regression" / "run" / "run-record.json"
+
+    engine = ReferenceModel(1)
+    releases = [stored(path)["releases"][0] for path in (older, newer)]
+    assert [(revision.id, revision.classes) for revision in engine.history(*releases, repositories).revisions] == [
+        (mode, frozenset({"data"})), (data, frozenset({"data"})), (both, frozenset({"data", "parameter"}))]
+    with_data = [revision for revision in (mode, data, both) if any(
+        file.change_class == "data" for file in engine.revision_files("liability_cashflow", revision,
+                                                                      repositories).files)]
+    assert with_data == [data]
+    assert engine.stage_classes("liability_cashflow", *releases, repositories) == {
+        data: frozenset({"data"}), both: frozenset({"parameter"})}
+
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": [mode, data, both],
+            "not_shown_for_stage": with_data}
+    line = "held: input_data; the effect on it of 3 revisions is not shown; 1 of them changes a path the stage uses"
+    capsys.readouterr()
+    assert cli(monkeypatch, "walk", older, newer, "--repositories", repositories, "--output", tmp_path / "walk") == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert assert_walk_folder_valid(tmp_path / "walk")["held"] == [held]
+    assert cli(monkeypatch, "search", older, newer, "--repositories", repositories,
+               "--output", tmp_path / "search", "--walk", tmp_path / "walk") == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert stored(tmp_path / "search" / "search.result.json")["held"] == [held]
 
 
 def test_records_with_two_different_foreign_input_data_commits_are_refused(adapter_walk, monkeypatch, capsys):
