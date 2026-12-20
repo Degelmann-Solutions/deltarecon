@@ -381,12 +381,15 @@ procedure type, and five diagnostic codes of its own:
   when it is empty, and absent on every other engine; a document of an earlier
   version does not hold it. A walk result and a search result on an engine that
   does not name them, and those of a walk and a search that hold no kind, hold
-  no new member.
+  no new member. Neither do those of a walk and a search between two results of
+  one revision, which name no held kind.
 - When the engine is asked for these classes, see
   [localise.md](localise.md#before-the-first-run): once, by a walk or a search
   that holds a kind, after the checks before the first run and before a state
   runs or anything is written, a search before it reads its target or a walk
-  folder. An answer that names a revision outside the manifest, or for a
+  folder. A walk and a search between two results of one revision do not ask:
+  no revision lies between the two, and the result names no held kind. An
+  answer that names a revision outside the manifest, or for a
   revision a class the manifest does not list for it, or that has another form,
   and an engine that fails to answer, are faults of the call, not diagnostics:
   nothing runs and nothing is written. No diagnostic code is added.

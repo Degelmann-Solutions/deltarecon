@@ -847,6 +847,24 @@ def test_a_walk_that_holds_no_kind_does_not_ask_the_engine(world, monkeypatch, c
                                                                                                     "moving"]
 
 
+def test_a_walk_between_two_records_of_one_revision_names_no_held_kind_and_does_not_ask(world, monkeypatch, capsys):
+    """Both records name r1 and its points, so their references of ``input_data`` are equal and the kind is held
+    by the rule. No revision lies between them, so there is no effect the walk does not show: its result names no
+    held kind, and the engine is not asked."""
+    build(world, STAGED)
+    older = record(world, "r1", Staged(), folder="run-n", label="N")
+    newer = record(world, "r1", Staged(), folder="run-n1", label="N+1")
+    engine = StageClasses()
+    releases = [stored(path)["releases"][0] for path in (older, newer)]
+    assert held_kinds(*releases, engine.holdable, engine.determines) == ["input_data"]
+    status, lines = through_main(monkeypatch, capsys, engine, "walk", older, newer, "--output", world / "walk",
+                                 "--repositories", world)
+    assert status == 0 and engine.asked == []
+    result = assert_walk_folder_valid(world / "walk")
+    assert result["held"] == [] and [state["state"] for state in result["states"]] == [0]
+    assert not [line for line in lines if line.startswith("held:")]
+
+
 @pytest.mark.parametrize("fault", sorted(STAGE_FAULTS))
 def test_a_faulty_answer_of_the_engine_ends_the_walk_before_a_state_is_opened(world, monkeypatch, capsys, fault):
     answer, status, message = STAGE_FAULTS[fault]
@@ -868,9 +886,10 @@ def test_a_faulty_answer_of_the_engine_ends_the_walk_before_a_state_is_opened(wo
 
 @pytest.mark.parametrize("check", ["history", "resolve"])
 def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys, check):
-    """Records given in the wrong order are refused by the history, the first check that needs the engine, and a
-    release the engine cannot resolve by the last check. Either way the walk is refused as before: the engine,
-    whose answer would be a fault, is not asked, and nothing is written."""
+    """Records given in the wrong order are refused by the history, the first operation of the engine that
+    ``prepare`` calls on the two releases, and a release the engine cannot resolve by ``resolve``, the last check
+    before the engine is asked. Either way the walk is refused as before: the engine, whose answer would be a
+    fault, is not asked, and nothing is written."""
     build(world, STAGED)
     older, newer = staged_records(world, "r0", "r4")
     before = folder_hashes(world)

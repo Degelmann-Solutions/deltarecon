@@ -542,6 +542,9 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
                   "identities, after these checks and before a state runs or anything is written.",
                   "A search asks in the same way, before it reads its target or a walk folder.",
                   "A walk and a search that hold no kind do not ask.",
+                  "A walk and a search between two results of one revision do not ask either: no revision lies "
+                  "between the two, so the result names no held kind, also where both results name the same "
+                  "references of a kind the engine can hold.",
                   "The answer names revisions of the manifest only, and for each of them classes of its `class` in the "
                   "manifest only.",
                   "a path whose bytes stay the same, as after a change of its mode alone, counts as unchanged",
@@ -573,6 +576,9 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
     reader = " ".join(localise.split("\n### Reader rules of a search folder\n")[1].split("\n### ")[0].split())
     assert "the held kinds of the two records, compared in `kind`, `classes`, and `not_shown` alone" in reader
     assert "`held` with `not_shown_for_stage` where the engine of the search names" in flat
+    search_result = " ".join(localise.split("\n## Search result\n")[1].split("\n## ")[0].split())
+    assert ("`switches` optional; an entry of `held` may hold `not_shown_for_stage` in a document of `3.5` only; "
+            "under `reuse_walk`") in search_result
 
     text = (PACK / "README.md").read_text("utf-8")
     section = " ".join(text.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
@@ -580,7 +586,10 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
                   "result", "are read from the history alone", "`not_shown` keeps its content",
                   "The optional member `not_shown_for_stage` of an entry of `held` of a walk result and of a search "
                   "result, after `not_shown`", "The member is present exactly when the engine names them, also when "
-                  "it is empty", "When the engine is asked for these classes", "No diagnostic code is added",
+                  "it is empty", "Neither do those of a walk and a search between two results of one revision, "
+                  "which name no held kind.", "When the engine is asked for these classes",
+                  "A walk and a search between two results of one revision do not ask: no revision lies between the "
+                  "two, and the result names no held kind.", "No diagnostic code is added",
                   "The held kinds of a search checked against a walk", "An isolation does not ask the engine for "
                   "these classes", "An example of the member, [walk-held/](examples/walk-held/)",
                   "The order of `not_shown` and `not_shown_for_stage`: in history order",

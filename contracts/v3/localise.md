@@ -103,7 +103,10 @@ classes of the changed paths it uses for the stage, asks the engine for them
 once, for the two recorded release identities, after these checks and before a
 state runs or anything is written. A search asks in the same way, before it
 reads its target or a walk folder. A walk and a search that hold no kind do not
-ask. The answer names revisions of the manifest only, and for each of them
+ask. A walk and a search between two results of one revision do not ask either:
+no revision lies between the two, so the result names no held kind, also where
+both results name the same references of a kind the engine can hold. The answer
+names revisions of the manifest only, and for each of them
 classes of its `class` in the manifest only. A revision the answer does not name
 changes no path the stage uses, and a path whose bytes stay the same, as after a
 change of its mode alone, counts as unchanged, also where the manifest lists
@@ -696,7 +699,9 @@ Orders:
 - `findings` in the order the search meets them.
 
 Schema assertions: every member above is present, `walk` and `missed` exactly
-together, `switches` optional; under `reuse_walk` `walk` and `runs.reused` are
+together, `switches` optional; an entry of `held` may hold
+`not_shown_for_stage` in a document of `3.5` only; under `reuse_walk` `walk` and
+`runs.reused` are
 present, and without it neither `runs.reused` nor a state with `reused` is; a
 contribution has a comparison and contributes to at least one quantity; the
 assertions of a state of the walk result hold apart from `reused`, which only a
