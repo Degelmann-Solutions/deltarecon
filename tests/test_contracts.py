@@ -620,8 +620,12 @@ def test_the_contract_states_the_isolation_and_its_codes():
     for named in ("The [isolation](localise.md#isolation)", "The document type `isolation_result`",
                   "The procedure type `isolate`", "`wall_times`", "The example [isolate/](examples/isolate/)"):
         assert named in section, named
+    for named in ("### Reader rules of a search folder", "`search_mismatch`", "`run-<n>.target/`",
+                  "names the target of the search as `target`, and no other request names a target"):
+        assert " ".join(named.split()) in text, named
+    assert "| `search_mismatch` |" in readme and "`search_mismatch`" in section
     run_text = (PACK / "run.md").read_text("utf-8")
-    assert "| `isolate` | `walk_result`, the copied walk result |" in run_text
+    assert "| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result |" in run_text
     assert "since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation)" in run_text
 
 

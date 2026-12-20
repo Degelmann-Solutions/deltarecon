@@ -99,16 +99,18 @@ def rules(folder: Path) -> dict[str, float]:
 
 class ElementSession(WalkSession):
     """A state of :class:`ElementStub`: the points and the parameters of the stub, and the rules; ``factor``
-    scales the Netto-Cashflow, and a negative one fails every model point."""
+    scales the Netto-Cashflow, and a negative one fails every model point; ``offset`` is added to the count."""
 
     def __init__(self, folder: Path):
         super().__init__(folder)
-        self.factor = rules(folder).get("factor", 1.0)  # an unknown name raises: the run ends with an error
+        named = rules(folder)  # an unknown name raises: the run ends with an error
+        self.factor, self.offset = named.get("factor", 1.0), named.get("offset", 0.0)
 
     def project(self, model_point_id):
         if self.factor < 0:
             raise ModelPointFailure("The factor is negative.")
-        return [(period, [values[0], values[1] * self.factor]) for period, values in super().project(model_point_id)]
+        return [(period, [values[0] + self.offset, values[1] * self.factor])
+                for period, values in super().project(model_point_id)]
 
 
 class ElementStub(WalkStub):
@@ -233,10 +235,20 @@ def run_isolate(world: Path, folder: Path, revision: str, output: str = "isolate
 # --- brute force ----------------------------------------------------------------------------
 
 
-def judged(subset: Path, after: Path, per_quantity: dict) -> bool:
-    """Whether two exports hold the same coordinates, on projection periods, and no value deviates under the
-    tolerance rule, read without ``degelmann.deltarecon``."""
-    left, right = (projection_periods(export_coordinates(path)) for path in (subset, after))
+def on_target(path: Path, target: dict, first: int = 0) -> dict:
+    """The values of an export on projection periods and restricted to a target, read without
+    ``degelmann.deltarecon``; ``first`` is the first target period of a target-only run, whose window starts there."""
+    values = {(point, period + first, quantity): value
+              for (point, period, quantity), value in projection_periods(export_coordinates(path)).items()}
+    periods = target.get("periods", {"first": 0, "last": 10 ** 9})
+    return {key: value for key, value in values.items()
+            if key[2] in target["quantities"] and periods["first"] <= key[1] <= periods["last"]}
+
+
+def judged(subset: Path, after: Path, per_quantity: dict, target: dict, after_first: int = 0) -> bool:
+    """Whether two exports hold the same coordinates of the target, on projection periods, and no value deviates
+    under the tolerance rule."""
+    left, right = on_target(subset, target), on_target(after, target, after_first)
     if set(left) != set(right):
         return False
     return not any(deviates(left[key], right[key], per_quantity.get(key[2], EXACT)) for key in left)
@@ -252,8 +264,11 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
     if not result["runs"]:
         return {}
     template = stored(folder / "run-001" / "request.json")
-    state = stored(folder / result["walk"]["result"]["path"])["states"][result["step"]["to_state"]]
-    after = folder / "walk" / state["export"]["path"]
+    procedure = "walk" if "walk" in result else "search"
+    [state] = [state for state in stored(folder / result[procedure]["result"]["path"])["states"]
+               if state["state"] == result["step"]["to_state"]]
+    after = folder / procedure / state["export"]["path"]
+    first = stored(folder / procedure / state["response"]["path"]).get("target", {}).get("periods", {}).get("first", 0)
     per_quantity = result["tolerance"]["per_quantity"]
     outcomes = {}
     for size in range(1, len(searched)):
@@ -264,7 +279,8 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
                        "changes": {**template["changes"], "enabled": list(chosen)}}
             (run_folder / "request.json").write_bytes(document_bytes(request))
             run = run_request(run_folder / "request.json", engine or ElementStub(), repositories=repositories or world)
-            reproduces = run.outcome == "succeeded" and judged(run.export_path, after, per_quantity)
+            reproduces = run.outcome == "succeeded" and judged(run.export_path, after, per_quantity, result["target"],
+                                                               first)
             outcomes[frozenset(chosen)] = (run.outcome, reproduces)
     return outcomes
 
@@ -575,7 +591,7 @@ def test_what_the_caller_names_wrongly_is_a_usage_error_and_writes_nothing(world
     before = folder_hashes(world)
     for options, message in (((str(folder), "--revision", "r"), "names 2 revisions of the manifest"),
                              ((str(folder), "--revision", ""), "not by an empty text"),
-                             ((str(world / "r0"), "--revision", "r2"), "an isolation reads a walk folder")):
+                             ((str(world / "r0"), "--revision", "r2"), "an isolation reads a walk or a search folder")):
         assert isolate_with(*options) == 2
         assert message in capsys.readouterr().err
     (world / "taken").mkdir()
@@ -788,3 +804,184 @@ def test_the_levels_are_the_files_then_the_identifier_groups_then_the_elements(w
         [lib, one], [two, three], [one], [two], [three], [lib, two, three],  # the elements of the groups kept
         [lib, three], [lib, two]]  # the complements of three parts
     assert [entry["outcome"] for entry in result["runs"]].count("error") == 2  # gamma without the rule that defines it
+
+
+# --- search folders -------------------------------------------------------------------------
+
+# The target is the count in the projection periods 0 and 1, with a tolerance of 0.01. r1 changes the factor, the
+# Netto-Cashflow alone; the revision under test changes the count of MP-B, the rate, which moves the Netto-Cashflow
+# alone, and adds an offset to the count that stays within the tolerance.
+TARGET = ["--quantity", COUNT, "--periods", "0-1"]
+PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
+                                    "derivation": "A test bound of 0.01 policies."}}}
+FACTOR = {"rules.txt": rules_text(_10="factor = 2")}
+MIXED = {"points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4"), "params.csv": PARAMS.replace("rate,0.01", "rate,0.02"),
+         "rules.txt": rules_text(_10="factor = 2", _20="offset = 0.005")}
+NOTE = {"notes.txt": "A later note.\n"}
+
+
+def searched(world: Path, older: str, newer: str, *options: str, output: str = "search") -> Path:
+    """The records of two folders of the line and the search between them for the target, with the tolerance."""
+    import json
+    from degelmann.deltarecon.search import search
+    engine = ElementStub()
+    (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
+    first, second = record(world, older, engine, label="N"), record(world, newer, engine, label="N+1")
+    walk_folder = None
+    if "walk" in options:
+        assert walk(first, second, world / "walk", engine, repositories=world,
+                    tolerance=world / "tolerance.json").attributed
+        walk_folder = world / "walk"
+    done = search(first, second, world / output, engine, repositories=world, tolerance=world / "tolerance.json",
+                  quantities=[COUNT], periods="0-1", walk=walk_folder, reuse="reuse" in options,
+                  target_only="target_only" in options)
+    assert done.searched, done.result["findings"]
+    return world / output
+
+
+@pytest.mark.parametrize("revisions, options, views", [
+    ((FACTOR, MIXED, NOTE), (), []),
+    ((FACTOR, MIXED), ("target_only",), ["state-02.target"]),
+    ((FACTOR, MIXED, NOTE), ("target_only",), []),
+    ((FACTOR, MIXED, NOTE), ("walk", "reuse", "target_only"), ["state-02.target"]),
+], ids=["full-states", "target-only-to-the-last-state", "target-only-inner-states", "reused-walk-states"])
+def test_a_contribution_of_a_search_is_judged_on_the_target_of_the_search(world, revisions, options, views):
+    """Of the three elements of r2 one changes the count of the target; the rate moves another quantity, and the
+    offset of the count stays within the tolerance: neither is selected."""
+    names = build_line(world, *revisions)
+    folder = searched(world, "r0", names[-1], *options)
+    search_result = stored(folder / "search.result.json")
+    assert [entry["revisions"] for entry in search_result["contributions"]] == [["r2"]]
+    before = folder_hashes(world)
+    done = run_isolate(world, folder, "r2")
+    assert {path: digest for path, digest in folder_hashes(world).items() if not path.startswith("isolate/")} == before
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert result == done.result and "walk" not in result
+    assert result["search"] == {"search_id": search_result["search_id"],
+                                "result": {"path": "search/search.result.json",
+                                           "sha256": sha256_file(folder / "search.result.json")}}
+    assert result["isolation_id"] == f"isolate-{search_result['search_id']}-2"
+    assert result["target"] == {"quantities": [COUNT], "periods": {"first": 0, "last": 1}}
+    assert result["tolerance"] == PROFILE
+    assert result["elements"] == ["r2:params.csv:1", "r2:points.csv:1", "r2:rules.txt:1"]
+    assert result["selected"] == ["r2:points.csv:1"]
+    assert_brute_force_agrees(world, world / "isolate")
+    # The evidence of a run: as the search keeps its comparisons, on the target under the switch target_only.
+    assert sorted(path.name for path in (world / "isolate").glob("*.target")) == sorted(
+        [f"run-{entry['run']:03d}.target" for entry in result["runs"] if "compare" in entry] + views
+        if "target_only" in options else [])
+    state = next(entry for entry in search_result["states"] if entry["state"] == 2)
+    for entry in result["runs"]:
+        if "compare" not in entry:
+            continue
+        compared = stored(world / "isolate" / entry["compare"]["result"]["path"])
+        request = stored(world / "isolate" / entry["compare"]["result"]["path"].replace(".result.", ".request."))
+        right = request["right"]["response"]["path"]
+        if "target_only" not in options:
+            assert compared["tolerance"] == PROFILE and right == f"search/{state['response']['path']}"
+            assert [q["name"] for q in compared["quantities"]] == [COUNT, CASH]
+        else:
+            assert [q["name"] for q in compared["quantities"]] == [COUNT]
+            assert request["left"]["response"]["path"] == f"run-{entry['run']:03d}.target/response.json"
+            assert right == (f"{views[0]}/response.json" if views else f"search/{state['response']['path']}")
+            assert ("run_record" in request["right"]) == (not views)
+    if "reuse" in options:
+        assert state["reused"] and state["response"]["path"].startswith("walk/")
+
+
+def test_the_record_of_an_isolation_of_a_search_names_the_copied_search_result(world):
+    build_line(world, FACTOR, MIXED, NOTE)
+    folder = searched(world, "r0", "r3", "target_only")
+    run_isolate(world, folder, "r2")
+    record_document = stored(world / "isolate" / "isolate.run-record.json")
+    assert [entry["role"] for entry in record_document["inputs"]] == ["search_result"]
+    assert record_document["inputs"][0]["artifact"]["path"] == "search/search.result.json"
+    # Every request and run record of the search is copied, so the environment rule can be checked again.
+    for state in stored(folder / "search.result.json")["states"]:
+        state_folder = Path(state["response"]["path"]).parent
+        for name in ("request.json", "run-record.json"):
+            assert (world / "isolate" / "search" / state_folder / name).read_bytes() == (
+                folder / state_folder / name).read_bytes()
+
+
+class Drifting(ElementStub):
+    """The element stub whose state of r2 holds one count more: a record of it is not reproduced."""
+
+    def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        context = super().open(stage, release, enabled, manifest_dir, repositories, hold)
+
+        @contextmanager
+        def drifted():
+            with context as session:
+                if session.folder.joinpath("params.csv").read_text("utf-8") != PARAMS:
+                    session.offset += 1
+                yield session
+        return drifted()
+
+
+@pytest.mark.parametrize("case, code", [
+    ("tampered-export", "search_mismatch"), ("other-engine", "search_mismatch"),
+    ("no-record", "search_mismatch"), ("stopped", "revision_not_carried"), ("carried", "several_revisions"),
+])
+def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(world, monkeypatch, capsys, case, code):
+    import json
+    from degelmann.deltarecon.search import search
+    revision = "r2"
+    if case == "carried":  # the state of r1 does not run, so the contribution carries r1 and r2
+        build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")}, MIXED)
+    else:
+        build_line(world, FACTOR, MIXED)
+    (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
+    engine = ElementVersioned() if case == "other-engine" else ElementStub()
+    older = record(world, "r0", engine, label="N")
+    newer = record(world, "r2", Drifting() if case == "stopped" else engine, label="N+1")
+    done = search(older, newer, world / "search", engine, repositories=world, tolerance=world / "tolerance.json",
+                  quantities=[COUNT], periods="0-1")
+    assert done.searched == (case != "stopped")
+    if case == "carried":
+        assert [entry["revisions"] for entry in done.result["contributions"]] == [["r1", "r2"]]
+    if case == "tampered-export":
+        path = world / "search" / "state-02" / "results.csv"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n", 1))
+    elif case == "no-record":
+        (world / "search" / "search.run-record.json").unlink()
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(world / "search"), "--revision", revision, "--output", str(world / "isolate"),
+                 "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
+    assert folder_hashes(world) == before and not (world / "isolate").exists()
+
+
+@pytest.mark.parametrize("edit", ["another-target", "no-target", "other-revision", "broken-chain"])
+def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismatch(world, edit):
+    """The rules of a search folder: an inner state the search ran under the switch target_only names the target
+    of the search, and no other state names one; a state names its revision; a contribution leads from a state
+    that succeeded to a later one and carries the revisions between them."""
+    build_line(world, FACTOR, MIXED, NOTE)
+    folder = searched(world, "r0", "r3", "target_only")
+    result = stored(folder / "search.result.json")
+    if edit in ("another-target", "no-target"):
+        path = folder / "state-02" / "request.json"
+        request = stored(path)
+        if edit == "no-target":
+            del request["target"]
+        else:
+            request["target"] = {"quantities": [COUNT]}
+        path.write_bytes(document_bytes(request))
+    elif edit == "other-revision":
+        result["states"][1]["revision"] = "r3"
+    else:
+        result["contributions"][0]["from_state"] = 0
+    if edit in ("other-revision", "broken-chain"):
+        (folder / "search.result.json").write_bytes(document_bytes(result))
+        record_document = stored(folder / "search.run-record.json")
+        for entry in record_document["outputs"]:
+            if entry["role"] == "result":
+                entry["artifact"]["sha256"] = sha256_file(folder / "search.result.json")
+        (folder / "search.run-record.json").write_bytes(document_bytes(record_document))
+    with pytest.raises(Rejection) as caught:
+        run_isolate(world, folder, "r2")
+    assert caught.value.code == "search_mismatch", caught.value.message
+    assert not (world / "isolate").exists()

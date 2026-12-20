@@ -357,13 +357,16 @@
       "else": { "not": { "required": ["compare"] }, "properties": { "reproduces": { "const": false } } }
     },
     "isolation_result": {
-      "description": "The result of an isolation, the search within one revision a step of a walk carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of version 3.5 only.",
+      "description": "The result of an isolation, the search within one revision a step of a walk or a contribution of a search carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of version 3.5 only.",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "document", "contract_version", "stage", "isolation_id", "walk", "step", "tolerance", "target",
-        "manifest", "held", "elements", "levels", "runs", "selected", "without", "counts"
+        "document", "contract_version", "stage", "isolation_id", "step", "tolerance", "target", "manifest",
+        "held", "elements", "levels", "runs", "selected", "without", "counts"
       ],
+      "if": { "required": ["walk"] },
+      "then": { "not": { "required": ["search"] } },
+      "else": { "required": ["search"] },
       "properties": {
         "document": { "const": "isolation_result" },
         "contract_version": { "const": "3.5" },
@@ -379,8 +382,18 @@
             "result": { "$ref": "common.schema.json#/$defs/artifact" }
           }
         },
+        "search": {
+          "description": "The search the isolation started from: its id and the copied search result.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["search_id", "result"],
+          "properties": {
+            "search_id": { "$ref": "common.schema.json#/$defs/id" },
+            "result": { "$ref": "common.schema.json#/$defs/artifact" }
+          }
+        },
         "step": {
-          "description": "The step that carries the revision: its two states, the revision, and its comparison in the copy.",
+          "description": "The step of the walk or the contribution of the search that carries the revision: its two states, the revision, and its comparison in the copy.",
           "type": "object",
           "additionalProperties": false,
           "required": ["from_state", "to_state", "revision", "compare"],

@@ -1,7 +1,8 @@
 """The isolation of ``contracts/v3/localise.md``: the search within one revision for a 1-minimal set of its elements.
 
-An isolation reads a walk folder and names one revision. The step of the walk that carries the revision alone
-leads from the state before the revision to the state after it. The isolation cuts the revision into its
+An isolation reads a walk folder or a search folder and names one revision. The step of the walk or the
+contribution of the search that carries the revision alone leads from the state before the revision to the state
+after it. The isolation cuts the revision into its
 elements as ``elements`` does (:func:`~degelmann.deltarecon.derive.element_manifest`) and searches them with
 ``ddmin``, as Zeller and Hildebrandt published it in 2002, for a set that alone reproduces the deviation of the
 step and that no longer reproduces without any one of its elements: a 1-minimal set.
@@ -16,9 +17,11 @@ step and that no longer reproduces without any one of its elements: a 1-minimal 
 - A subset run that succeeded reproduces when it agrees with the state after on the target under the
   tolerance profile of the folder, as an interval of a search is judged
   (:func:`~degelmann.deltarecon.search.judgement`): the subset run on the left, the state after on the right.
-  The target of a walk is every coordinate. A run that ends ``rejected`` does not apply, one that ends
-  ``failed`` or ``error`` fails in the core; neither reproduces. The comparison of every subset run that
-  succeeded with the state after is kept as evidence.
+  The target of a walk is every coordinate, that of a search its target. A run that ends ``rejected`` does not
+  apply, one that ends ``failed`` or ``error`` fails in the core; neither reproduces. The comparison of every
+  subset run that succeeded with the state after is kept as evidence, as the folder keeps its comparisons:
+  under the switch ``target_only`` of a search on the target, a full run named by its target view
+  (:func:`~degelmann.deltarecon.search.write_target_view`).
 - ``ddmin`` runs in three levels, each from the union of the units the level before kept, which reproduces:
   over the files, each the unit of its searched elements, in manifest order; over the groups of the elements of
   the files it kept that share an identifier, ordered by their first element; and over the elements of the
@@ -29,27 +32,31 @@ step and that no longer reproduces without any one of its elements: a 1-minimal 
   reproduces, and neither runs. When ``ddmin`` ends, the selected set is judged without each of its elements.
 
 Before anything is written, in this order: the output must not exist (a usage error); the folder holds
-``walk.result.json`` (a usage error otherwise); the copies of the two recorded runs its run record lists pass
-the checks of a walk before the first run (:func:`~degelmann.deltarecon.walk.prepare`), with the tolerance
-file of the folder; the folder passes the reader rules of a walk folder and the environment rule
-(``walk_not_attributed``, ``walk_mismatch``); the revision is a full identifier or a prefix that names one
-revision of the manifest (an ambiguous prefix is a usage error); a step carries it (``revision_not_carried``),
-and no other revision (``several_revisions``), and contributes to a quantity (``no_deviation``); the engine
-splits the revision (a usage error as for ``elements``); and the engine resolves the release of the subset
-runs. A refusal raises a :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
+``walk.result.json`` or ``search.result.json`` (a usage error otherwise); the copies of the two recorded runs its
+run record lists pass the checks of a walk before the first run (:func:`~degelmann.deltarecon.walk.prepare`),
+with the tolerance file of the folder; a walk folder passes the reader rules of a walk folder and the
+environment rule (``walk_not_attributed``, ``walk_mismatch``), a search folder those of a search folder
+(:func:`~degelmann.deltarecon.search.read_search_folder`, ``search_mismatch``); the revision is a full
+identifier or a prefix that names one revision of the manifest (an ambiguous prefix is a usage error); a step
+or a contribution carries it (``revision_not_carried``), and no other revision (``several_revisions``), and a
+step contributes to a quantity (``no_deviation``); the engine splits the revision (a usage error as for
+``elements``); and the engine resolves the release of the subset runs. A refusal raises a :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
 
 The output folder receives:
 
-- ``walk/``: byte copies of the walk folder as a search copies it, so that every reference resolves inside;
+- ``walk/`` or ``search/``: byte copies of the folder as a search copies a walk, so that every reference
+  resolves inside;
 - ``elements.json``, the manifest of the elements;
 - ``run-<n>/`` per subset run, ``n`` of three digits at least: its request, a copy of the manifest, its
   response, its export when it succeeded, and its run record;
-- ``run-<n>.compare.*``: the comparison of a subset run that succeeded with the state after;
+- ``run-<n>.compare.*``: the comparison of a subset run that succeeded with the state after; under the switch
+  ``target_only`` of a search the target views ``run-<n>.target/`` and ``<state>.target/``;
 - ``wall-times.csv``: the wall time of every subset run in seconds, by run id, in run order;
 - ``isolate.result.json`` and ``isolate.run-record.json``.
 
-The isolation result names every element by its id and holds no line of a file. It holds no time and
-references no run record, so the same folder, revision, and history give the same bytes.
+The isolation result names every element by its id and holds no line of a file and no token the grouping
+read. It holds no time and references no run record, so the same folder, revision, and history give the same
+bytes.
 """
 from __future__ import annotations
 
@@ -65,7 +72,8 @@ from .elements import changed_lines
 from .export import csv_field, format_number
 from .protocol import Engine, UsageError
 from .run import RunResult, run_record, run_request, run_request_document
-from .search import RESULT_NAME as SEARCH_RESULT_NAME, Target, judgement, read_walk_state
+from .search import (RECORD_NAME as SEARCH_RECORD_NAME, RESULT_NAME as SEARCH_RESULT_NAME, TARGET_ONLY, VIEW_SUFFIX,
+                     Target, judgement, read_search_folder, read_walk_state, restrict_profile, write_target_view)
 from .walk import (LOCALISE_SCHEMA, RECORD_NAME as WALK_RECORD_NAME, REQUEST_NAME, RESULT_NAME as WALK_RESULT_NAME,
                    Prepared, States, as_checked, new_folder, prepare, read_walk_folder)
 
@@ -73,7 +81,6 @@ RESULT_NAME = "isolate.result.json"
 RECORD_NAME = "isolate.run-record.json"
 ELEMENTS_NAME = "elements.json"
 WALL_TIMES_NAME = "wall-times.csv"
-WALK_FOLDER = "walk"
 PROCEDURE = "isolate"
 OUTCOME = "minimal"
 # The outcomes of a subset run that are counted apart, by the member of ``counts`` that counts them.
@@ -87,6 +94,23 @@ class IsolationResult:
     result: dict = field(repr=False)
     result_path: Path
     record_path: Path
+
+
+@dataclass
+class _Source:
+    """The walk or search folder an isolation reads, once it passed its reader rules."""
+
+    procedure: str  # walk or search: the name of the folder of its copy, and of its result's id
+    folder: Path
+    result: dict = field(repr=False)
+    files: list[str] = field(repr=False)  # every file the copy holds, by relative path
+    target: Target
+    carriers: list[dict] = field(repr=False)  # the steps of a walk, the contributions of a search
+    target_only: bool = False  # the search ran its inner states on the target alone
+
+    @property
+    def id(self) -> str:
+        return self.result[f"{self.procedure}_id"]
 
 
 # --- the units of the levels ---------------------------------------------------------------
@@ -176,10 +200,11 @@ def named_revision(name: str, ids: list[str]) -> str | None:
 
 
 def carrier(steps: list[dict], name: str, revision: str | None) -> dict:
-    """The step that carries the revision alone and contributes to a quantity."""
+    """The step of a walk or the contribution of a search that carries the revision alone and contributes to a
+    quantity."""
     found = [step for step in steps if revision is not None and revision in step["revisions"]]
     if not found:
-        raise Rejection("revision_not_carried", f"No step of the folder carries the revision {name}.")
+        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision {name}.")
     step = found[0]
     if len(step["revisions"]) > 1:
         raise Rejection("several_revisions", f"The step from state {step['from_state']} to state {step['to_state']} "
@@ -217,6 +242,8 @@ class _Isolation(States):
         self.runs: list[dict] = []
         self.wall_times: list[tuple[str, float]] = []
         self.after: tuple[tuple[Path, Path], object] | None = None  # the paths of the state after and its values
+        # Under the switch target_only of a search: the side of the state after in a comparison on the target.
+        self.target_only, self.after_side = False, None
 
     def ordered(self, elements) -> list[str]:
         """Element ids in manifest order."""
@@ -255,15 +282,38 @@ class _Isolation(States):
 
     def judge(self, n: int, run: RunResult, request: dict) -> tuple[bool, dict]:
         """Whether a subset run that succeeded agrees with the state after on the target, and the comparison
-        kept as evidence: the subset run on the left, the state after on the right."""
+        kept as evidence: the subset run on the left, the state after on the right. Under the switch target_only
+        of a search the comparison is on the target, and a full run is named by its target view."""
         (after_paths, after) = self.after
         checked = self.checked(run, request)
         compare_id = f"{self.prefix}-run-{n}-check"
         differs, _ = judgement(self.stage, compare_id, self.profile, checked, after, self.target,
                                self.target.quantities)
-        compared = self.write_compare(f"run-{n:03d}.compare", compare_id, (run.response_path, run.record_path),
-                                      after_paths, (checked, after))
+        left, right, profile = ((run.response_path, run.record_path), checked), (after_paths, after), None
+        if self.target_only:
+            view, values = write_target_view(self.output / f"run-{n:03d}{VIEW_SUFFIX}", run.response, checked.values,
+                                             self.target, self.elements_bytes)
+            left, right, profile = ((view, None), values), self.target_side(), restrict_profile(self.profile,
+                                                                                                 self.target)
+        compared = self.write_compare(f"run-{n:03d}.compare", compare_id, left[0], right[0], (left[1], right[1]),
+                                      profile)
         return not differs, self.reference(compared)
+
+    def target_side(self) -> tuple[tuple[Path, Path | None], object]:
+        """The state after in a comparison on the target: a target-only run as it is, a full state by its target
+        view ``<state>.target/``, written once at the root of the folder."""
+        if self.after_side is None:
+            (paths, after), k = self.after, self.after_state
+            if "target" in after.response:
+                self.after_side = (paths, after)
+            else:
+                changes = after.response["changes"]
+                manifest = (paths[0].parent / changes["manifest"]["path"]).read_bytes() if "manifest" in changes \
+                    else None
+                view, values = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", after.response,
+                                                 after.values, self.target, manifest)
+                self.after_side = ((view, None), values)
+        return self.after_side
 
     def ddmin(self, units: list[list[str]]) -> list[list[str]]:
         """``ddmin`` from ``units``, whose elements together reproduce: a list of the units it keeps."""
@@ -325,27 +375,39 @@ class _Isolation(States):
 # --- the isolation ------------------------------------------------------------------------
 
 
+def _source(folder: Path, engine: Engine, repositories: Path) -> tuple[_Source, Prepared]:
+    """The walk or search folder ``folder`` once it passed the checks of a walk before the first run, on the copies
+    of its two records, and its reader rules."""
+    if (folder / WALK_RESULT_NAME).is_file():
+        older, newer, tolerance = _recorded(folder, WALK_RECORD_NAME, "walk_mismatch")
+        prepared = prepare(older, newer, engine, repositories, tolerance)
+        walked = read_walk_folder(folder, prepared)
+        target = Target(tuple(quantity["name"] for quantity in prepared.older.response["quantities"]))
+        return _Source("walk", folder, walked.result, walked.files, target, walked.result["steps"]), prepared
+    if (folder / SEARCH_RESULT_NAME).is_file():
+        older, newer, tolerance = _recorded(folder, SEARCH_RECORD_NAME, "search_mismatch")
+        prepared = prepare(older, newer, engine, repositories, tolerance, procedure="search")
+        searched = read_search_folder(folder, prepared)
+        return _Source("search", folder, searched.result, searched.files, searched.target,
+                       searched.result["contributions"], TARGET_ONLY in searched.switches), prepared
+    raise UsageError(f"{folder} holds neither {WALK_RESULT_NAME} nor {SEARCH_RESULT_NAME}; an isolation reads a walk "
+                     "or a search folder")
+
+
 def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engine,
             repositories: Path | str | None = None) -> IsolationResult:
-    """Search the revision ``revision`` names, carried alone by a step of the walk folder ``folder``, for a
-    1-minimal set of its elements, and write the isolation result into ``output``."""
+    """Search the revision ``revision`` names, carried alone by a step of the walk folder or a contribution of the
+    search folder ``folder``, for a 1-minimal set of its elements, and write the isolation result into ``output``."""
     output = Path(output).resolve()
     repositories = engine.repositories_folder(repositories)
     if output.exists():
         raise UsageError(f"{output} exists already; an isolation overwrites no file")
-    folder = Path(folder).resolve()
-    if not (folder / WALK_RESULT_NAME).is_file():
-        what = "a search folder, which this version does not read" if (folder / SEARCH_RESULT_NAME).is_file() \
-            else f"no {WALK_RESULT_NAME}"
-        raise UsageError(f"{folder} holds {what}; an isolation reads a walk folder")
-    older_record, newer_record, tolerance = _recorded(folder, WALK_RECORD_NAME, "walk_mismatch")
-    prepared = prepare(older_record, newer_record, engine, repositories, tolerance)
-    walked = read_walk_folder(folder, prepared)
+    source, prepared = _source(Path(folder).resolve(), engine, repositories)
     named = named_revision(revision, prepared.ids)
-    step = carrier(walked.result["steps"], revision, named)
+    step = carrier(source.carriers, revision, named)
     a, b = step["from_state"], step["to_state"]
     stage, old_release = prepared.stage, prepared.releases[0]
-    target = Target(tuple(quantity["name"] for quantity in prepared.older.response["quantities"]))
+    target = source.target
 
     manifest, files = element_manifest(engine, stage, old_release["label"], named, repositories)
     changed = {element: changed_tokens(*lines) for element, lines in changed_lines(files).items()}
@@ -368,14 +430,17 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
     engine.resolve(stage, release, repositories)
 
     with new_folder(output):
-        prefix = f"isolate-{walked.result['walk_id']}-{b}"
+        prefix = f"isolate-{source.id}-{b}"
         isolation = _Isolation(output, engine, repositories, prepared, prefix, release, manifest, searched, target)
-        copy_files(walked.folder, output / WALK_FOLDER, walked.files)  # byte copies, in their layout
+        copy = output / source.procedure
+        copy_files(source.folder, copy, source.files)  # byte copies, in their layout
         write_new(output / ELEMENTS_NAME, document_bytes(manifest))
-        copied = output / WALK_FOLDER / WALK_RESULT_NAME
-        state = next(entry for entry in walked.result["states"] if entry["state"] == b)
-        run, _ = read_walk_state(output / WALK_FOLDER, state, values=True)
-        isolation.after = ((run.response_path, run.record_path), as_checked(run))
+        copied = copy / (WALK_RESULT_NAME if source.procedure == "walk" else SEARCH_RESULT_NAME)
+        state = next(entry for entry in source.result["states"] if entry["state"] == b)
+        code = f"{source.procedure}_mismatch"
+        run, _ = read_walk_state(copy, state, values=True, code=code)
+        isolation.after, isolation.after_state = ((run.response_path, run.record_path), as_checked(run)), b
+        isolation.target_only = source.target_only
 
         order = {element: position for position, element in enumerate(isolation.manifest_order)}
         levels = [file_units(manifest, searched)]
@@ -389,9 +454,9 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         result = {
             "document": "isolation_result", "contract_version": CONTRACT_VERSION, "stage": stage,
             "isolation_id": prefix,
-            "walk": {"walk_id": walked.result["walk_id"], "result": artifact_reference(output, copied)},
+            source.procedure: {f"{source.procedure}_id": source.id, "result": artifact_reference(output, copied)},
             "step": {"from_state": a, "to_state": b, "revision": named,
-                     "compare": _in_copy(step["compare"], WALK_FOLDER)},
+                     "compare": _in_copy(step["compare"], source.procedure)},
             "tolerance": prepared.profile, "target": target.document(),
             "manifest": artifact_reference(output, output / ELEMENTS_NAME),
             "held": held,
@@ -402,6 +467,6 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         result_path = output / RESULT_NAME
         write_document(result_path, result, LOCALISE_SCHEMA)
         wall_times = isolation.write_wall_times()
-        inputs = [{"role": "walk_result", "artifact": artifact_reference(output, copied)}]
+        inputs = [{"role": f"{source.procedure}_result", "artifact": artifact_reference(output, copied)}]
         record_path = isolation.write_isolation_record(inputs, result_path, wall_times)
     return IsolationResult(result, result_path, record_path)

@@ -16,8 +16,8 @@ result, which attributes the deviation to revisions per quantity; the search,
 which halves the history for a target with fewer runs, and its search result,
 which states what it found, what it saved, and, checked against a walk, what it
 missed; and, since 3.5, the isolation, which searches the elements of one
-revision a walk step carries for a 1-minimal set that reproduces the step, and
-its isolation result.
+revision a walk step or a search contribution carries for a 1-minimal set that
+reproduces it, and its isolation result.
 
 A domain reference per stage names the quantities, their units and signs, and the
 time basis. This pack publishes the one of `liability_cashflow`,
@@ -200,21 +200,27 @@ revision-element profile lacked, and adds the isolation, the search within a
 revision, with a document type, a procedure type, and three diagnostic codes of
 its own:
 
-- The [isolation](localise.md#isolation): a step of a walk that carries one
-  revision, read from a walk folder under the
-  [reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder) and
-  the [environment rule](localise.md#same-environment), is searched with `ddmin`
+- The [isolation](localise.md#isolation): a step of a walk or a contribution of
+  a search that carries one revision, read from a walk folder under the
+  [reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder), or
+  from a search folder under the new
+  [reader rules of a search folder](localise.md#reader-rules-of-a-search-folder),
+  and under the [environment rule](localise.md#same-environment), which an
+  isolation applies to the states of a search, is searched with `ddmin`
   over the elements of that revision, as the revision-element profile cuts them,
-  for a set that alone reproduces the step on its target under the tolerance
-  profile of the walk and that no longer reproduces without any one of its
-  elements. The search runs in three levels: over the files, over the groups of
+  for a set that alone reproduces the step or the contribution on its target
+  under the tolerance profile of the folder, every coordinate for a walk, and
+  that no longer reproduces without any one of its elements. The search runs in three levels: over the files, over the groups of
   the elements of one file that share an identifier, read by a token rule
   without a grammar, and over the elements. Each subset is a full run of the state before the revision, which
   holds a held kind from the older release by its release identity, without
   `changes.hold`; the elements of the classes of a held kind are left out and
   named. A run that ends `rejected` does not apply, one that ends `failed` or
   `error` fails in the core, and both are counted apart. The states before and
-  after the revision are taken from the folder and do not run.
+  after the revision are taken from the folder and do not run. The comparison of
+  a subset run with the state after is kept as the folder keeps its comparisons:
+  under the switch `target_only` of a search on the target, a full run named by
+  its target view.
 - The document type `isolation_result`, see
   [localise.md](localise.md#isolation-result), with its definition in
   `localise.schema.json`; it accepts `3.5` alone. It names the elements by id,
@@ -227,12 +233,14 @@ its own:
   `change_manifest`, `result`, `compare_result`, and `wall_times`, the new file
   `wall-times.csv` with the wall time of every subset run, see
   [localise.md](localise.md#run-record-of-an-isolation).
-- The diagnostics `revision_not_carried`, `several_revisions`, and
-  `no_deviation`: an isolation is refused before the first subset run when no
-  step carries the revision, when the step carries more than one revision, or
-  when it contributes to no quantity. A walk folder the isolation reads is
-  refused with `walk_not_attributed` and `walk_mismatch`, as a walk folder a
-  search is checked against.
+- The diagnostics `revision_not_carried`, `several_revisions`, `no_deviation`,
+  and `search_mismatch`: an isolation is refused before the first subset run
+  when no step or contribution carries the revision, also for a search that
+  stopped, when the step or the contribution carries more than one revision,
+  when a step contributes to no quantity, or when the search folder fails a
+  reader rule of a search folder or the environment rule. A walk folder the
+  isolation reads is refused with `walk_not_attributed` and `walk_mismatch`, as
+  a walk folder a search is checked against.
 - The example [isolate/](examples/isolate/), with the row `isolate` of the
   [behaviour matrix](#behaviour-matrix) and the capability "Isolation" of the
   [capability map](#capability-map).
@@ -923,9 +931,10 @@ first broken rule in that order.
 | `walk_not_attributed` | A search is checked against a walk that does not attribute every revision, or an isolation reads one. Nothing runs. |
 | `target_only_record` | A regression, a derivation, a walk, or a search is asked for the record of a target-only run, a run whose request names a target. Nothing runs. |
 | `walk_mismatch` | A search is checked against a walk folder that fails the reader rules of a walk folder, among them a state whose request names a target or whose response names another domain reference than the two records, or whose walk names other records, another tolerance profile, other held kinds, another manifest, or ran its states on another request or engine than the search would use; or an isolation reads such a walk folder, or one whose run record does not list the copies of the two recorded runs. Nothing runs. |
-| `revision_not_carried` | An isolation is asked for a revision that no step of its walk carries, also a name that is no revision of the manifest. Nothing runs. |
-| `several_revisions` | An isolation is asked for a revision whose step carries more than one revision. Nothing runs. |
+| `revision_not_carried` | An isolation is asked for a revision that no step of its walk or contribution of its search carries, also a name that is no revision of the manifest, and every revision of a search that stopped. Nothing runs. |
+| `several_revisions` | An isolation is asked for a revision whose step or contribution carries more than one revision. Nothing runs. |
 | `no_deviation` | An isolation is asked for a revision whose step contributes to no quantity: the state before the revision already reproduces it. Nothing runs. |
+| `search_mismatch` | An isolation reads a search folder that fails the reader rules of a search folder or the environment rule: an artifact missing or altered, a state that does not name its revision, run id, or folder, a contribution that does not lead from a state that succeeded to a later one, a state that ran on another request, engine, or target than the isolation would use, or a search of other records, another manifest, tolerance profile, or held kinds. Nothing runs. |
 
 A walk and a search report what they find in their result, not as a diagnostic:
 the findings `state_zero_not_reproduced`, `state_n_not_reproduced`,
@@ -961,7 +970,7 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. A table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
 | `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4 or 3.5 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
-| `isolate` | A walk folder and a revision that a step of the walk carries alone and that contributes | The elements of the revision, as the revision-element profile cuts them, are searched with `ddmin`, over the files, then over the groups of the elements of one file that share an identifier by the token rule, then over the elements, for a set that alone reproduces the step under the tolerance profile of the walk and without any one of its elements does not. Each subset is a full run of the state before the revision with the held kinds of the walk taken from the older release; the elements of the classes of a held kind are left out and named. The states before and after the revision are taken from the folder; the empty and the full subset do not run, and no subset runs twice. A run that ends `rejected` does not apply, one that ends `failed` or `error` fails in the core; neither reproduces, and both are counted apart. The result names every element by id, every subset run with its outcome and, when it succeeded, its comparison with the state after, the selected set, and the outcome of the selected set without each of its elements. A step that carries several revisions gives `several_revisions`, one that contributes to nothing `no_deviation`, a revision no step carries `revision_not_carried`, a walk folder that does not fit `walk_mismatch` or `walk_not_attributed`, and nothing runs. | [localise.md](localise.md#isolation) |
+| `isolate` | A walk folder or a search folder, and a revision that a step of the walk or a contribution of the search carries alone and that contributes | The elements of the revision, as the revision-element profile cuts them, are searched with `ddmin`, over the files, then over the groups of the elements of one file that share an identifier by the token rule, then over the elements, for a set that alone reproduces the step or the contribution under the tolerance profile of the folder, on every coordinate for a walk and on the target for a search, and without any one of its elements does not. Each subset is a full run of the state before the revision with the held kinds of the folder taken from the older release; the elements of the classes of a held kind are left out and named. The states before and after the revision are taken from the folder; the empty and the full subset do not run, and no subset runs twice. A run that ends `rejected` does not apply, one that ends `failed` or `error` fails in the core; neither reproduces, and both are counted apart. The result names every element by id, every subset run with its outcome and, when it succeeded, its comparison with the state after, the selected set, and the outcome of the selected set without each of its elements. A step or a contribution that carries several revisions gives `several_revisions`, a step that contributes to nothing `no_deviation`, a revision no step or contribution carries `revision_not_carried`, a walk folder that does not fit `walk_mismatch` or `walk_not_attributed`, a search folder that does not fit `search_mismatch`, and nothing runs. | [localise.md](localise.md#isolation) |
 | `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. A record or a document that breaks a reader rule is rejected with its diagnostic, among them `request_mismatch`, `stage_mismatch`, `result_mismatch`, `response_mismatch`, and `uncompared_model_point`, and no breakdown is written. | [compare.md](compare.md#breakdown-result) |
 
 ## Capability map
@@ -982,7 +991,7 @@ by the sections named here and shown by at least one example.
 | Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables`, `invalid-model-point-table` |
 | Breakdown | [compare.md, Breakdown result](compare.md#breakdown-result); [run.md, Model point tables](run.md#model-point-tables); [Deterministic ordering](#deterministic-ordering) | `breakdown-result` |
 | Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Combination rules](changes.md#combination-rules); [Deterministic ordering](#deterministic-ordering) | `element-manifest` |
-| Isolation | [localise.md, Isolation](localise.md#isolation); [localise.md, Isolation result](localise.md#isolation-result); [localise.md, Run record of an isolation](localise.md#run-record-of-an-isolation); [changes.md, Revision-element profile](changes.md#revision-element-profile) | `isolation-result` |
+| Isolation | [localise.md, Isolation](localise.md#isolation); [localise.md, Reader rules of a search folder](localise.md#reader-rules-of-a-search-folder); [localise.md, Isolation result](localise.md#isolation-result); [localise.md, Run record of an isolation](localise.md#run-record-of-an-isolation); [changes.md, Revision-element profile](changes.md#revision-element-profile) | `isolation-result` |
 
 ## Examples
 

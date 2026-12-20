@@ -44,7 +44,9 @@ to even. Where ``fsum`` overflows on the way, the walk adds the values as intege
 The checks before the first run, the folder setup, the run of a state, the checks of the
 ends, and the comparisons kept are shared with the search of ``degelmann/deltarecon/search.py``
 (:func:`prepare`, :class:`States`), as is the reader of a walk folder
-(:func:`read_walk_folder`), which applies the reader rules of a walk folder.
+(:func:`read_walk_folder`), which applies the reader rules of a walk folder. The environment rule
+(:func:`same_environment`) and the copy of everything a folder references (:func:`closure`) also serve the
+reader of a search folder of ``degelmann/deltarecon/search.py``, which an isolation applies.
 """
 from __future__ import annotations
 
@@ -598,8 +600,8 @@ class WalkFolder:
     files: list[str] = field(repr=False)  # every file the walk documents reference, transitively, by relative path
 
 
-def _mismatch(message: str) -> Rejection:
-    return Rejection("walk_mismatch", message)
+def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
+    return Rejection(code, message)
 
 
 def _artifact_nodes(node, found: list[dict]) -> list[dict]:
@@ -617,9 +619,11 @@ def _artifact_nodes(node, found: list[dict]) -> list[dict]:
     return found
 
 
-def _closure(folder: Path, starts: list[str]) -> list[str]:
+def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk") -> list[str]:
     """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash. By relative path."""
+    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
+    missing, not readable, outside the folder, or of another hash is refused with ``code``; ``procedure``
+    names the folder in the message."""
     seen: dict[str, None] = {}
     pending = list(starts)
     while pending:
@@ -628,22 +632,25 @@ def _closure(folder: Path, starts: list[str]) -> list[str]:
             continue
         path = folder / relative
         if not path.is_file():
-            raise _mismatch(f"The walk folder holds no file {relative}.")
+            raise _mismatch(f"The {procedure} folder holds no file {relative}.", code)
         seen[relative] = None
         try:
             document = parse_document(path.read_bytes())
         except Rejection as rejection:
             if path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
                 continue
-            raise _mismatch(f"The file {relative} of the walk folder is not readable: {rejection.message}") from None
+            raise _mismatch(f"The file {relative} of the {procedure} folder is not readable: {rejection.message}",
+                            code) from None
         for reference in _artifact_nodes(document, []):
             target = (path.parent / reference["path"]).resolve()
             try:
                 inner = target.relative_to(folder).as_posix()
             except ValueError:
-                raise _mismatch(f"The file {relative} references a file outside the walk folder.") from None
+                raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.",
+                                code) from None
             if not target.is_file() or sha256_file(target) != reference["sha256"]:
-                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.")
+                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.",
+                                code)
             pending.append(inner)
     return sorted(seen)
 
@@ -699,7 +706,7 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
     for role, recorded in (("older_record", older), ("newer_record", newer)):
         copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
-            raise _mismatch(f"The walk was not started from the {role.split('_')[0]} record of the search.")
+            raise _mismatch(f"The walk was not started from the {role.split('_')[0]} record given.")
     manifest_path = folder / result["manifest"]["path"]
     if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
@@ -727,36 +734,52 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
         raise _mismatch("The steps of the walk do not lead from each state that ran to the next one.")
 
     # Same environment: the walk ran every state on the request the search would send.
-    starts = [RESULT_NAME, RECORD_NAME]
-    for state in result["states"]:
+    starts = [RESULT_NAME, RECORD_NAME] + same_environment(folder, result["states"], prepared)
+    return WalkFolder(folder, result, record, closure(folder, starts))
+
+
+def same_environment(folder: Path, states: list[dict], prepared: Prepared, code: str = "walk_mismatch",
+                     procedure: str = "walk", target=lambda k: None) -> list[str]:
+    """The environment rule of ``localise.md`` for the states of a walk or a search folder: every state ran on
+    the request a walk or a search of ``prepared`` would send on the present engine, its request names the target
+    ``target(k)`` or none, and the response of a state that succeeded names the domain reference of the two
+    records. Return the request and the run record of every state, by relative path. A state that breaks the
+    rule is refused with ``code``; ``procedure`` names the folder in the message."""
+    names = []
+    for state in states:
         k = state["state"]
         state_folder = Path(state["response"]["path"]).parent.as_posix()
-        names = [f"{state_folder}/{REQUEST_NAME}", f"{state_folder}/run-record.json"]
-        starts += names
+        request_name, record_name = f"{state_folder}/{REQUEST_NAME}", f"{state_folder}/run-record.json"
+        names += [request_name, record_name]
         try:
-            request = read_document(folder / names[0], RUN_SCHEMA, "run_request")
-            state_record = read_document(folder / names[1], RECORD_SCHEMA, "run_record")
+            request = read_document(folder / request_name, RUN_SCHEMA, "run_request")
+            state_record = read_document(folder / record_name, RECORD_SCHEMA, "run_record")
         except (OSError, Rejection):
-            raise _mismatch(f"The folder of state {k} holds no readable request or run record.") from None
-        if "target" in request:  # a walk runs every state in full
-            raise _mismatch(f"The request of state {k} of the walk names a target; a walk runs no target-only state.")
+            raise _mismatch(f"The folder of state {k} holds no readable request or run record.", code) from None
+        if request.get("target") != target(k):
+            if target(k) is None and procedure == "walk":  # a walk runs every state in full
+                raise _mismatch(f"The request of state {k} of the walk names a target; a walk runs no target-only "
+                                "state.", code)
+            raise _mismatch(f"The request of state {k} of the {procedure} names another target than the "
+                            f"{procedure} runs it on.", code)
         if state["outcome"] == "succeeded":  # its response names the domain reference of the two records
             try:
                 response = read_document(folder / state["response"]["path"], RUN_SCHEMA, "run_response")
             except (OSError, Rejection):
-                raise _mismatch(f"The folder of state {k} holds no readable response.") from None
+                raise _mismatch(f"The folder of state {k} holds no readable response.", code) from None
             if domain_reference(response) != domain_reference(prepared.older.response):
-                raise _mismatch(f"The response of state {k} of the walk names another domain reference than "
-                                "the two records.")
+                raise _mismatch(f"The response of state {k} of the {procedure} names another domain reference than "
+                                "the two records.", code)
         release, enabled, hold, selection = state_request(prepared, k)
         changes = request.get("changes", {})
         if (request.get("release") != release or changes.get("enabled") != enabled
                 or changes.get("hold") != hold or request.get("selection") != selection
                 or state_record.get("releases") != [release]):
-            raise _mismatch(f"State {k} of the walk ran on another request or another engine than the search "
-                            "would use.")
+            raise _mismatch(f"State {k} of the {procedure} ran on another request or another engine than the "
+                            "present engine would run.", code)
         if "manifest" in changes:  # the enabled revisions are those of the manifest derived again
             state_manifest = (folder / state_folder / changes["manifest"]["path"]).resolve()
             if not state_manifest.is_file() or not same_manifest(state_manifest, prepared.manifest):
-                raise _mismatch(f"State {k} of the walk ran on another manifest than the one derived again.")
-    return WalkFolder(folder, result, record, _closure(folder, starts))
+                raise _mismatch(f"State {k} of the {procedure} ran on another manifest than the one derived again.",
+                                code)
+    return names
