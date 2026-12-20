@@ -182,7 +182,9 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
   rules of a walk folder, see
   [localise.md](localise.md#reader-rules-of-a-walk-folder); its change
   manifests may differ from the manifest derived again in `contract_version`
-  only.
+  only. A search folder written under 3.0, 3.1, 3.2, 3.3, or 3.4 is read by an
+  isolation in the same way when it passes the reader rules of a search folder,
+  see [localise.md](localise.md#reader-rules-of-a-search-folder).
 - A change manifest of 3.0 to 3.3 holds a realisation of the type
   `revision_element` in the open form of a type an engine declares; a reader
   of 3.4 or 3.5 reads and runs it as before, see

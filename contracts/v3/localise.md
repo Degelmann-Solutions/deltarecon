@@ -697,14 +697,15 @@ An isolation reads a walk folder, see
 [Reader rules of a walk folder](#reader-rules-of-a-walk-folder), or a search
 folder, see [Reader rules of a search folder](#reader-rules-of-a-search-folder),
 and optionally an order file, a document `element_order`, see
-[Element order](#element-order), and is given one revision: its full identifier, or a prefix that names one
-revision of the manifest of the folder and no other. A folder that holds neither
-a walk result nor a search result, and a prefix of several revisions, are faults
-of the call: nothing runs and nothing is written. A walk folder written under an
-earlier version the reader reads is read as a search checked against a walk
-reads it. The step or the contribution that carries the revision leads from the
-**state before** the revision to the **state after** it. The isolation takes
-both states from the folder; neither runs again.
+[Element order](#element-order). It is given one revision: its full identifier,
+or a prefix that names one revision of the manifest of the folder and no other. A
+folder that holds neither a walk result nor a search result, and a prefix of
+several revisions, are faults of the call: nothing runs and nothing is written.
+A walk folder or a search folder written under an earlier version the reader
+reads is read as a search checked against a walk reads a walk folder: its change
+manifests may differ from the manifest derived again in `contract_version` only. The step or the contribution that
+carries the revision leads from the **state before** the revision to the **state
+after** it. The isolation takes both states from the folder; neither runs again.
 
 ### Before the first subset run
 
@@ -793,8 +794,8 @@ its target, as an inner state of the search is judged.
   part of the code that reads a name another element defines.
 - Neither reproduces. Both are counted apart from the runs that succeeded.
 - The empty subset is the state before: it does not reproduce, since the step
-  or the contribution contributes. The full subset, every element that is not left out, is the state
-  after: it reproduces. Neither runs.
+  or the contribution contributes. The full subset, every element that is not
+  left out, is the state after: it reproduces. Neither runs.
 
 For every subset run that succeeded, the isolation keeps the comparison of the
 subset run with the state after as evidence, at the root of the folder as
@@ -958,8 +959,8 @@ Orders:
 - `runs` in the order they ran; the `elements` of a run, `selected`, and `without`
   in manifest order.
 
-Schema assertions: every member above but `order` is present, `walk` or `search`
-and not both;
+Schema assertions: every member above is present, but `order`, which only an
+isolation given an order file holds, and of `walk` and `search` exactly one;
 `contract_version` is `3.5`, and
 no other version; `elements`, `selected`, the elements of a run, and every unit
 hold at least one id, and no id twice; `levels` holds at least one level, a level

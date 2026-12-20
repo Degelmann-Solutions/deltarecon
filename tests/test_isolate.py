@@ -517,7 +517,7 @@ def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
         assert request["left"]["response"]["path"] == entry["response"]["path"]
 
 
-@pytest.mark.parametrize("version", ["3.3", "3.4"])
+@pytest.mark.parametrize("version", ["2.0", "3.0", "3.4"])
 def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
     from conftest import written_under
     build_line(world, CAUSE)
@@ -887,6 +887,17 @@ def test_a_contribution_of_a_search_is_judged_on_the_target_of_the_search(world,
             assert ("run_record" in request["right"]) == (not views)
     if "reuse" in options:
         assert state["reused"] and state["response"]["path"].startswith("walk/")
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.4"])
+def test_a_search_folder_written_under_an_earlier_version_is_read(world, version):
+    from conftest import written_under
+    build_line(world, FACTOR, MIXED, NOTE)
+    with written_under(version):
+        folder = searched(world, "r0", "r3", "target_only")
+    assert stored(folder / "search.result.json")["contract_version"] == version
+    result = run_isolate(world, folder, "r2").result
+    assert result["contract_version"] == "3.5" and result["selected"] == ["r2:points.csv:1"]
 
 
 def test_the_record_of_an_isolation_of_a_search_names_the_copied_search_result(world):
