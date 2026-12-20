@@ -213,11 +213,12 @@ of its own:
   over the elements of that revision, as the revision-element profile cuts them,
   for a set that alone reproduces the step or the contribution on its target
   under the tolerance profile of the folder, every coordinate for a walk, and
-  that no longer reproduces without any one of its elements. The search runs in three levels: over the files, over the groups of
-  the elements of one file that share an identifier, read by a token rule
-  without a grammar, and over the elements. Each subset is a full run of the state before the revision, which
+  that no longer reproduces without any one of its elements. The search runs
+  in three levels: over the files, over the groups of the elements of one file
+  that share an identifier, read by a token rule without a grammar, and over the
+  elements. Each subset is a full run of the state before the revision, which
   holds a held kind from the older release by its release identity, without
-  `changes.hold`; the elements of the classes of a held kind are left out and
+  `changes.hold`; the elements of the classes of held kinds are left out and
   named. A run that ends `rejected` does not apply, one that ends `failed` or
   `error` fails in the core, and both are counted apart. The states before and
   after the revision are taken from the folder and do not run. The comparison of
@@ -231,12 +232,13 @@ of its own:
   for a run that succeeded, its comparison with the state after, the selected
   set, and the outcome of the selected set without each of its elements. It
   holds no time and references no run record.
-- The document type `element_order`, see [localise.md](localise.md#element-order),
-  with its definition in `localise.schema.json`; it accepts `3.5` alone. An order
-  file gives an isolation groups and an order of the elements by id: the search
-  then runs in two levels, over its groups and over the elements, the elements it
-  does not name each a group of its own after them, and an element left out for a
-  held kind dropped. The isolation accepts only ids of the revision, each once, and
+- The document type `element_order`, see
+  [localise.md](localise.md#element-order), with its definition in
+  `localise.schema.json`; it accepts `3.5` alone. An order file gives an
+  isolation groups and an order of the elements by id: the search then runs in
+  two levels, over its groups and over the elements, the elements it does not
+  name each a group of its own after them, and an element left out for held
+  kinds dropped. The isolation accepts only ids of the revision, each once, and
   judges every subset itself; the result references the copy `order.json`.
 - The procedure type `isolate` of the [run record](run.md#run-record), with the
   outcome `minimal`, the input roles `walk_result` or `search_result`, and
@@ -245,15 +247,17 @@ of its own:
   `wall-times.csv` with the wall time of every subset run, see
   [localise.md](localise.md#run-record-of-an-isolation).
 - The diagnostics `revision_not_carried`, `several_revisions`, `no_deviation`,
-  `search_mismatch`, and `invalid_order`: an isolation is refused before the
-  first subset run when no step or contribution carries the revision, also for a
-  revision inside an interval of a search whose ends agree on the target or that
-  the search did not resolve, and for a search that stopped, when the step or
-  the contribution carries more than one
-  revision, when a step contributes to no quantity, when the search folder fails
-  a reader rule of a search folder or the environment rule, or when the order
-  file names an id that is no element of the revision, or one id twice; an order
-  file that fails its schema is `schema_violation`. A walk folder the
+  `search_mismatch`, and `invalid_order`. An isolation is refused before the
+  first subset run: with `revision_not_carried` when no step or contribution
+  carries the revision, for a name that is no revision of the manifest, for a
+  revision inside an interval of a search whose ends agree on the target or
+  that the search did not resolve, and for every revision of a search that
+  stopped; with `several_revisions` when the step or the contribution carries
+  more than one revision; with `no_deviation` when a step contributes to no
+  quantity; with `search_mismatch` when the search folder fails a reader rule of
+  a search folder or the environment rule; and with `invalid_order` when the
+  order file names an id that is no element of the revision, or one id twice. An
+  order file that fails its schema is `schema_violation`. A walk folder the
   isolation reads is refused with `walk_not_attributed` and `walk_mismatch`, as
   a walk folder a search is checked against.
 - The example [isolate/](examples/isolate/) and the order file

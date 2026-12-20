@@ -13,7 +13,7 @@ and that no longer reproduces without any one of its elements: a 1-minimal set.
   engine records for the state after the revision before it (:meth:`Engine.state_release`), with the held
   kinds taken from the older release and the label of the older record; the elements of the subset enabled,
   in manifest order, from the manifest ``elements.json`` on that label; the selection of the older record;
-  no target and nothing in ``changes.hold``. The elements of the classes of a held kind are left out of every
+  no target and nothing in ``changes.hold``. The elements of the classes of held kinds are left out of every
   subset and named.
 - A subset run that succeeded reproduces when it agrees with the state after on the target under the
   tolerance profile of the folder, as an interval of a search is judged
@@ -34,24 +34,25 @@ and that no longer reproduces without any one of its elements: a 1-minimal set.
   own after them in manifest order (:func:`order_units`); and over the elements of the groups it kept. Each set
   of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does not
   reproduce, the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the
-  selected set is judged without each of its elements. Known limit: when the state after is a target-only run of
-  a search, which evaluated no model check and computed no period outside the target window, the full searched
-  set is taken as reproducing, though as a full run it could fail a model check or a model point outside the
-  window.
+  selected set is judged without each of its elements. Known limit: a state before or after that is an inner
+  state of a search under the switch ``target_only`` computed only the target quantities, in the target window
+  of each model point, and evaluated no model check. Every subset is a full run on the state before, so it may
+  fail where that state computed nothing, and the full searched set is taken as reproducing without a run.
 
-Before anything is written, in this order: the output must not exist (a usage error); the folder holds
+Before anything is written, in this order: the output must not exist (a usage error); the name of the revision
+is not empty (a usage error, before the folder is read); the folder holds
 ``walk.result.json`` or ``search.result.json`` (a usage error otherwise); the copies of the two recorded runs its
 run record lists pass the checks of a walk before the first run (:func:`~degelmann.deltarecon.walk.prepare`),
 with the tolerance file of the folder; a walk folder passes the reader rules of a walk folder and the
 environment rule (``walk_not_attributed``, ``walk_mismatch``), a search folder those of a search folder
 (:func:`~degelmann.deltarecon.search.read_search_folder`, ``search_mismatch``); the revision is a full
-identifier or a prefix that names one revision of the manifest (an empty name and an ambiguous prefix are usage
-errors); a step or a contribution carries it (``revision_not_carried``), and no other revision
-(``several_revisions``), and a step contributes to a quantity (``no_deviation``); an order file passes the JSON
-profile, its version, and its schema (its diagnostics; a missing file is a usage error); the engine splits the
-revision (a usage error as for ``elements``); not every element is of the classes of a held kind (a usage
-error); the order file names only elements of the revision, each once (``invalid_order``); and the engine
-resolves the release of the subset runs. A refusal raises a
+identifier or a prefix that names one revision of the manifest (an ambiguous prefix is a usage error); a step or
+a contribution carries it (``revision_not_carried``), and no other revision (``several_revisions``), and a step
+contributes to a quantity (``no_deviation``); an order file passes the JSON profile, its version, and its schema
+(its diagnostics; a missing file is a usage error); the engine splits the revision (a usage error as for
+``elements``); not every element of the revision is of the classes of held kinds (a usage error); the order file
+names only elements of the revision, each once (``invalid_order``); and the engine resolves the release of the
+subset runs. A refusal raises a
 :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
 
 The output folder receives:
@@ -229,11 +230,16 @@ def _recorded(folder: Path, record_name: str, code: str) -> tuple[Path, Path, Pa
     return found["older_record"], found["newer_record"], found["tolerance"]
 
 
-def named_revision(name: str, ids: list[str]) -> str | None:
-    """The revision of the manifest that ``name`` names, by its full identifier or by a prefix of one; ``None``
-    when it names none. A prefix of several is a usage error."""
+def check_name(name: str) -> None:
+    """An empty name of a revision is a usage error: a revision is named by its full identifier or a prefix."""
     if not name:
         raise UsageError("the revision is named by its full identifier or a prefix of it, not by an empty text")
+
+
+def named_revision(name: str, ids: list[str]) -> str | None:
+    """The revision of the manifest that ``name`` names, by its full identifier or by a prefix of one; ``None``
+    when it names none. An empty name and a prefix of several are usage errors."""
+    check_name(name)
     if name in ids:
         return name
     matches = [revision for revision in ids if revision.startswith(name)]
@@ -243,22 +249,27 @@ def named_revision(name: str, ids: list[str]) -> str | None:
     return matches[0] if matches else None
 
 
-def carrier(steps: list[dict], name: str, revision: str | None, procedure: str = "walk") -> dict:
+def carrier(steps: list[dict], name: str, revision: str | None, procedure: str) -> dict:
     """The step of a walk or the contribution of a search that carries the revision alone and contributes to a
-    quantity. ``procedure`` is ``walk`` or ``search``, the folder the steps come from."""
-    found = [step for step in steps if revision is not None and revision in step["revisions"]]
+    quantity. ``revision`` is the revision of the manifest ``name`` names, ``None`` for none; ``procedure`` is
+    ``walk`` or ``search``, the folder the steps come from."""
+    part = "step" if procedure == "walk" else "contribution"
+    if revision is None:
+        raise Rejection("revision_not_carried", f"The name {name} names no revision of the manifest of the folder, so "
+                        f"no {part} carries it.")
+    found = [step for step in steps if revision in step["revisions"]]
     if not found:
         hint = (" A search names no contribution for a revision inside an interval whose ends agree on its target or "
                 "that it did not resolve, nor for any revision when it stopped.") if procedure == "search" else ""
-        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision "
-                        f"{name}.{hint}")
+        raise Rejection("revision_not_carried", f"No {part} of the folder carries the revision {revision}.{hint}")
     step = found[0]
+    where = f"The {part} from state {step['from_state']} to state {step['to_state']}"
     if len(step["revisions"]) > 1:
-        raise Rejection("several_revisions", f"The step from state {step['from_state']} to state {step['to_state']} "
-                        f"carries {len(step['revisions'])} revisions; an isolation searches the elements of one.")
+        raise Rejection("several_revisions", f"{where} carries {len(step['revisions'])} revisions; an isolation "
+                        "searches the elements of one.")
     if not any(contribution["contributes"] for contribution in step["contributions"]):
-        raise Rejection("no_deviation", f"The step from state {step['from_state']} to state {step['to_state']} "
-                        "contributes to no quantity: the state before the revision already reproduces it.")
+        raise Rejection("no_deviation", f"{where} contributes to no quantity: the state before the revision already "
+                        "reproduces it.")
     return step
 
 
@@ -450,6 +461,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
     repositories = engine.repositories_folder(repositories)
     if output.exists():
         raise UsageError(f"{output} exists already; an isolation overwrites no file")
+    check_name(revision)  # before the folder is read
     source, prepared = _source(Path(folder).resolve(), engine, repositories)
     named = named_revision(revision, prepared.ids)
     step = carrier(source.carriers, revision, named, source.procedure)
@@ -471,7 +483,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         left_out.update(elements)
     searched = [change["id"] for change in manifest["changes"] if change["id"] not in left_out]
     if not searched:
-        raise UsageError(f"every element of the revision {named} is of a class of a held kind; no subset is left "
+        raise UsageError(f"every element of the revision {named} is of the classes of held kinds; no subset is left "
                          "to search")
     if order_document is not None:
         first = order_units(order_document, manifest, searched)

@@ -296,8 +296,10 @@ def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositori
     result = stored(folder / "isolate.result.json")
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = frozenset(element for element in result["elements"] if element not in held)
-    if not result["runs"]:  # one searched element: it is the full set, which needs no run
+    if not result["runs"]:  # one searched element: it is the full set, which needs no run, and without it the empty set
         assert len(searched) == 1 and frozenset(result["selected"]) == searched
+        assert result["without"] == [{"element": result["selected"][0], "reproduces": False}]
+        assert result["counts"] == {"succeeded": 0, "does_not_apply": 0, "fails_in_core": 0}
         return result
     outcomes = brute_force(world, folder, engine, repositories)
     # The empty set is the state before and does not reproduce; the full set is the state after and reproduces.
@@ -500,6 +502,25 @@ def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world
     assert_brute_force_agrees(world, world / "isolate")
 
 
+def test_a_revision_of_one_searched_element_selects_it_without_a_run(world):
+    """Both records run on the points of r0, so the walk holds the input data; r1 changes the points and one rule.
+    The one element left to search is the full set: it reproduces, and the empty set, the state before, does not."""
+    build_line(world, {"rules.txt": rules_text(_10="factor = 2"),
+                       "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    engine = ElementStub()
+    assert walk(record(world, "r0", engine, label="N"), held_record(world, "r1", "r0", engine), world / "walk",
+                engine, repositories=world).attributed
+    result = run_isolate(world, world / "walk", "r1").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": ["r1:points.csv:1"]}]
+    assert result["runs"] == [] and result["selected"] == ["r1:rules.txt:1"]
+    assert result["without"] == [{"element": "r1:rules.txt:1", "reproduces": False}]
+    assert result["counts"] == {"succeeded": 0, "does_not_apply": 0, "fails_in_core": 0}
+    assert (world / "isolate" / "wall-times.csv").read_text("utf-8") == "run_id,seconds\n"
+    assert not list((world / "isolate").glob("run-*"))
+    assert_brute_force_agrees(world, world / "isolate")
+
+
 def test_a_walk_with_a_tolerance_profile_judges_every_coordinate_under_it(world):
     """The offset of the count stays within the tolerance of the walk: it is not selected, though without the
     profile it changes the count."""
@@ -619,6 +640,9 @@ def test_a_refused_input_writes_nothing(world, monkeypatch, capsys, case, code):
                  "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
     out = capsys.readouterr().out
     assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
+    # The hint on the intervals of a search is never given for a walk folder.
+    assert INTERVAL_HINT not in out
+    assert ("names no revision of the manifest" in out) == (case == "not-carried")
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
@@ -640,6 +664,14 @@ def test_what_the_caller_names_wrongly_is_a_usage_error_and_writes_nothing(world
     assert isolate_with(str(folder), "--revision", "r2", output=world / "taken") == 2
     assert "exists already" in capsys.readouterr().err
     (world / "taken").rmdir()
+    # An empty name is refused before the folder is read: a broken walk folder would give walk_mismatch.
+    (world / "broken").mkdir()
+    (world / "broken" / "walk.result.json").write_text("{}", "utf-8")
+    assert isolate_with(str(world / "broken"), "--revision", "r2") == 1
+    assert "diagnostic: walk_mismatch: " in capsys.readouterr().out
+    assert isolate_with(str(world / "broken"), "--revision", "") == 2
+    assert "not by an empty text" in capsys.readouterr().err
+    shutil.rmtree(world / "broken")
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
@@ -947,9 +979,10 @@ def test_a_search_folder_written_under_an_earlier_version_is_read(world, version
 
 def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):
     """Both records run on the points of r0, so the search holds the input data. r1 raises the offset of the count
-    and is a contribution of its own; it also adds a period to MP-B, outside the target periods. r2 changes the
-    factor, the offset again, and the points, which are held. The subset runs of r2 run on the state after r1 with
-    the points of the older record, not with those of r1."""
+    and is a contribution of its own. It also adds a period to MP-B: r1's points must differ from r0's, so that a
+    hold the release dropped would show in it, and the period lies outside the target periods, so that the search
+    does not change. r2 changes the factor, the offset again, and the points, which are held. The subset runs of r2
+    run on the state after r1 with the points of the older record, not with those of r1."""
     import json
     from degelmann.deltarecon.search import search
     build_line(world, {"rules.txt": rules_text(_20="offset = 1"),
@@ -970,7 +1003,8 @@ def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data
     assert result["elements"] == ["r2:rules.txt:1", "r2:rules.txt:2", "r2:points.csv:1"]
     assert result["selected"] == ["r2:rules.txt:2"] and result["runs"]
     release = ElementStub().state_release(stored(older)["releases"][0], "r1", frozenset({"input_data"}), world)
-    points_of = {name: StubEngine.references(world / name, name)[1] for name in ("r0", "r1")}
+    points_of = {name: next(r for r in StubEngine.references(world / name, name) if r["kind"] == "input_data")
+                 for name in ("r0", "r1")}
     assert points_of["r0"] != points_of["r1"]
     assert [r for r in release["references"] if r["kind"] == "input_data"] == [points_of["r0"]]
     for entry in result["runs"]:
@@ -1010,22 +1044,30 @@ class Drifting(ElementStub):
         return drifted()
 
 
+INTERVAL_HINT = "A search names no contribution for a revision inside an interval whose ends agree on its target"
+
+
 @pytest.mark.parametrize("case, code", [
     ("tampered-export", "search_mismatch"), ("other-engine", "search_mismatch"),
     ("no-record", "search_mismatch"), ("stopped", "revision_not_carried"), ("carried", "several_revisions"),
+    ("inside-an-agreeing-interval", "revision_not_carried"), ("no-revision", "revision_not_carried"),
 ])
 def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(world, monkeypatch, capsys, case, code):
+    """A search that stopped names no contribution; r1 changes the factor alone, so the interval of states 0 and 1
+    agrees on the target count and no contribution carries r1: the message says why. A name that is no revision of
+    the manifest gets no such hint."""
     import json
     from degelmann.deltarecon.search import search
-    revision = "r2"
+    revision = {"inside-an-agreeing-interval": "r1", "no-revision": "r9"}.get(case, "r2")
+    newest = "r3" if case in ("inside-an-agreeing-interval", "no-revision") else "r2"
     if case == "carried":  # the state of r1 does not run, so the contribution carries r1 and r2
         build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")}, MIXED)
     else:
-        build_line(world, FACTOR, MIXED)
+        build_line(world, FACTOR, MIXED, NOTE)
     (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
     engine = ElementVersioned() if case == "other-engine" else ElementStub()
     older = record(world, "r0", engine, label="N")
-    newer = record(world, "r2", Drifting() if case == "stopped" else engine, label="N+1")
+    newer = record(world, newest, Drifting() if case == "stopped" else engine, label="N+1")
     done = search(older, newer, world / "search", engine, repositories=world, tolerance=world / "tolerance.json",
                   quantities=[COUNT], periods="0-1")
     assert done.searched == (case != "stopped")
@@ -1042,6 +1084,10 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
                  "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
     out = capsys.readouterr().out
     assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
+    assert (INTERVAL_HINT in out) == (case in ("stopped", "inside-an-agreeing-interval"))
+    assert ("names no revision of the manifest" in out) == (case == "no-revision")
+    if case == "inside-an-agreeing-interval":
+        assert [entry["revisions"] for entry in done.result["contributions"]] == [["r2"]]
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
@@ -1050,12 +1096,15 @@ RESULT_EDITS = ("other-revision", "broken-chain", "duplicated-state", "end-of-a-
 # The rule that refuses each edit, by a fragment of its message.
 REFUSED_BY = {"another-target": "names another target than the search runs it on",
               "no-target": "names another target than the search runs it on",
-              "other-revision": "State 1 of the search does not name revision 1 of the manifest",
+              # One rule checks the revision, the run id, and the folder of a state: both edits break it.
+              "other-revision": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
+                                "folder",
               "broken-chain": "does not lead from a state that succeeded to a later one",
               "duplicated-state": "each at most once and in order",
               "end-of-a-failed-state": "The ends of the search do not agree with the outcomes",
               "other-tolerance": "The search has another tolerance profile",
-              "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id",
+              "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
+                              "folder",
               "other-switches": "names other switches than its result"}
 
 

@@ -698,15 +698,16 @@ An isolation reads a walk folder, see
 folder, see [Reader rules of a search folder](#reader-rules-of-a-search-folder),
 and optionally an order file, a document `element_order`, see
 [Element order](#element-order). It is given one revision: its full identifier,
-or a prefix that names one revision of the manifest of the folder and no other. A
-folder that holds neither a walk result nor a search result, an empty name, and a
-prefix of several revisions are faults of the call: nothing runs and nothing is
-written.
+or a prefix that names one revision of the manifest of the folder and no other.
+An empty name is a fault of the call, found before the folder is read. A folder
+that holds neither a walk result nor a search result, and a prefix of several
+revisions, are faults of the call as well: nothing runs and nothing is written.
 A walk folder or a search folder written under an earlier version the reader
 reads is read as a search checked against a walk reads a walk folder: its change
-manifests may differ from the manifest derived again in `contract_version` only. The step or the contribution that
-carries the revision leads from the **state before** the revision to the **state
-after** it. The isolation takes both states from the folder; neither runs again.
+manifests may differ from the manifest derived again in `contract_version` only.
+The step or the contribution that carries the revision leads from the **state
+before** the revision to the **state after** it. The isolation takes both states
+from the folder; neither runs again.
 
 ### Before the first subset run
 
@@ -742,9 +743,9 @@ Nothing runs and nothing is written:
 5. The engine splits the revision into its elements against the revision before
    it on the main line, as the writer of the
    [revision-element profile](changes.md#revision-element-profile) does. An
-   engine that does not split a revision, and a revision whose elements are all
-   left out for held kinds, see [Subset runs](#subset-runs), are faults of the
-   call.
+   engine that does not split a revision is a fault of the call, and so is an
+   isolation in which every element of the revision is of the classes of held
+   kinds, see [Subset runs](#subset-runs).
 6. The order file names only elements of the revision, each once: an id that is
    no element of the revision, and an id named twice, in one group or in two,
    are `invalid_order`.
@@ -801,12 +802,14 @@ its target, as an inner state of the search is judged.
   or the contribution contributes. The full subset, every element that is not
   left out, is the state after: it reproduces. Neither runs.
 
-Known limit: a state after that is a target-only run of a search under the switch
-`target_only` evaluated no model check and computed no period outside the target
-window of a model point, while every subset run is a full run. The full subset
-is taken as reproducing without a run; as a full run it could fail a model check
-or a model point outside the target window that the target-only state did not
-compute, and the isolation does not see that.
+Known limit: a state before or after that is an inner state of a search under
+the switch `target_only` is a target-only run. It computed only the target
+quantities, in the target window of each model point, and evaluated no model
+check. Every subset is a full run on the state before, so it may fail where that
+state computed nothing: a model check, a quantity outside the target, a period
+outside a target window, or a model point whose window is empty. The full
+subset is taken as reproducing without a run, and the isolation does not see
+such a failure of it.
 
 For every subset run that succeeded, the isolation keeps the comparison of the
 subset run with the state after as evidence, at the root of the folder as

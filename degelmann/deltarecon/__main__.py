@@ -144,11 +144,13 @@ run with its number of elements, its outcome, and whether it reproduces, the sel
 runs, and the path of the result; neither what it prints nor the isolation result holds a line of a file or a
 token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
 records. A walk folder that does not fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search
-folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried``, one
-carried with others with ``several_revisions``, and a step that contributes to nothing with ``no_deviation``; a
-folder that is neither a walk nor a search folder, an empty ``--revision``, a prefix of several revisions, a
-revision whose elements are all of the classes of held kinds, a missing order file, and an engine that does not
-split a revision are usage errors; nothing is written then.
+folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried`` (a
+name that is no revision of the manifest, a revision inside an interval of a search whose ends agree on the target
+or that the search did not resolve, and every revision of a search that stopped), one carried with others with
+``several_revisions``, and a step that contributes to nothing with ``no_deviation``. A folder that is neither a
+walk nor a search folder, an empty ``--revision``, a prefix of several revisions, an isolation in which every
+element of the revision is of the classes of held kinds, a missing order file, and an engine that does not split
+a revision are usage errors. Nothing is written then.
 
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
@@ -278,7 +280,7 @@ hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 w
 cannot start, for example because an output exists already, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
-of several revisions, every element of its revision is of the classes of held kinds, or its order file does not
+of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
 exist, the engine does not split a revision, the history of the clone is cut off, or the engine does not give
 model point tables or gives faulty ones.
 """
