@@ -160,10 +160,41 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/model_point_table" }
+        },
+        "left_out": {
+          "description": "Since 3.5, optional: the rows outside the points of the run that break reader rule 21 or 22 of run.md and that the writer left out, in the order of the tables, then by row. Absent when no row is left out. A document of 3.4 does not hold it.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/left_out_row" }
         }
       },
       "if": { "properties": { "contract_version": { "const": "3.4" } } },
-      "then": { "not": { "required": ["response"] } }
+      "then": { "not": { "anyOf": [{ "required": ["response"] }, { "required": ["left_out"] }] } }
+    },
+    "left_out_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "row", "rules"],
+      "properties": {
+        "table": {
+          "description": "The name of the table the row is a row of.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "row": {
+          "description": "The number of the row among the rows the engine gives for the table, counted from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "rules": {
+          "description": "The reader rules of run.md the row breaks.",
+          "enum": [[21], [22], [21, 22]]
+        },
+        "model_point_id": {
+          "description": "Only for a row of the first table that holds a model point id: that id, also one that cannot name a model point of a run.",
+          "$ref": "common.schema.json#/$defs/text"
+        }
+      }
     },
     "model_point_table": {
       "type": "object",

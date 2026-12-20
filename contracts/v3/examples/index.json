@@ -665,6 +665,31 @@
       ]
     },
     {
+      "id": "model-points-left-out",
+      "expected": "accept",
+      "matrix_rows": [
+        "model-point-tables"
+      ],
+      "rules": [
+        "run.md#model-point-tables",
+        "README.md#csv-profile",
+        "README.md#number-format",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "The model point tables of a subset run of MP-0001 and MP-0002, on a release named by opaque references alone. The engine gives seven rows of model_points and three of riders; the writer leaves out the five that belong to no model point of the run and break reader rule 21 or 22, and left_out names them by table, row number, and rules: the two rows of the repeated id MP-0003, the second of which also has an unreadable issue_age, a row without an id, which is named without one, the row of MP-0004 with an unreadable issue_age, and its rider with a start_date that is no calendar date. The row of MP-0005, which the run does not hold, breaks no rule and is written, and so is the rider of MP-0003. The tables pass reader rules 18 to 22. A document of version 3.5.",
+      "documents": [
+        {
+          "path": "model-points-left-out/model-points.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": [],
+      "tables": [
+        "model-points-left-out/model_points.csv",
+        "model-points-left-out/riders.csv"
+      ]
+    },
+    {
       "id": "breakdown-result",
       "expected": "accept",
       "matrix_rows": [

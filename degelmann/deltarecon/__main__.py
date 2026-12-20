@@ -158,6 +158,13 @@ the run read (the release, the enabled changes of every type, and the held kinds
 record gives it, and ``model-points.json``, which names the copy with its SHA-256 in ``response``, and
 each table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
 ``number``, ``date``, or ``key``), and the key columns by which a further table links to the first.
+A row that belongs to no model point of the run is left out when it breaks reader rule 21 or 22 of
+``contracts/v3/run.md``: every row of an id that the first table repeats, a row of the first table
+without an id, and a row with a number or a date that is none. The document names each such row in
+``left_out`` by its table, its number among the rows the engine gives, counted from 1, the rules it
+breaks, and the model point id of a row of the first table that has one; it has no such member when no
+row is left out. The command prints per table the number of rows written and, when rows of it are left
+out, their number.
 A response named ``model-points.json`` or as the file of a table is a usage error.
 A value is text as it stands in the source, and an empty field is a missing value. The tables come
 from the optional engine operation ``model_point_tables``; no model point is projected, and the
@@ -176,25 +183,29 @@ a key column on one side only is an attribute of the other side alone and gives 
 breaks the added and the removed model points down over the points of the newer and the older side.
 ``--attribute NAME`` adds, per group and per value of that attribute, the compared points, the
 deviating ones, and per quantity the sum of right minus left over the deviation file. It prints the
-breakdown and states counts, values, and ranges only. The same comparison gives the same bytes.
+breakdown and states counts, values, and ranges only. From the tables of each side it leaves out the
+rows that ``model-points`` leaves out for the run of that side, and it prints after the breakdown one
+line with their number per side that has such rows; the breakdown result does not name them. The same
+comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (such as a table name
-that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link that
-is no text, a column without a declared kind, a first column that is not a key, a model point id of
-the run missing from the first table or held twice, a link column the first table lacks, a number or
-date that is not one), the record of another procedure or a compare record whose own outcome is not
-``compared``, a request or a compare result that does not sit beside the record of the comparison,
-and an attribute that the older side does not have, that is a key column, or that two tables have
-and that is given without its table are usage errors; a record or a document that breaks a reader
-rule is rejected with its diagnostic, among them a response the request names that is missing or
-altered (``artifact_missing``, ``artifact_hash_mismatch``), a compare record whose release
-identities are not those of the two compared responses, left and right in this order
-(``request_mismatch``), a listed document or a response of another stage, the signature table
-included (``stage_mismatch``), a compare result without the outcome ``compared`` or with another
-compare id than the request, or a deviation file other than the result names (``result_mismatch``),
-a response that is not the succeeded run the result names for its side (``response_mismatch``), and
-a deviating model point that not both responses name (``uncompared_model_point``), found before the
-engine is asked for a table. Nothing is written then.
+that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link
+that is no text, a column without a declared kind, a first column that is not a key, a model point
+id of the run missing from the first table or held twice, a link column the first table lacks, a
+number or date that is not one in a row of a model point of the run), the record of another
+procedure or a compare record whose own outcome is not ``compared``, a request or a compare result
+that does not sit beside the record of the comparison, and an attribute that the older side does not
+have, that is a key column, or that two tables have and that is given without its table are usage
+errors; a record or a document that breaks a reader rule is rejected with its diagnostic, among them
+a response the request names that is missing or altered (``artifact_missing``,
+``artifact_hash_mismatch``), a compare record whose release identities are not those of the two
+compared responses, left and right in this order (``request_mismatch``), a listed document or a
+response of another stage, the signature table included (``stage_mismatch``), a compare result
+without the outcome ``compared`` or with another compare id than the request, or a deviation file
+other than the result names (``result_mismatch``), a response that is not the succeeded run the
+result names for its side (``response_mismatch``), and a deviating model point that not both
+responses name (``uncompared_model_point``), found before the engine is asked for a table. Nothing
+is written then.
 
 ``run``, ``replay``, ``regression``, ``walk``, ``search``, and ``isolate`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
@@ -290,6 +301,7 @@ import argparse
 import inspect
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 from . import quickstart
@@ -580,10 +592,13 @@ def command_model_points(args) -> int:
         return 1
     document = result.document
     tables = document["tables"]
+    left_out = Counter(entry["table"] for entry in document.get("left_out", ()))
     say(f"model-points: {len(tables)} table{'' if len(tables) == 1 else 's'} of the run {document['run_id']}")
     for table in tables:
+        name = table["name"]
+        left = f", {left_out[name]} left out" if left_out[name] else ""
         links = f", linked by {', '.join(table['links'])}" if table["links"] else ""
-        say(f"  {table['name']}: {result.rows[table['name']]} rows, {len(table['columns'])} columns{links}")
+        say(f"  {name}: {result.rows[name]} rows{left}, {len(table['columns'])} columns{links}")
     print(f"model point tables: {os.path.relpath(result.document_path)}")
     return 0
 
@@ -599,6 +614,9 @@ def command_breakdown(args) -> int:
         return 1
     for line in render(result.document, result.name):
         say(line)
+    for side, count in result.left_out.items():
+        if count:
+            say(f"model point tables of the {side} side: {count} row{'' if count == 1 else 's'} left out")
     print(f"breakdown: {os.path.relpath(result.path)}")
     return 0
 

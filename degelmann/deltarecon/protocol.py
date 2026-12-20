@@ -176,11 +176,17 @@ class ModelPointTable:
 
     Each row of ``rows`` is a tuple of one value per column, in column order, as text as it stands
     in the source; an empty text is a missing value, and the engine gives a placeholder of an absent
-    value as one. A number is text under the reader grammar of the number format, such as ``35``,
-    ``0.5``, or ``2e3``; a date is ``YYYY-MM-DD``. The first column of the first table is a key
-    column that holds the model point id, each id once. A further table names in ``links``
-    the key columns, which the first table also has, by which its rows belong to a model point: a
-    row belongs to every model point whose values in these columns are the row's.
+    value as one. The first column of the first table is a key column that holds the model point id.
+    A further table names in ``links`` the key columns, which the first table also has, by which its
+    rows belong to a model point: a row belongs to every model point whose values in these columns are
+    the row's.
+
+    The engine gives every row as the source holds it, also one that breaks reader rule 21 or 22 of
+    ``contracts/v3/run.md``. Three things hold only for the rows that belong to a model point of the
+    run whose state is read: each id stands once, a number is text under the reader grammar of the
+    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD``. The core refuses a
+    table in which such a row breaks one of them. It leaves out every other row that does, and a row of
+    the first table without a model point id (:func:`degelmann.deltarecon.attributes.check_tables`).
     """
 
     name: str                            # a lower-case identifier, the name of its file

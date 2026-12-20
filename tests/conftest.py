@@ -15,6 +15,7 @@ import difflib
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -107,6 +109,58 @@ def artifacts(node, found=None) -> list[dict]:
         for value in node:
             artifacts(value, found)
     return found
+
+
+def _readable(kind: str, value: str) -> bool:
+    """Whether reader rule 22 of ``contracts/v3/run.md`` admits ``value`` in a column of the kind ``kind``."""
+    if not value or kind not in ("number", "date"):
+        return True
+    if kind == "number":
+        return bool(re.fullmatch(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?", value)) and math.isfinite(float(value))
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return False
+    try:
+        date(*map(int, value.split("-")))
+    except ValueError:
+        return False
+    return True
+
+
+def broken_table_rules(path: Path, ids) -> set[int]:
+    """The reader rules 18 to 22 of ``contracts/v3/run.md`` that the stored document of model point tables ``path``
+    breaks, read together with ``ids``, the model point ids of the run's response.
+
+    It is a reader of its own and uses nothing of ``degelmann.deltarecon``: the tool's check of the tables an
+    engine gives accepts a row outside the run's points that breaks rule 21 or 22, which a document must not hold.
+    """
+    document = json.loads(path.read_text("utf-8"))
+    tables, broken = document["tables"], set()
+    for reference in [table["data"] for table in tables] + ([document["response"]] if "response" in document else []):
+        target = path.parent / reference["path"]
+        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != reference["sha256"]:
+            broken.add(18)
+    kinds = [{column["name"]: column["kind"] for column in table["columns"]} for table in tables]
+    if len({table["name"] for table in tables}) != len(tables) \
+            or any(len(own) != len(table["columns"]) for own, table in zip(kinds, tables)) \
+            or tables[0]["links"] or tables[0]["columns"][0]["kind"] != "key" \
+            or any(not table["links"] or any(own.get(link) != "key" or kinds[0].get(link) != "key"
+                                             for link in table["links"])
+                   for own, table in zip(kinds[1:], tables[1:])):
+        broken.add(19)
+    for number, table in enumerate(tables):
+        content = (path.parent / table["data"]["path"]).read_bytes().decode("utf-8")
+        header, *rows = csv.reader(io.StringIO(content, newline=""), strict=True)
+        if header != [column["name"] for column in table["columns"]] or not content.endswith("\n") \
+                or any(len(row) != len(header) for row in rows):
+            broken.add(20)
+            continue
+        if number == 0:
+            held = [row[0] for row in rows]
+            if "" in held or len(set(held)) != len(held) or not set(ids) <= set(held):
+                broken.add(21)
+        if any(not _readable(column["kind"], value) for row in rows for column, value in zip(table["columns"], row)):
+            broken.add(22)
+    return broken
 
 
 def require_clone(clone: Path = CLONE, revision: str = START) -> None:

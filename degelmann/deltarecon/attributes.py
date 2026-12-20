@@ -15,18 +15,27 @@ The tables an engine gives are checked before anything is written (:func:`check_
 are lower-case identifiers and unique; the columns, the rows, and the links of a table are each a tuple
 or a list, and each link is a text; every column has a name, once per table, and one of the kinds
 ``category``, ``number``, ``date``, and ``key``; every row is a tuple of one text per column; the first
-table names no link, and its first column is a key that holds the model point id, never empty, each id
-once, and every model point id of the response; a further table names one or more links, each once, and
-each a key column of it and of the first table. A number is decimal text under the reader grammar of
-the number format, a date ``YYYY-MM-DD``. A fault is the engine's and a usage error that names the
-table, the column, and the model point; nothing is written.
+table names no link, and its first column is a key that holds the model point id, and every model point
+id of the response; a further table names one or more links, each once, and each a key column of it and
+of the first table. These rules hold for every row. Two more hold for the rows of the run's points only,
+which are the rows of the first table whose id the response names and the rows of a further table that
+belong to such a point: each id stands once (reader rule 21 of the run contract), and a number is decimal
+text under the reader grammar of the number format and a date ``YYYY-MM-DD`` (reader rule 22). A fault is
+the engine's and a usage error that names the table, the column, and the model point; nothing is written.
+Every other row that breaks one of these two rules is left out: each row of an id that the first table
+repeats, a row of the first table without an id, and a row with an unreadable number or date. So a fault
+under reader rule 21 or 22 stops neither procedure in a row of a point that a subset run leaves out, or in
+a row that belongs to no model point.
 
 ``model-points`` (:func:`model_points`) reads the record of a succeeded run and writes, into a new
 folder, one CSV file per table, ``<name>.csv``, a copy of the run's response under the name the record
 gives it, and the document ``model-points.json``, whose member ``response`` references that copy with its
-byte hash (contract 3.5), so that reader rule 21 applies from the document. ``release`` and ``changes``
-are those of the response, unchanged: their paths stay relative to the folder of the recorded response. A
-response named ``model-points.json`` or as the file of a table is a usage error; nothing is written.
+byte hash (contract 3.5), so that reader rule 21 applies from the document. When rows are left out, its
+member ``left_out`` (contract 3.5) names each by its table, its number among the rows the engine gives,
+counted from 1, the reader rules it breaks, and, for a row of the first table that has one, its model point
+id; when no row is left out the document has no such member. ``release`` and ``changes`` are those of the
+response, unchanged: their paths stay relative to the folder of the recorded response. A response named
+``model-points.json`` or as the file of a table is a usage error; nothing is written.
 
 ``breakdown`` (:func:`breakdown`) reads the record of a comparison with the outcome ``compared`` under
 reader rules 15 to 17 of the run contract and reader rules 14 to 16 of the compare contract
@@ -37,7 +46,8 @@ folder:
 
 - The model points both responses hold are compared; a point the newer (right) response holds alone
   is added, one the older (left) response holds alone removed. A table may hold more points, such as
-  the points a subset run left out; their rows are not read.
+  the points a subset run left out; their rows are not read. The rows the check leaves out are counted per
+  side in :class:`BreakdownResult`, which the command prints; the breakdown result does not name them.
 - Per quantity the model points of its rows in the deviation file; quantities with the same points
   form one group, its quantities in domain order. Groups stand by their number of deviating points,
   the largest first, then by the domain order of their first quantity.
@@ -67,7 +77,8 @@ from __future__ import annotations
 
 import re
 import shutil
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -212,10 +223,17 @@ class PointTables:
         return None
 
 
-def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
-    """The tables an engine gives for the state of the run ``run_id``, once they pass the rules of a model
-    point table and the first table holds every id of ``ids``, the model points of the run's response.
-    A fault is a usage error that names the table, the column, and the model point."""
+def check_tables(tables: tuple, ids, run_id: str) -> tuple[PointTables, list[dict]]:
+    """The tables an engine gives for the state of the run ``run_id`` without the rows to leave out, and the
+    list that names these rows, once the tables pass the rules of a model point table and the first table holds
+    every id of ``ids``, the model points of the run's response.
+
+    Reader rules 21 and 22 of the run contract, an id that stands once and readable numbers and dates, hold for
+    the rows of the run's points: a row of the first table whose id is one of ``ids``, and a row of a further
+    table that belongs to such a point. A fault there, and a fault under any other rule in any row, is a usage
+    error that names the table, the column, and the model point. Every other row that breaks rule 21 or 22 is
+    left out. The list has one entry per row left out, as the member ``left_out`` of a document of model point
+    tables holds it, by table and then by number; it is empty when no row is left out."""
     where = f"the model point tables the engine gives for the run {run_id}"
     if not tables:
         raise UsageError(f"{where} hold no table")
@@ -274,17 +292,28 @@ def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
             if own.get(link) != KEY or kinds.get(link) != KEY:
                 raise UsageError(f"the table {table.name} of {where} links by the column {link!r}, which is not a key "
                                  f"column of it and of the first table {first.name}")
-    seen_ids: set[str] = set()
+    wanted, seen_ids = set(ids), set()
     for row in first.rows:
-        if not row[0]:
-            raise UsageError(f"the first table {first.name} of {where} holds a row without a model point id")
-        if row[0] in seen_ids:
+        if row[0] in wanted and row[0] in seen_ids:
             raise UsageError(f"the first table {first.name} of {where} holds the model point {row[0]} twice")
         seen_ids.add(row[0])
-    absent = sorted(set(ids) - seen_ids)
+    absent = sorted(wanted - seen_ids)
     if absent:
         raise UsageError(f"the first table {first.name} of {where} lacks the model point {absent[0]} of the run")
-    checked = PointTables(tables)
+    # For each table, the rows of the run's points: the number of a row, from 0, and the point it belongs to, of
+    # several points that share a row of a further table the one that stands first in the first table.
+    owners: list[dict[int, str]] = [{r: row[0] for r, row in enumerate(first.rows) if row[0] in wanted}]
+    given = PointTables(tables)
+    for t in range(1, len(tables)):
+        owned: dict[int, str] = {}
+        for point in owners[0].values():
+            for r in given.linked_numbers(t, point):
+                owned.setdefault(r, point)
+        owners.append(owned)
+    # The rows to leave out, by table and number, both from 0, each with the reader rules it breaks.
+    times = Counter(row[0] for row in first.rows)
+    broken: dict[tuple[int, int], set[int]] = {
+        (0, r): {21} for r, row in enumerate(first.rows) if not row[0] or times[row[0]] > 1}
     for t, table in enumerate(tables):
         for c, column in enumerate(table.columns):
             if column.kind not in ("number", "date"):
@@ -293,13 +322,21 @@ def check_tables(tables: tuple, ids, run_id: str) -> PointTables:
                 text = row[c]
                 if not text or (is_readable_number(text) if column.kind == "number" else _is_date(text)):
                     continue
-                owner = row[0] if t == 0 else next(
-                    (point for point in checked.points if r in checked.linked_numbers(t, point)), None)
-                point = f"the model point {owner}" if owner is not None else "a row that belongs to no model point"
+                if r not in owners[t]:
+                    broken.setdefault((t, r), set()).add(22)
+                    continue
                 what = "a number" if column.kind == "number" else "a date YYYY-MM-DD"
                 raise UsageError(f"the table {table.name} of {where} holds {text[:40]!r} in the column {column.name} "
-                                 f"for {point}, which is not {what}")
-    return checked
+                                 f"for the model point {owners[t][r]}, which is not {what}")
+    left_out = []
+    for t, r in sorted(broken):
+        entry = {"table": tables[t].name, "row": r + 1, "rules": sorted(broken[t, r])}
+        if t == 0 and first.rows[r][0]:
+            entry["model_point_id"] = first.rows[r][0]
+        left_out.append(entry)
+    kept = tuple(replace(table, rows=tuple(row for r, row in enumerate(table.rows) if (t, r) not in broken))
+                 for t, table in enumerate(tables))
+    return PointTables(kept), left_out
 
 
 def _is_date(text: str) -> bool:
@@ -328,13 +365,14 @@ def table_bytes(table: ModelPointTable) -> bytes:
 class ModelPointsResult:
     document_path: Path
     document: dict = field(repr=False)
-    rows: dict[str, int] = field(default_factory=dict)  # the number of rows by table
+    rows: dict[str, int] = field(default_factory=dict)  # the number of rows written by table
 
 
 def model_points(record_path: Path | str, output: Path | str, engine: Engine,
                  repositories: Path | str | None = None) -> ModelPointsResult:
     """Write the model point tables of the state of a recorded succeeded run into the new folder ``output``,
-    with a copy of the run's response under its recorded name, which the document references."""
+    with a copy of the run's response under its recorded name, which the document references. A row outside the
+    run's points that breaks reader rule 21 or 22 is not written; the document names it in ``left_out``."""
     output = Path(output).resolve()
     if output.exists():
         raise UsageError(f"{output} exists already; model-points writes a new folder")
@@ -344,8 +382,9 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
     response = recorded.response
     state = response_state(response, recorded.folder, engine)
     ids = [point["model_point_id"] for point in response["model_points"]]
-    tables = check_tables(engine_tables(engine, state, repositories, response["run_id"]), ids,
-                          response["run_id"]).tables
+    checked, left_out = check_tables(engine_tables(engine, state, repositories, response["run_id"]), ids,
+                                     response["run_id"])
+    tables = checked.tables
     files = {f"{table.name}.csv": table_bytes(table) for table in tables}
     response_name = recorded.response_ref["path"]  # a name without a folder: the response sits beside its record
     if response_name == TABLES_NAME or response_name in files:
@@ -361,6 +400,8 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
                     "columns": [{"name": column.name, "kind": column.kind} for column in table.columns],
                     "links": list(table.links)} for table in tables],
     }
+    if left_out:
+        document["left_out"] = left_out
     data = check_document(document, MODEL_POINT_TABLES, TABLES_NAME)
     output.mkdir(parents=True)
     try:
@@ -461,6 +502,8 @@ class BreakdownResult:
     path: Path
     document: dict = field(repr=False)
     name: str = ""  # the name of the comparison: its record file without ``.run-record.json``
+    # The number of rows :func:`check_tables` leaves out of the tables of each side, ``left`` and ``right``.
+    left_out: dict[str, int] = field(default_factory=dict)
 
 
 def comparison_name(record_path: Path) -> str:
@@ -605,18 +648,21 @@ def detail(tables: PointTables, position: int, deviating: list[str], universe: l
 def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repositories: Path | str | None = None,
               attribute: str | None = None) -> BreakdownResult:
     """Break the comparison of a compare record down by the attributes of its model points and write the
-    breakdown result to the new file ``output``, in an existing folder."""
+    breakdown result to the new file ``output``, in an existing folder. The rows of the tables outside the points
+    of a side's run that break reader rule 21 or 22 are left out and counted in the result returned; the document
+    does not name them."""
     output = new_file(output, "the breakdown")
     offered(engine)
     repositories = engine.repositories_folder(repositories)
     comparison = read_comparison(record_path, engine.stages)
     responses = {side: comparison.sides[side][0] for side in ("left", "right")}
     ids = {side: [point["model_point_id"] for point in responses[side]["model_points"]] for side in responses}
-    tables = {}
+    tables, left_out = {}, {}
     for side, (response, folder) in comparison.sides.items():
         state = response_state(response, folder, engine)
-        tables[side] = check_tables(engine_tables(engine, state, repositories, response["run_id"]), ids[side],
-                                    response["run_id"])
+        tables[side], rows_left_out = check_tables(engine_tables(engine, state, repositories, response["run_id"]),
+                                                   ids[side], response["run_id"])
+        left_out[side] = len(rows_left_out)
     compared = sorted(set(ids["left"]) & set(ids["right"]))
     added, removed = sorted(set(ids["right"]) - set(ids["left"])), sorted(set(ids["left"]) - set(ids["right"]))
     result, rows = comparison.result, comparison.rows
@@ -651,7 +697,7 @@ def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repos
         document[member] = {"count": len(points),
                             "lines": lines_of(tables[side], points, ids[side]) if points else []}
     write_new(output, check_document(document, BREAKDOWN_RESULT, output.name))
-    return BreakdownResult(output, document, comparison_name(comparison.record_path))
+    return BreakdownResult(output, document, comparison_name(comparison.record_path), left_out)
 
 
 # --- the printout --------------------------------------------------------------------------

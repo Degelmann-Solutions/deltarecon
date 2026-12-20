@@ -481,6 +481,9 @@ version 3.4, lists them for one run:
       "columns": [ { "name": "model_point_id", "kind": "key" }, { "name": "rider", "kind": "key" }, { "name": "start_date", "kind": "date" } ],
       "links": ["model_point_id"]
     }
+  ],
+  "left_out": [
+    { "table": "riders", "row": 3, "rules": [22] }
   ]
 }
 ```
@@ -494,6 +497,11 @@ version 3.4, lists them for one run:
 | `data` | The CSV file of the table, by artifact reference with its byte hash. |
 | `columns` | The columns of the file, in its order, each with its name and kind. |
 | `links` | The key columns by which the rows of a further table belong to the model points. Empty for the first table. |
+| `left_out` | Optional, since 3.5: the rows the writer left out of the files, one entry per row, in the order of `tables`, then by `row`. It holds at least one entry: a document whose writer left out no row does not hold the member. A document of 3.4 does not hold it. |
+| `table` | In an entry of `left_out`: the `name` of the table the row is a row of. |
+| `row` | In an entry of `left_out`: the number of the row among the rows the engine gives for that table, counted from 1. The rows left out count, the header does not, so it is not the number of a line of the file. |
+| `rules` | In an entry of `left_out`: the numbers of the reader rules below that the row breaks, `[21]`, `[22]`, or `[21, 22]`. |
+| `model_point_id` | In an entry of `left_out`, only for a row of the first table that holds a model point id: that id, as the engine gives it. It is any text that is not empty, also one that cannot name a model point of a run, such as one with a control character. |
 
 A column has one of four kinds:
 
@@ -515,7 +523,8 @@ a value of its own. The header is the column names, in the order of
 is text as it stands in the source the engine reads. Where the source holds a
 placeholder of an absent value, the engine gives the missing value. The
 columns stand in the order of the source, in the first table with the model
-point id column first; the rows stand in the order of the source.
+point id column first; the rows stand in the order of the source, without those
+the writer leaves out.
 
 - The first column of the first table is a key column that holds the model
   point id. Each id stands in one row, and every model point of the run's
@@ -527,11 +536,33 @@ point id column first; the rows stand in the order of the source.
   belongs to none. A model point may have several rows of a further table, or
   none.
 
-Schema assertions: all members above but `response` are present;
-`contract_version` is `3.4` or `3.5`, and no other version; a document of 3.4
-holds no `response`; `tables` holds at least one table, and a table at least
-one column; a name is a lower-case identifier; a kind is one of the four;
-`links` names no column twice.
+The rows of the run's points are the rows of the first table whose id is a model
+point of the run's response, and the rows of a further table that belong to such
+a model point. Every other row lies outside the run's points: a row of a model
+point the run does not hold, such as one a subset run left out, and a row that
+belongs to no model point. Since 3.5 a writer leaves out the rows outside the
+run's points that break reader rule 21 or 22 below:
+
+- every row of a model point id that the first table holds more than once;
+- a row of the first table without a model point id;
+- a row of any table with a value of a `number` or a `date` column that rule 22
+  does not admit.
+
+It names each of them in `left_out` and writes every other row as the engine
+gives it. A row of a further table that breaks neither rule is written also when
+the row of the first table it belongs to is left out; it then belongs to no
+model point of the document. A row of the run's points is never left out: when
+one breaks rule 21 or 22, or a model point of the run's response has no row of
+the first table, the writer writes no document.
+
+Schema assertions: all members above but `response`, `left_out`, and the
+`model_point_id` of an entry of `left_out` are present; `contract_version` is
+`3.4` or `3.5`, and no other version; a document of 3.4 holds neither `response`
+nor `left_out`; `tables` holds at least one table, and a table at least one
+column; a name is a lower-case identifier; a kind is one of the four; `links`
+names no column twice; `left_out` holds at least one entry, whose `table` is a
+lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
+of the three lists above, and which has no further member.
 
 Reader rules:
 
@@ -564,11 +595,19 @@ and otherwise with `response_mismatch`; and one that breaks rules 19 to 22 with
 pass them, and it takes `response` and the members the document repeats from
 one response, so that rule 23 holds. No command of the tool reads a document of
 model point tables, so none applies rules 18 to 23 to one or gives
-`invalid_model_point_table`: the tool applies rules 19 to 22 to the tables an
-engine gives before it writes the document, and a
-[breakdown](compare.md#breakdown-result) asks the engine for the tables of each
-compared state. The rejected example
+`invalid_model_point_table`: before it writes the document, the tool applies
+rules 19 and 20 to the whole tables an engine gives and rules 21 and 22 to the
+rows of the run's points, and it leaves out the other rows that break rule 21 or
+22. A [breakdown](compare.md#breakdown-result) asks the engine for
+the tables of each compared state, checks them in the same way against the
+response of that state, and reads them without the rows it leaves out; its
+result does not name these rows. No reader rule checks `left_out` beyond its
+schema: a reader does not see the rows the engine gave, so it cannot tell
+whether the list is complete. The accepted example
+[model-points-left-out/](examples/model-points-left-out/) holds `left_out`. The
+rejected example
 [negative/invalid-model-point-table/](examples/negative/invalid-model-point-table/)
 breaks rule 19. The document holds no time and no generated identifier, so the
-same state gives the same files. A [breakdown result](compare.md#breakdown-result)
-reads the tables of the states of two compared runs.
+same response and the same state give the same files. A
+[breakdown result](compare.md#breakdown-result) reads the tables of the states
+of two compared runs.

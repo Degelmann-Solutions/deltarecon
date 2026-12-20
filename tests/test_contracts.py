@@ -34,7 +34,7 @@ from degelmann.deltarecon.export import (INTEGER, READER_INTEGER, export_errors,
                                is_profile_number, is_readable_number)
 from degelmann.deltarecon.protocol import ModelPointTable, TableColumn, UsageError
 
-from conftest import EXACT, EXAMPLES, artifacts, deviates, rounded
+from conftest import EXACT, EXAMPLES, artifacts, broken_table_rules, deviates, rounded
 
 ROOT = Path(__file__).resolve().parent.parent
 PACK = ROOT / "contracts" / "v3"
@@ -774,6 +774,13 @@ def test_readme_states_the_changes_from_3_4():
             "id column first, then its other columns in the order of its source") in flat_readme
     assert "the one `response` names when the document holds it, it holds every model point id" in run_text
     assert "| `response` | Optional, since 3.5: the run response" in run_text
+    # The member left_out and the rows the writer leaves out (CAP-4).
+    for named in ("The optional member `left_out` of a document of model point tables, and the rows its writer leaves "
+                  "out", "a row that belongs to no model point of the run's response is not written when it breaks "
+                  "reader rule 21 or 22", "An example of the member `left_out`", "The order of the entries of "
+                  "`left_out`", "the optional members `response` and `left_out` of `model_point_tables`, which a "
+                  "document of 3.4 does not hold", "the breakdown result has no member for them"):
+        assert named in flat_section, named
 
 
 def test_the_order_of_the_elements_compares_paths_by_code_point():
@@ -832,6 +839,20 @@ def breakdown_example() -> dict:
     return json.loads((EXAMPLES / "reference" / "compare.breakdown.json").read_text("utf-8"))
 
 
+# The tests of the member ``left_out`` cite the requirements (REQ) of entry 3 of the initiative
+# search-within-a-revision, "Read the model point tables of the run's points only".
+LEFT_OUT_EXAMPLE = EXAMPLES / "model-points-left-out" / "model-points.json"
+
+
+def left_out_example(**members) -> dict:
+    """The example of the member ``left_out``, with the members of its first entry set, or removed for ``None``."""
+    document = json.loads(LEFT_OUT_EXAMPLE.read_text("utf-8"))
+    entry = document["left_out"][0]
+    entry.update(members)
+    document["left_out"][0] = {name: value for name, value in entry.items() if value is not None}
+    return document
+
+
 def first_table(document: dict, **members) -> dict:
     for name, value in members.items():
         if value is None:
@@ -860,6 +881,30 @@ TABLES_SHAPES = {
     "without-columns": (lambda: first_table(tables_example(), columns=[]), False),
     "a-further-member": (lambda: first_table(tables_example(), rows=3), False),
     "a-domain-reference": (lambda: {**tables_example(), "domain_reference": {"id": "x", "version": "1"}}, False),
+    # CAP-4: only a document of 3.5 may name the rows left out; the example holds no response, which 3.4 bars by
+    # itself.
+    "left-out": (lambda: left_out_example(), True),
+    "left-out-and-response": (lambda: {**tables_example(), "left_out": left_out_example()["left_out"]}, True),
+    "left-out-under-3.4": (lambda: {**left_out_example(), "contract_version": "3.4"}, False),
+    "left-out-removed-under-3.4": (lambda: {**{k: v for k, v in left_out_example().items() if k != "left_out"},
+                                            "contract_version": "3.4"}, True),
+    "left-out-without-a-row": (lambda: {**left_out_example(), "left_out": []}, False),
+    "left-out-without-table": (lambda: left_out_example(table=None), False),
+    "left-out-of-no-table-name": (lambda: left_out_example(table="Model_points"), False),
+    "left-out-without-number": (lambda: left_out_example(row=None), False),
+    "left-out-row-0": (lambda: left_out_example(row=0), False),
+    "left-out-row-as-text": (lambda: left_out_example(row="3"), False),
+    "left-out-without-rules": (lambda: left_out_example(rules=None), False),
+    "left-out-for-no-rule": (lambda: left_out_example(rules=[]), False),
+    "left-out-for-rule-22": (lambda: left_out_example(rules=[22]), True),
+    "left-out-for-both-rules": (lambda: left_out_example(rules=[21, 22]), True),
+    "left-out-for-both-rules-backwards": (lambda: left_out_example(rules=[22, 21]), False),
+    "left-out-for-a-rule-twice": (lambda: left_out_example(rules=[21, 21]), False),
+    "left-out-for-rule-20": (lambda: left_out_example(rules=[20]), False),
+    "left-out-without-id": (lambda: left_out_example(model_point_id=None), True),
+    "left-out-with-an-empty-id": (lambda: left_out_example(model_point_id=""), False),
+    "left-out-with-a-control-character": (lambda: left_out_example(model_point_id="9\x079"), True),
+    "left-out-with-a-further-member": (lambda: left_out_example(value="1,5"), False),
 }
 
 
@@ -868,6 +913,21 @@ def test_model_point_tables_schema(name):
     build, valid = TABLES_SHAPES[name]
     errors = list(validator("run.schema.json").iter_errors(build()))
     assert (not errors) == valid, errors[:1]
+
+
+def test_a_document_of_3_4_with_rows_left_out_is_rejected_as_a_schema_violation(tmp_path):
+    """REQ-16: a reader gives ``schema_violation`` for a document of 3.4 that holds ``left_out`` and no ``response``,
+    which 3.4 bars by itself, and reads the same document without the member."""
+    document = {**left_out_example(), "contract_version": "3.4"}
+    assert "response" not in document
+    path = tmp_path / "model-points.json"
+    path.write_text(json.dumps(document), "utf-8")
+    with pytest.raises(documents.Rejection) as rejected:
+        documents.read_document(path, "run.schema.json", "model_point_tables")
+    assert rejected.value.code == "schema_violation"
+    del document["left_out"]
+    path.write_text(json.dumps(document), "utf-8")
+    assert documents.read_document(path, "run.schema.json", "model_point_tables") == document
 
 
 def first_line(document: dict, **members) -> dict:
@@ -995,6 +1055,96 @@ def test_the_rejected_model_point_tables_break_the_rule_their_case_names():
     text = " ".join((PACK / "run.md").read_text("utf-8").split())
     assert ("No command of the tool reads a document of model point tables, so none applies rules 18 to 23 to one "
             "or gives `invalid_model_point_table`") in text
+
+
+def test_the_example_of_rows_left_out_names_each_and_holds_none_of_them():
+    """REQ-24: the accepted example of ``left_out``, written by hand. Its tables pass reader rules 18 to 22 with the
+    two model points of its run; the entries stand by table and number and show rule 21, rule 22, both, a row of the
+    first table without an id, and a row of a further table; no id they name is an id of the file."""
+    example = case("model-points-left-out")
+    assert example["expected"] == "accept" and example["matrix_rows"] == ["model-point-tables"]
+    assert "run.md#model-point-tables" in example["rules"] and "A document of version 3.5." in example["shows"]
+    assert [entry["path"] for entry in example["documents"]] == ["model-points-left-out/model-points.json"]
+    document = strict_json(LEFT_OUT_EXAMPLE)
+    assert broken_table_rules(LEFT_OUT_EXAMPLE, ["MP-0001", "MP-0002"]) == set()
+    entries = document["left_out"]
+    names = [table["name"] for table in document["tables"]]
+    places = [(names.index(entry["table"]), entry["row"]) for entry in entries]
+    assert places == sorted(set(places))
+    assert {tuple(entry["rules"]) for entry in entries} == {(21,), (22,), (21, 22)}
+    assert all("model_point_id" not in entry for entry in entries if entry["table"] != names[0])
+    assert any("model_point_id" not in entry for entry in entries if entry["table"] == names[0])
+    first, further = tables_of(LEFT_OUT_EXAMPLE)
+    held = {row[0] for row in first.rows}
+    assert not held & {entry.get("model_point_id") for entry in entries}
+    # A point the run does not hold whose row breaks no rule is written, and so is a rider of a point left out.
+    assert "MP-0005" in held and {row[0] for row in further.rows} - held == {"MP-0003"}
+
+
+def test_the_pack_states_the_rows_the_writer_leaves_out():
+    """REQ-21 to 23, 25: run.md states which rows the writer leaves out, that it names them, and each part of the
+    member; the behaviour matrix, the ordering, and the capability map name it; no reader rule does."""
+    section = (PACK / "run.md").read_text("utf-8").split("\n## Model point tables\n")[1]
+    flat = " ".join(section.split())
+    for named in ("The rows of the run's points are the rows of the first table whose id is a model point of the run's "
+                  "response, and the rows of a further table that belong to such a model point.",
+                  "Since 3.5 a writer leaves out the rows outside the run's points that break reader rule 21 or 22 "
+                  "below: - every row of a model point id that the first table holds more than once; - a row of the "
+                  "first table without a model point id; - a row of any table with a value of a `number` or a `date` "
+                  "column that rule 22 does not admit. It names each of them in `left_out` and writes every other row "
+                  "as the engine gives it.",
+                  "A row of the run's points is never left out",
+                  "a document of 3.4 holds neither `response` nor `left_out`",
+                  "rules 21 and 22 to the rows of the run's points, and it leaves out the other rows that break rule "
+                  "21 or 22", "its result does not name these rows", "No reader rule checks `left_out` beyond its "
+                  "schema"):
+        assert named in flat, named
+    rows = [line for line in section.splitlines() if line.startswith("| `")]
+    definition = load_schemas()["run.schema.json"]["$defs"]["left_out_row"]
+    for member in ("left_out", *definition["properties"]):
+        (row,) = [line for line in rows if line.startswith(f"| `{member}` |")]
+        assert member == "left_out" or "In an entry of `left_out`" in row, member
+    rules = flat.split("Reader rules: 18. ")[1].split(" A reader applies rule 23 ")[0]
+    assert "left_out" not in rules
+    readme = (PACK / "README.md").read_text("utf-8")
+    matrix = readme.split("| `model-point-tables` |")[1].split("\n")[0]
+    for named in ("The writer leaves out every row that belongs to no model point of the run and breaks reader rule 21 "
+                  "or 22: each row of an id that the first table repeats, a row of the first table without an id, and "
+                  "a row with a number or a date that is none.", "names each row left out in `left_out`"):
+        assert named in matrix, named
+    ordering = " ".join(readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
+    assert "the entries of `left_out` in the order of the tables, then by `row`" in ordering
+    capability = readme.split("| Model point tables |")[1].split("\n")[0]
+    assert "`model-points-left-out`" in capability
+
+
+@pytest.mark.parametrize("rule, name, old, new", [
+    (18, "riders.csv", "R-1", "R-9"),
+    (20, "riders.csv", "MP-0001,R-1,2026-01-01\n", "MP-0001,R-1\n"),
+    (20, "riders.csv", "rider,", "cover,"),
+    (21, "model_points.csv", "MP-0005,29,F\n", "MP-0005,29,F\nMP-0005,30,F\n"),
+    (21, "model_points.csv", "MP-0005,29,F\n", ",29,F\n"),
+    (21, "model_points.csv", "MP-0002,42,F\n", ""),
+    (22, "model_points.csv", "MP-0005,29,F\n", 'MP-0005,"1,5",F\n'),
+    (22, "riders.csv", "2025-07-01", "2025-02-30"),
+])
+def test_the_reader_of_the_tests_finds_each_broken_rule(tmp_path, rule, name, old, new):
+    """``conftest.broken_table_rules`` finds each of rules 18 to 22 on a copy of an example with that rule broken: the
+    tests that read the tool's documents with it would see a row that should have been left out."""
+    folder = tmp_path / "copy"
+    shutil.copytree(LEFT_OUT_EXAMPLE.parent, folder)
+    path, table = folder / "model-points.json", folder / name
+    content = table.read_text("utf-8")
+    assert content.count(old) == 1
+    table.write_text(content.replace(old, new), "utf-8")
+    if rule != 18:  # the document names the changed file
+        document = json.loads(path.read_text("utf-8"))
+        (entry,) = [entry for entry in document["tables"] if entry["data"]["path"] == name]
+        entry["data"]["sha256"] = hashlib.sha256(table.read_bytes()).hexdigest()
+        path.write_text(json.dumps(document), "utf-8")
+    assert broken_table_rules(path, ["MP-0001", "MP-0002"]) == {rule}
+    negative = EXAMPLES / "negative" / "invalid-model-point-table" / "model-points.json"
+    assert broken_table_rules(negative, ["MP-0001", "MP-0002", "MP-0003"]) == {19}
 
 
 def test_the_response_of_the_model_point_tables_is_the_run_they_repeat():
