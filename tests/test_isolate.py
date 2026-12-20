@@ -1146,7 +1146,7 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
 
 
 RESULT_EDITS = ("other-revision", "broken-chain", "duplicated-state", "end-of-a-failed-state", "other-tolerance",
-                "other-run-id", "reused-state-outside-walk")
+                "other-held-kinds", "other-run-id", "reused-state-outside-walk")
 # The rule that refuses each edit, by a fragment of its message.
 REFUSED_BY = {"another-target": "names another target than the search runs it on",
               "no-target": "names another target than the search runs it on",
@@ -1157,6 +1157,7 @@ REFUSED_BY = {"another-target": "names another target than the search runs it on
               "duplicated-state": "each at most once and in order",
               "end-of-a-failed-state": "The ends of the search do not agree with the outcomes",
               "other-tolerance": "The search has another tolerance profile",
+              "other-held-kinds": "The search holds other kinds",
               "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
                               "folder",
               "other-switches": "names other switches than its result",
@@ -1169,8 +1170,8 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
     """The rules of a search folder: an inner state the search ran under the switch target_only names the target
     of the search, and no other state names one; a state stands once and names its revision, its run id, and its
     folder; an end that ran belongs to a state that succeeded; a contribution leads from a state that succeeded to
-    a later one and carries the revisions between them; the search has the tolerance profile of the folder; its run
-    record names the switches of its result."""
+    a later one and carries the revisions between them; the search has the tolerance profile of the folder and
+    holds the kinds of its two records; its run record names the switches of its result."""
     build_line(world, FACTOR, MIXED, NOTE)
     folder = searched(world, "r0", "r3", "target_only", *(("walk",) if edit == "reused-state-outside-walk" else ()))
     result = stored(folder / "search.result.json")
@@ -1194,6 +1195,9 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
         del result["states"][-1]["export"]
     elif edit == "other-tolerance":
         result["tolerance"] = {"per_quantity": {}}
+    elif edit == "other-held-kinds":  # the two records name their own input data, so the search holds nothing
+        assert result["held"] == []
+        result["held"] = [{"kind": "input_data", "classes": ["data"], "not_shown": ["r3"]}]
     elif edit == "other-run-id":
         result["states"][1]["run_id"] = "another-run"
     elif edit == "reused-state-outside-walk":  # reused, with the walk's run id, but in a state folder of the search

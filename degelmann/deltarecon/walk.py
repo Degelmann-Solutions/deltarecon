@@ -317,21 +317,21 @@ def ask_stage_classes(prepared: Prepared, engine: Engine, repositories: Path) ->
     A walk and a search call it after the checks before the first run and before they read a target or a walk
     folder, run a state, or create their folder. :func:`prepare` does not ask: an isolation shares it and
     needs no answer. A :class:`Rejection` and a :class:`UsageError` of the engine pass, as those of ``history``
-    do. Any other exception and an answer that fails :func:`checked_stage_classes` are faults of the engine and
-    raise a :class:`UsageError`."""
+    do. Any other exception, raised by the operation or by its answer while it is read, and an answer that
+    fails :func:`checked_stage_classes` are faults of the engine and raise a :class:`UsageError`."""
     operation = getattr(engine, STAGE_CLASSES, None)
     if not callable(operation) or not prepared.held():
         return
     stage = prepared.stage
-    try:
-        answer = operation(stage, *prepared.releases, repositories)
+    try:  # the answer is read here as well: a mapping or a set of the engine may fail when it is iterated
+        prepared.stage_classes = checked_stage_classes(operation(stage, *prepared.releases, repositories),
+                                                       prepared.manifest, stage)
     except (Rejection, UsageError):
         raise
     except Exception as error:  # noqa: BLE001  (the engine's fault ends the command)
         lines = str(error).strip().splitlines()
         raise UsageError(f"the engine cannot name the classes of the changed paths it uses for the stage {stage}: "
                          f"{type(error).__name__}" + (f": {lines[-1].strip()}" if lines else "")) from None
-    prepared.stage_classes = checked_stage_classes(answer, prepared.manifest, stage)
 
 
 def held_mismatch(stored: list[dict], prepared: Prepared, procedure: str = "walk") -> str | None:

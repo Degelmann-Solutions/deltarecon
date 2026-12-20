@@ -901,6 +901,11 @@ STAGED = (
     ("r4", "Raise the rate in the calculation rule\n", ("code",), POINTS, PARAMS_RATE,
      {"liability_cashflow": ("code",), "other_stage": ("code",)}),
 )
+# Per stage the revisions of STAGED that change a path of the class ``data`` the stage uses, in the order of the
+# main line: of r1, r2, and r3, which touch a path of that class, those whose last column names it for the stage.
+FOR_EACH_STAGE = {stage: [name for name, _, classes, _, _, uses in STAGED
+                          if "data" in classes and "data" in uses.get(stage, ())]
+                  for stage in ("liability_cashflow", "other_stage")}
 
 
 class Staged(TwoStages):
@@ -938,6 +943,14 @@ class Faulty(StageClasses):
         return self.fault(super().stage_classes(stage, older, newer, repositories))
 
 
+class Unresolved(Faulty):
+    """:class:`Faulty` whose ``resolve`` refuses the release of the states: the last check before the first run
+    of a walk or a search fails."""
+
+    def resolve(self, stage, release, repositories):
+        raise Rejection("unknown_reference", "The engine cannot resolve the release of the states.")
+
+
 def raising(error: Exception):
     """A fault of :class:`Faulty` that raises ``error`` in the place of an answer."""
     def fault(answer):
@@ -945,10 +958,28 @@ def raising(error: Exception):
     return fault
 
 
+def newest_first(given: list):
+    """A valid answer of ``stage_classes`` in the reverse of the order the engine of the tests gives it in: the
+    newest revision first. ``given`` receives the revisions of each answer in that order."""
+    def reorder(answer):
+        answer = dict(reversed(list(answer.items())))
+        given.append(list(answer))
+        return answer
+    return reorder
+
+
+class Unreadable(dict):
+    """An answer of ``stage_classes`` that is a mapping and fails when its entries are read."""
+
+    def items(self):
+        raise RuntimeError("The answer cannot be read.\nThe history is gone.")
+
+
 # Faults of an answer of ``stage_classes`` on the pair r0 and r4 of STAGED: what :class:`Faulty` gives in the place
 # of the answer, the exit status of the command, and a part of what it prints: on the error stream for the status
 # 2, and as the diagnostic of a refusal for the status 1. A :class:`Rejection` and a :class:`UsageError` of the
-# engine pass as those of ``history`` do; every other fault is a usage error.
+# engine pass as those of ``history`` do; every other fault is a usage error, also an exception the answer raises
+# while it is read.
 STAGE_FAULTS = {
     "revision-outside-the-history": (lambda answer: {**answer, "r9": frozenset({"data"})}, 2,
                                      "it names the revision r9, which the history between the two records does not "
@@ -965,6 +996,9 @@ STAGE_FAULTS = {
     "raises": (raising(RuntimeError("The first line.\nThe table is gone.")), 2,
                "the engine cannot name the classes of the changed paths it uses for the stage liability_cashflow: "
                "RuntimeError: The table is gone."),
+    "raises-when-read": (Unreadable, 2,
+                         "the engine cannot name the classes of the changed paths it uses for the stage "
+                         "liability_cashflow: RuntimeError: The history is gone."),
     "usage-error": (raising(UsageError("The history at hand is cut off.")), 2, "error: The history at hand is cut off."),
     "rejection": (raising(Rejection("unknown_reference", "The engine reads no such revision.")), 1,
                   "diagnostic: unknown_reference: The engine reads no such revision."),

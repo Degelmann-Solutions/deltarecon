@@ -26,11 +26,12 @@ from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
-from conftest import (CANCEL, CASH, FOR_STAGE, HELD_LINE, HISTORY, LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS,
-                      POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty,
-                      StageClasses, Staged, StubEngine, TwoStages, WalkStub, build, clone_state, commit,
-                      export_coordinates, folder_hashes, projection_periods, record, set_back, staged_records, stored,
-                      stub_request, text_digest, through_main, throwaway, write_files, written_under)
+from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HISTORY, LAPSE_TABLE, LINE, PARAMS,
+                      PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+                      STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
+                      clone_state, commit, export_coordinates, folder_hashes, newest_first, projection_periods,
+                      record, set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway,
+                      write_files, written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -1120,9 +1121,7 @@ def test_a_walk_that_does_not_fit_is_refused_with_walk_mismatch(cancel, case):
 
 # --- the revisions a held kind hides for the stage -------------------------------------
 
-# Per stage of STAGED the revisions that change a path of the class ``data`` the stage uses, among r1, r2, and r3,
-# which change a path of that class.
-FOR_EACH_STAGE = {"liability_cashflow": ["r1", "r3"], "other_stage": ["r2", "r3"]}
+# The held kind of a search between the records of r0 and r4 of STAGED, without the revisions of the stage.
 HELD = {"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"]}
 
 
@@ -1151,6 +1150,17 @@ def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world
     digest, printed = STAGED_BASELINE["search", stage, "held"]
     assert set_back(world / "search" / "search.result.json") == digest
     assert text_digest([FOR_STAGE.sub("", line) for line in lines]) == printed
+
+
+def test_the_member_is_in_history_order_when_the_engine_answers_in_another_order(world, monkeypatch, capsys):
+    """The engine names r4, r3, and r1, the newest first. The answer is valid, and the member names r1 before r3,
+    as the history does."""
+    build(world, STAGED)
+    given = []
+    engine = Faulty(newest_first(given))
+    status, _ = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r0", "r4"))
+    assert status == 0 and given == [["r4", "r3", "r1"]]
+    assert assert_search_folder_valid(world / "search")["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
 
 
 @pytest.mark.parametrize("stage, named, ending", [
@@ -1219,14 +1229,26 @@ def test_a_faulty_answer_of_the_engine_ends_the_search_before_a_state_is_opened(
     assert folder_hashes(world) == before and not (world / "search").exists()
 
 
-def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys):
-    """Records given in the wrong order are refused as before; the engine, whose answer would be a fault, is not
-    asked."""
+@pytest.mark.parametrize("check", ["history", "resolve"])
+def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys, check):
+    """Records given in the wrong order are refused by the history, the first check that needs the engine, and a
+    release the engine cannot resolve by the last check. Either way the search is refused as before: the engine,
+    whose answer would be a fault, is not asked, and nothing is written."""
     build(world, STAGED)
     older, newer = staged_records(world, "r0", "r4")
-    engine = Faulty(STAGE_FAULTS["no-answer"][0])
-    status, _ = staged_search(world, monkeypatch, capsys, engine, newer, older)
-    assert status == 1 and engine.asked == [] and not (world / "search").exists()
+    before = folder_hashes(world)
+    fault = STAGE_FAULTS["no-answer"][0]
+    engine, records, diagnostic = {
+        "history": (Faulty(fault), (newer, older), "diagnostic: unrelated_revisions: "),
+        "resolve": (Unresolved(fault), (older, newer),
+                    "diagnostic: unknown_reference: The engine cannot resolve the release of the states."),
+    }[check]
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["search", *map(str, records), "--output", str(world / "search"), "--repositories", str(world)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("search: rejected") and diagnostic in out
+    assert engine.asked == [] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "search").exists()
 
 
 REUSE = pytest.mark.parametrize("reuse", [(), ("--reuse-walk",)], ids=["checked", "reused"])

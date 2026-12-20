@@ -27,12 +27,13 @@ from degelmann.deltarecon.run import History, UsageError, run_request
 from degelmann.deltarecon.search import search
 from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 
-from conftest import (EXAMPLES, FOR_STAGE, HELD_LINE, LAPSE_TABLE, MODEL_CODE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINTS_E,
-                      POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, START, ROOT, Faulty,
-                      StageClasses, Staged, StubEngine, TwoStages, WalkStub, build, change, cli, clone_state, commit,
-                      export_coordinates, folder_hashes, git, patch_text, projection_periods, record,
-                      revision_manifest, set_back, staged_records, stored, stub_request, text_digest, through_main,
-                      throwaway, walk_held, with_manifest, write_files, written_under)
+from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, LAPSE_TABLE, MODEL_CODE, PARAMS, PARAMS_RATE,
+                      POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS,
+                      START, ROOT, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
+                      change, cli, clone_state, commit, export_coordinates, folder_hashes, git, newest_first,
+                      patch_text, projection_periods, record, revision_manifest, set_back, staged_records, stored,
+                      stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
+                      written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
 
@@ -765,10 +766,6 @@ def test_a_held_kind_is_passed_to_the_engine_and_repeated_by_the_response(world)
 
 # --- the revisions a held kind hides for the stage -----------------------------------
 
-# Per stage of STAGED the revisions that change a path of the class ``data`` the stage uses, among r1, r2, and r3,
-# which change a path of that class.
-FOR_EACH_STAGE = {"liability_cashflow": ["r1", "r3"], "other_stage": ["r2", "r3"]}
-
 
 def staged_walk(world: Path, monkeypatch, capsys, engine, older: str, newer: str, stage: str):
     """The command ``walk`` between the records of two folders of STAGED on ``stage``: its exit status and the
@@ -796,6 +793,18 @@ def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world
     digest, printed = STAGED_BASELINE["walk", stage, "held"]
     assert set_back(world / "walk" / "walk.result.json") == digest
     assert text_digest([FOR_STAGE.sub("", line) for line in lines]) == printed
+
+
+def test_the_member_is_in_history_order_when_the_engine_answers_in_another_order(world, monkeypatch, capsys):
+    """The engine names r4, r3, and r1, the newest first. The answer is valid, and the member names r1 before r3,
+    as the history does."""
+    given = []
+    engine = Faulty(newest_first(given))
+    status, _ = staged_walk(world, monkeypatch, capsys, engine, "r0", "r4", "liability_cashflow")
+    assert status == 0 and given == [["r4", "r3", "r1"]]
+    assert assert_walk_folder_valid(world / "walk")["held"] == [
+        {"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"],
+         "not_shown_for_stage": ["r1", "r3"]}]
 
 
 @pytest.mark.parametrize("stage, named, ending", [
@@ -857,15 +866,26 @@ def test_a_faulty_answer_of_the_engine_ends_the_walk_before_a_state_is_opened(wo
     assert folder_hashes(world) == before and not (world / "walk").exists()
 
 
-def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys):
-    """Records given in the wrong order are refused as before; the engine, whose answer would be a fault, is not
-    asked."""
+@pytest.mark.parametrize("check", ["history", "resolve"])
+def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys, check):
+    """Records given in the wrong order are refused by the history, the first check that needs the engine, and a
+    release the engine cannot resolve by the last check. Either way the walk is refused as before: the engine,
+    whose answer would be a fault, is not asked, and nothing is written."""
     build(world, STAGED)
     older, newer = staged_records(world, "r0", "r4")
-    engine = Faulty(STAGE_FAULTS["no-answer"][0])
-    status, _ = through_main(monkeypatch, capsys, engine, "walk", newer, older, "--output", world / "walk",
-                             "--repositories", world)
-    assert status == 1 and engine.asked == [] and not (world / "walk").exists()
+    before = folder_hashes(world)
+    fault = STAGE_FAULTS["no-answer"][0]
+    engine, records, diagnostic = {
+        "history": (Faulty(fault), (newer, older), "diagnostic: unrelated_revisions: "),
+        "resolve": (Unresolved(fault), (older, newer),
+                    "diagnostic: unknown_reference: The engine cannot resolve the release of the states."),
+    }[check]
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["walk", *map(str, records), "--output", str(world / "walk"), "--repositories", str(world)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("walk: rejected") and diagnostic in out
+    assert engine.asked == [] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "walk").exists()
 
 
 def test_the_example_of_a_walk_that_holds_a_kind_is_what_the_tool_writes(world):
