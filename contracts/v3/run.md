@@ -390,12 +390,12 @@ envelope for every deterministic procedure, not only for a stage run:
 | Member | Meaning |
 |---|---|
 | `record_id` | The identifier of this execution of the procedure: `record-` followed by a random UUID of version 4 in lower-case hexadecimal, as in the example. The writer generates it anew for every execution of every procedure and never repeats it. |
-| `procedure.type` | The procedure that ran. Version 3 registers `run`, `compare`, `walk`, and `search`, see [localise.md](localise.md#run-record-of-a-walk) and [localise.md](localise.md#run-record-of-a-search). Other procedures use their own type name. |
+| `procedure.type` | The procedure that ran. Version 3 registers `run`, `compare`, `walk`, and `search`, see [localise.md](localise.md#run-record-of-a-walk) and [localise.md](localise.md#run-record-of-a-search), and since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation). Other procedures use their own type name. |
 | `switches` | Optional: the opt-in switches that were on for the procedure, by name and in name order; absent when none was on. Version 3 registers `reuse_walk` and `target_only` of the search, see [localise.md](localise.md#reuse-of-the-walks-states) and [localise.md](localise.md#target-only-inner-states). |
 | `outcome` | The outcome the procedure reported. |
 | `recorded_at` | Optional time of recording, in UTC. It is information only and is never compared. |
 | `inputs` | The documents handed to the procedure, each with a role and a byte hash. |
-| `releases` | The release identities the caller supplied, unchanged. A run has one; a comparison has the left and the right one, in this order; a walk and a search the older and the newer one. |
+| `releases` | The release identities the caller supplied, unchanged. A run has one; a comparison has the left and the right one, in this order; a walk, a search, and an isolation the older and the newer one. |
 | `parameters` | The parameter inventory of the run, see [compare.md](compare.md#parameter-model). It is empty for a procedure that evaluates no model, for a rejected run, and for a run with the outcome `error` whose engine could not read the inventory. |
 | `outputs` | The documents and exports the procedure produced, each with a role and a byte hash. |
 
@@ -407,6 +407,7 @@ Registered roles:
 | `compare` | `request` | `result`, and `deviations` and `signature_table` when the outcome is `compared` |
 | `walk` | `older_record` and `newer_record`, and `tolerance` when a file names the tolerance profile | `change_manifest`, `result`, and one `compare_result` per comparison the walk kept |
 | `search` | `older_record` and `newer_record`, `tolerance` when a file names the tolerance profile, and `walk_result`, the copied walk result, when the search is checked against a walk | `change_manifest`, `result`, and one `compare_result` per comparison the search kept |
+| `isolate` | `walk_result`, the copied walk result | `change_manifest`, the manifest of the elements, `result`, one `compare_result` per comparison the isolation kept, and `wall_times`, the wall times of its subset runs |
 
 Rules:
 

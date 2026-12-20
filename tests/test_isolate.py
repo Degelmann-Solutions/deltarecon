@@ -1,0 +1,731 @@
+"""The isolation of ``contracts/v3/localise.md``: ``degelmann/deltarecon/isolate.py`` and the command ``isolate``.
+
+The core is tested on :class:`ElementStub`, a stub engine whose revisions are folders below the repositories
+folder, named in its main line ``line.txt``, and whose code is a set of rules ``name = expression``; it splits a
+revision into elements as every engine does, through ``degelmann.deltarecon.elements``. Each case is checked by
+brute force: every subset of the searched elements is run on its own, judged against the state after without
+``degelmann/deltarecon/compare.py``, and must have the outcome the result lists for it; the selected set
+reproduces, and no set without one of its elements does. The reference model is tested on a throw-away clone of
+two model points.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from itertools import combinations
+from pathlib import Path
+
+import pytest
+
+from degelmann.deltarecon.__main__ import main
+from degelmann.deltarecon.documents import (CHANGES_SCHEMA, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
+                                            read_document, schema_errors, sha256_file)
+from degelmann.deltarecon.elements import REVISION_ELEMENT, subset_contents
+from degelmann.deltarecon.isolate import isolate
+from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, RevisionFiles, UsageError
+from degelmann.deltarecon.run import run_request
+from degelmann.deltarecon.walk import walk
+
+from conftest import (PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, deviates, export_coordinates,
+                      folder_hashes, projection_periods, record, stored)
+
+CASH = "Netto-Cashflow"
+COUNT = "Anzahl Verträge"
+EXACT = {"upper": {"abs_tol": 0, "rel_tol": 0}, "lower": {"abs_tol": 0, "rel_tol": 0}}
+NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+
+# --- the test engine ------------------------------------------------------------------------
+
+
+def path_class(path: str) -> str | None:
+    """``points.csv`` holds data, ``params.csv`` parameters, ``rules.txt`` and every file below ``lib/`` code;
+    every other path has no class."""
+    if path == "points.csv":
+        return "data"
+    if path == "params.csv":
+        return "parameter"
+    if path == "rules.txt" or path.startswith("lib/"):
+        return "code"
+    return None
+
+
+def folder_files(folder: Path) -> dict[str, bytes]:
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*"))
+            if path.is_file()}
+
+
+def rules(folder: Path) -> dict[str, float]:
+    """The value of every name the rules of a state define: the lines ``name = expression`` of ``rules.txt`` and
+    of every file below ``lib/``, an expression over numbers, names, ``+``, and ``*``; ``#`` starts a comment. A
+    name no rule defines raises."""
+    texts = [folder / "rules.txt"] if (folder / "rules.txt").is_file() else []
+    texts += sorted(path for path in (folder / "lib").rglob("*") if path.is_file()) if (folder / "lib").is_dir() else []
+    definitions: dict[str, str] = {}
+    for path in texts:
+        for line in path.read_text("utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                name, equals, expression = line.partition("=")
+                if not equals:
+                    raise ValueError("a rule is not of the form name = expression")
+                definitions[name.strip()] = expression.strip()
+    values: dict[str, float] = {}
+
+    def value(name: str, seen: frozenset) -> float:
+        if name not in values:
+            if name not in definitions or name in seen:
+                raise NameError("a rule names a name that no rule defines")
+            values[name] = sum(eval_term(term, seen | {name}) for term in definitions[name].split("+"))
+        return values[name]
+
+    def eval_term(term: str, seen: frozenset) -> float:
+        product = 1.0
+        for factor in term.split("*"):
+            factor = factor.strip()
+            product *= float(factor) if NUMBER.fullmatch(factor) else value(factor, seen)
+        return product
+
+    for name in definitions:
+        value(name, frozenset())
+    return values
+
+
+class ElementSession(WalkSession):
+    """A state of :class:`ElementStub`: the points and the parameters of the stub, and the rules; ``factor``
+    scales the Netto-Cashflow, and a negative one fails every model point."""
+
+    def __init__(self, folder: Path):
+        super().__init__(folder)
+        self.factor = rules(folder).get("factor", 1.0)  # an unknown name raises: the run ends with an error
+
+    def project(self, model_point_id):
+        if self.factor < 0:
+            raise ModelPointFailure("The factor is negative.")
+        return [(period, [values[0], values[1] * self.factor]) for period, values in super().project(model_point_id)]
+
+
+class ElementStub(WalkStub):
+    """The stub engine whose revisions are the folders the file ``line.txt`` of the repositories folder names,
+    oldest first, and which splits a revision into elements. An identity names its release folder and the
+    ``points.csv`` of a folder of the line as its input data, as :meth:`state_release` names a held state."""
+
+    realisations = WalkStub.realisations | {REVISION_ELEMENT}
+
+    def __init__(self, workers: int | None = None):
+        super().__init__(line=())
+
+    @staticmethod
+    def names(repositories) -> list[str]:
+        return (Path(repositories) / "line.txt").read_text("utf-8").split()
+
+    def history(self, older, newer, repositories):
+        names = self.names(repositories)
+        self.line = tuple((name, f"{name}\n", tuple(sorted({path_class(file.path) for file in
+                                                            self.revision_files("", name, repositories).files})))
+                          if index else (name, f"{name}\n", ()) for index, name in enumerate(names))
+        return super().history(older, newer, repositories)
+
+    def revision_files(self, stage, revision, repositories):
+        names = self.names(repositories)
+        if revision not in names[1:]:
+            raise Rejection("unknown_reference", "The stub history holds no such revision with a state before it.")
+        before = names[names.index(revision) - 1]
+        old, new = (folder_files(Path(repositories) / name) for name in (before, revision))
+        touched = sorted(path for path in old.keys() | new.keys() if old.get(path) != new.get(path))
+        split = [path for path in touched if path_class(path) is not None]
+        return RevisionFiles("git", before, revision,
+                             tuple(ChangedFile(path, path_class(path), old.get(path), new.get(path)) for path in split),
+                             tuple(path for path in touched if path not in split))
+
+    def locate(self, release, repositories) -> tuple[Path, Path]:
+        """The release folder and the folder whose ``points.csv`` is the input data of an identity."""
+        folders = [r["value"] for r in release["references"] if r["kind"] == "release_folder"]
+        data = [r["value"] for r in release["references"] if r["kind"] == "input_data"]
+        if len(folders) != 1 or len(data) != 1 or not (Path(repositories) / folders[0] / "points.csv").is_file():
+            raise Rejection("unknown_reference", "The release folder cannot be resolved.")
+        folder = Path(repositories) / folders[0]
+        for name in [folders[0]] + self.names(repositories):
+            if StubEngine.references(Path(repositories) / name, name)[1]["value"] == data[0]:
+                return folder, Path(repositories) / name
+        raise Rejection("unknown_reference", "The input data names no points of the stub history.")
+
+    def _folder(self, release, repositories):
+        return self.locate(release, repositories)[0]
+
+    @contextmanager
+    def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        folder, data = self.locate(release, repositories)
+        revisions = [c["realisation"]["revision"] for c in enabled if c["realisation"]["type"] == "revision"]
+        with tempfile.TemporaryDirectory() as scratch:
+            state = Path(scratch) / "state"
+            shutil.copytree(Path(repositories) / revisions[-1] if revisions else folder, state)
+            if not revisions or "input_data" in hold:
+                shutil.copyfile(data / "points.csv", state / "points.csv")
+
+            def read_base(path: str) -> bytes | None:
+                file = state.joinpath(*path.split("/"))
+                return file.read_bytes() if file.is_file() else None
+
+            contents = subset_contents(enabled, "git", lambda name: self.revision_files(stage, name, repositories),
+                                       read_base)
+            for path, content in contents.items():
+                file = state.joinpath(*path.split("/"))
+                if content is None:
+                    file.unlink()
+                else:
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(content)
+            self.received, self.held = list(enabled), hold
+            self.opened += 1
+            yield ElementSession(state)
+
+
+# --- histories ------------------------------------------------------------------------------
+
+
+def rules_text(**lines: str) -> str:
+    """Thirty rules ``filler_<n> = <n>``, ``factor = 1`` at line 10 and ``shift = -5`` at line 25; ``_<n>="text"``
+    replaces line n. Changes ten lines apart are cut into hunks of their own."""
+    lines = {"_10": "factor = 1", "_25": "shift = -5", **lines}
+    return "".join(f"{lines.get(f'_{n}', f'filler_{n} = {n}')}\n" for n in range(1, 31))
+
+
+BASE = {"points.csv": POINTS, "params.csv": PARAMS, "rules.txt": rules_text(), "notes.txt": "A note.\n"}
+
+
+def build_line(world: Path, *revisions: dict) -> list[str]:
+    """The folders ``r0``, ``r1``, ... below ``world`` and the line of them: ``r0`` holds ``BASE``, and each later
+    folder the files of the one before with the files a revision names (``None`` deletes one)."""
+    files, names = dict(BASE), []
+    for index, changed in enumerate(({},) + revisions):
+        files = {path: content for path, content in {**files, **changed}.items() if content is not None}
+        name = f"r{index}"
+        for path, content in files.items():
+            target = world / name / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        names.append(name)
+    (world / "line.txt").write_text("\n".join(names) + "\n", "utf-8")
+    return names
+
+
+def walked(world: Path, older: str, newer: str, output: str = "walk", tolerance=None) -> Path:
+    """The records of two folders of the line and the walk between them."""
+    engine = ElementStub()
+    first = record(world, older, engine, label="N")
+    second = record(world, newer, engine, label="N+1")
+    done = walk(first, second, world / output, engine, repositories=world, tolerance=tolerance)
+    assert done.attributed, done.result["findings"]
+    return world / output
+
+
+def run_isolate(world: Path, folder: Path, revision: str, output: str = "isolate", **options):
+    return isolate(folder, revision, world / output, ElementStub(), repositories=world, **options)
+
+
+# --- brute force ----------------------------------------------------------------------------
+
+
+def judged(subset: Path, after: Path, per_quantity: dict) -> bool:
+    """Whether two exports hold the same coordinates, on projection periods, and no value deviates under the
+    tolerance rule, read without ``degelmann.deltarecon``."""
+    left, right = (projection_periods(export_coordinates(path)) for path in (subset, after))
+    if set(left) != set(right):
+        return False
+    return not any(deviates(left[key], right[key], per_quantity.get(key[2], EXACT)) for key in left)
+
+
+def brute_force(world: Path, folder: Path, engine=None, repositories: Path | None = None
+                ) -> dict[frozenset, tuple[str, bool]]:
+    """Every subset of the searched elements but the empty and the full one, run on its own on the release and
+    the selection of the subset runs, with its outcome and whether it reproduces the state after."""
+    result = stored(folder / "isolate.result.json")
+    held = {element for entry in result["held"] for element in entry["elements"]}
+    searched = [element for element in result["elements"] if element not in held]
+    if not result["runs"]:
+        return {}
+    template = stored(folder / "run-001" / "request.json")
+    state = stored(folder / result["walk"]["result"]["path"])["states"][result["step"]["to_state"]]
+    after = folder / "walk" / state["export"]["path"]
+    per_quantity = result["tolerance"]["per_quantity"]
+    outcomes = {}
+    for size in range(1, len(searched)):
+        for chosen in combinations(searched, size):
+            run_folder = Path(tempfile.mkdtemp(dir=world, prefix="brute-"))
+            shutil.copyfile(folder / "elements.json", run_folder / "elements.json")
+            request = {**template, "run_id": run_folder.name,
+                       "changes": {**template["changes"], "enabled": list(chosen)}}
+            (run_folder / "request.json").write_bytes(document_bytes(request))
+            run = run_request(run_folder / "request.json", engine or ElementStub(), repositories=repositories or world)
+            reproduces = run.outcome == "succeeded" and judged(run.export_path, after, per_quantity)
+            outcomes[frozenset(chosen)] = (run.outcome, reproduces)
+    return outcomes
+
+
+def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositories: Path | None = None) -> dict:
+    """The result lists for every run the outcome brute force gives its set, runs no set twice and neither the
+    empty nor the full set, and its selected set reproduces and is 1-minimal."""
+    result = stored(folder / "isolate.result.json")
+    held = {element for entry in result["held"] for element in entry["elements"]}
+    searched = frozenset(element for element in result["elements"] if element not in held)
+    outcomes = brute_force(world, folder, engine, repositories)
+    sets = [frozenset(entry["elements"]) for entry in result["runs"]]
+    assert len(set(sets)) == len(sets) and frozenset() not in sets and searched not in sets
+    for entry in result["runs"]:
+        assert outcomes[frozenset(entry["elements"])] == (entry["outcome"], entry["reproduces"]), entry["run"]
+    selected = frozenset(result["selected"])
+    assert selected == searched or outcomes[selected][1]
+    for entry in result["without"]:
+        rest = selected - {entry["element"]}
+        assert not (outcomes[rest][1] if rest else False) and entry["reproduces"] is False
+    assert [entry["element"] for entry in result["without"]] == result["selected"]
+    return result
+
+
+def assert_isolation_folder_valid(folder: Path) -> dict:
+    """Every document validates and every reference resolves with its hash; the result holds no time and
+    references no run record."""
+    result = read_document(folder / "isolate.result.json", "localise.schema.json", "isolation_result")
+    record = read_document(folder / "isolate.run-record.json", RECORD_SCHEMA, "run_record")
+    assert record["procedure"] == {"type": "isolate"} and record["outcome"] == "minimal"
+    for entry in record["inputs"] + record["outputs"]:
+        assert sha256_file(folder / entry["artifact"]["path"]) == entry["artifact"]["sha256"], entry
+    assert [entry["role"] for entry in record["outputs"]] == (
+        ["change_manifest", "result"] + ["compare_result"] * sum("compare" in run for run in result["runs"])
+        + ["wall_times"])
+    for path in folder.rglob("*.json"):
+        for reference in references(stored(path)):
+            target = path.parent / reference["path"]
+            assert target.is_file() and sha256_file(target) == reference["sha256"], (path, reference["path"])
+    assert not schema_errors(stored(folder / "elements.json"), CHANGES_SCHEMA)
+    for entry in result["runs"]:
+        run_folder = folder / Path(entry["response"]["path"]).parent
+        assert run_folder.name == f"run-{entry['run']:03d}"
+        assert not schema_errors(stored(run_folder / "response.json"), RUN_SCHEMA)
+        assert (run_folder / "elements.json").read_bytes() == (folder / "elements.json").read_bytes()
+    text = (folder / "isolate.result.json").read_text("utf-8")
+    assert "run-record" not in text and "recorded_at" not in text and str(folder.parent) not in text
+    lines = (folder / "wall-times.csv").read_text("utf-8").splitlines()
+    assert lines[0] == "run_id,seconds" and [line.split(",")[0] for line in lines[1:]] == [
+        entry["run_id"] for entry in result["runs"]]
+    return result
+
+
+def references(node, found=None) -> list[dict]:
+    """Every artifact reference of a document outside the release identities."""
+    found = [] if found is None else found
+    if isinstance(node, dict):
+        if set(node) == {"path", "sha256"}:
+            found.append(node)
+        for key, value in node.items():
+            if key not in ("release", "releases"):
+                references(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            references(value, found)
+    return found
+
+
+# --- one cause among hunks ------------------------------------------------------------------
+
+# One hunk changes a comment, one the factor, and one a name nothing uses; the note has no class.
+CAUSE = {"rules.txt": rules_text(_2="filler_2 = 2  # a comment changed", _10="factor = 2", _20="filler_20 = 21"),
+         "notes.txt": "Another note.\n"}
+
+
+def test_one_hunk_among_three_is_selected_and_brute_force_agrees(world, monkeypatch, capsys):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"),
+                 "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    out = capsys.readouterr().out
+    # The walk folder, the records, and the history are only read.
+    assert {path: digest for path, digest in folder_hashes(world).items() if not path.startswith("isolate/")} == before
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    elements = [f"r1:rules.txt:{n}" for n in (1, 2, 3)]
+    assert result["elements"] == elements and result["selected"] == ["r1:rules.txt:2"]
+    # Both records hold the same points: the walk holds the input data, and no element is of its class.
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": []}]
+    assert result["levels"] == [{"units": [[e] for e in elements]}]
+    assert out.splitlines()[0] == "isolate: 1 of 3 elements selected; 3 subsets run"
+
+
+# --- sets that run only together, and runs that do not apply or fail ---------------------------
+
+# The factor reads a shift that its own revision changes: alone the factor is negative and every point fails.
+TOGETHER = {"rules.txt": rules_text(_10="factor = 3 + shift", _25="shift = -1")}
+# A parameter and a rule each carry a part of the deviation.
+INDEPENDENT = {"rules.txt": rules_text(_10="factor = 2"), "params.csv": PARAMS.replace("rate,0.01", "rate,0.02")}
+# The file lib/extra becomes the folder of lib/extra/one, which the factor reads: the addition names the deletion as
+# its prerequisite, and the rule without the addition names a name no rule defines.
+EXTRA = {"lib/extra": "bonus = 0\n"}
+BLOCKED = {"lib/extra": None, "lib/extra/one": "bonus = 1\n", "rules.txt": rules_text(_10="factor = 1 + bonus")}
+
+
+@pytest.mark.parametrize("revisions, selected, counts", [
+    ((TOGETHER,), ["r1:rules.txt:1", "r1:rules.txt:2"], {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}),
+    ((INDEPENDENT,), ["r1:params.csv:1", "r1:rules.txt:1"], {"succeeded": 2, "does_not_apply": 0, "fails_in_core": 0}),
+    ((EXTRA, BLOCKED), ["r2:lib/extra:1", "r2:lib/extra/one:1", "r2:rules.txt:1"],
+     {"succeeded": 3, "does_not_apply": 2, "fails_in_core": 1}),
+], ids=["a-name-another-hunk-defines", "two-independent-parts", "a-blocking-deletion"])
+def test_elements_that_reproduce_only_together_are_selected_together(world, revisions, selected, counts):
+    names = build_line(world, *revisions)
+    folder = walked(world, names[-2], names[-1])
+    done = run_isolate(world, folder, names[-1])
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert result == done.result
+    assert_brute_force_agrees(world, world / "isolate")
+    assert result["selected"] == selected and result["counts"] == counts
+    # Each selected element left out: the rest does not reproduce, and the run that shows it is named.
+    assert [entry["reproduces"] for entry in result["without"]] == [False] * len(selected)
+    assert all("run" in entry for entry in result["without"])
+    outcomes = {entry["outcome"] for entry in result["runs"]}
+    assert ("rejected" in outcomes) == bool(counts["does_not_apply"])
+
+
+def test_runs_that_do_not_apply_and_that_fail_in_the_core_are_counted_apart(world):
+    names = build_line(world, EXTRA, BLOCKED)
+    run_isolate(world, walked(world, names[-2], names[-1]), names[-1])
+    result = stored(world / "isolate" / "isolate.result.json")
+    by_set = {tuple(entry["elements"]): entry for entry in result["runs"]}
+    deletion, addition, rule = result["elements"]
+    assert by_set[(addition,)]["outcome"] == "rejected"  # combination rule 8: the deletion is not enabled
+    response = stored(world / "isolate" / by_set[(addition,)]["response"]["path"])
+    assert response["diagnostics"][0]["code"] == "unmet_prerequisite"
+    assert by_set[(deletion, rule)]["outcome"] == "error"  # the rule names a name no rule defines
+    assert all("compare" not in entry and not entry["reproduces"] for entry in result["runs"]
+               if entry["outcome"] != "succeeded")
+
+
+# A block of repeated lines three times: the revision changes the block in the middle and adds a file.
+BLOCK = "# head\n" + "# same\n" * 8 + "# tail\n"
+REPEATED = {"rules.txt": rules_text() + BLOCK * 3}
+TWICE = {"rules.txt": rules_text() + BLOCK + BLOCK.replace("# tail", "factor = 2") + BLOCK,
+         "lib/new": "unused_new = 1\n"}
+
+
+def test_a_hunk_of_repeated_lines_and_an_added_file_apply_at_their_places(world):
+    names = build_line(world, REPEATED, TWICE)
+    run_isolate(world, walked(world, names[-2], names[-1]), names[-1])
+    result = assert_brute_force_agrees(world, world / "isolate")
+    assert result["elements"] == ["r2:lib/new:1", "r2:rules.txt:1"] and result["selected"] == ["r2:rules.txt:1"]
+    manifest = stored(world / "isolate" / "elements.json")
+    assert manifest["changes"][1]["realisation"]["old"] == {"start": 47, "count": 7}
+
+
+# --- held kinds, selection ------------------------------------------------------------------
+
+
+def held_record(world: Path, name: str, data: str, engine) -> Path:
+    """The record of the folder ``name`` run on the points of the folder ``data``, as a regression run of it."""
+    references = StubEngine.references(world / name, name)[:1] + StubEngine.references(world / data, data)[1:]
+    return record_of(world, f"run-{name}-on-{data}", {"label": "N+1", "references": references}, engine)
+
+
+def record_of(world: Path, folder: str, identity: dict, engine, **members) -> Path:
+    from conftest import stub_request
+    request = stub_request(world, run_id=folder, release=identity, **members)
+    (world / folder).mkdir()
+    (world / folder / "request.json").write_bytes(document_bytes(request))
+    result = run_request(world / folder / "request.json", engine, repositories=world)
+    assert result.outcome == "succeeded", result.response
+    return result.record_path
+
+
+def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world):
+    """Both records run on the points of r0, so the walk holds the input data; r1 changes the points as well."""
+    names = build_line(world, {**CAUSE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    engine = ElementStub()
+    older = record(world, "r0", engine, label="N")
+    newer = held_record(world, "r1", "r0", engine)
+    done = walk(older, newer, world / "walk", engine, repositories=world)
+    assert done.attributed and done.result["held"][0]["not_shown"] == ["r1"]
+    run_isolate(world, world / "walk", "r1")
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": ["r1:points.csv:1"]}]
+    assert result["elements"] == ["r1:rules.txt:1", "r1:rules.txt:2", "r1:rules.txt:3", "r1:points.csv:1"]
+    assert result["selected"] == ["r1:rules.txt:2"]
+    assert all("r1:points.csv:1" not in entry["elements"] for entry in result["runs"])
+    for entry in result["runs"]:  # the release of the state before names the points of r0 and holds nothing
+        request = stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")
+        assert "hold" not in request["changes"] and request["release"] == {
+            "label": "N", "references": StubEngine.references(world / "r0", "r0")}
+    assert_brute_force_agrees(world, world / "isolate")
+
+
+def test_every_subset_runs_on_the_selection_of_the_folder(world):
+    names = build_line(world, CAUSE)
+    engine = ElementStub()
+    selection = {"mode": "subset", "model_point_ids": ["MP-A", "MP-B"]}
+    older = record(world, "r0", engine, label="N", selection=selection)
+    newer = record(world, "r1", engine, label="N+1", selection=selection)
+    assert walk(older, newer, world / "walk", engine, repositories=world).attributed
+    run_isolate(world, world / "walk", "r1")
+    result = assert_brute_force_agrees(world, world / "isolate")
+    assert result["runs"]
+    for entry in result["runs"]:
+        request = stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")
+        assert request["selection"] == selection and "target" not in request
+        response = stored(world / "isolate" / entry["response"]["path"])
+        assert [point["model_point_id"] for point in response["model_points"]] == ["MP-A", "MP-B"]
+
+
+def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
+    names = build_line(world, INDEPENDENT)
+    folder = walked(world, "r0", "r1")
+    engine = ElementStub()
+    done = isolate(folder, "r1", world / "isolate", engine, repositories=world)
+    runs = done.result["runs"]
+    assert engine.opened == len(runs) == len({frozenset(entry["elements"]) for entry in runs})
+    # The state after of the step is the walk's: its comparison is copied, and each kept comparison names it.
+    walk_result = stored(folder / "walk.result.json")
+    assert done.result["step"]["compare"]["result"] == {
+        "path": "walk/" + walk_result["steps"][0]["compare"]["result"]["path"],
+        "sha256": walk_result["steps"][0]["compare"]["result"]["sha256"]}
+    for entry in runs:
+        request = stored(world / "isolate" / Path(entry["compare"]["result"]["path"]).name.replace(
+            ".result.json", ".request.json"))
+        assert request["right"]["response"]["path"] == "walk/state-01/response.json"
+        assert request["left"]["response"]["path"] == entry["response"]["path"]
+
+
+@pytest.mark.parametrize("version", ["3.3", "3.4"])
+def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
+    from conftest import written_under
+    build_line(world, CAUSE)
+    with written_under(version):
+        folder = walked(world, "r0", "r1")
+    assert stored(folder / "walk.result.json")["contract_version"] == version
+    result = run_isolate(world, folder, "r1").result
+    assert result["contract_version"] == "3.5" and result["selected"] == ["r1:rules.txt:2"]
+    assert stored(world / "isolate" / "run-001" / "request.json")["contract_version"] == "3.5"
+
+
+# --- refusals --------------------------------------------------------------------------------
+
+
+class ElementVersioned(ElementStub):
+    """The element stub that records an engine version in the release of every state."""
+
+    version = "1"
+
+    def state_release(self, base, revision, hold, repositories):
+        identity = super().state_release(base, revision, hold, repositories)
+        return {**identity, "references": identity["references"] + [{"kind": "engine_version",
+                                                                      "value": self.version}]}
+
+
+def tamper(folder: Path) -> None:
+    path = folder / "state-01" / "results.csv"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n", 1))
+
+
+@pytest.mark.parametrize("case, code", [
+    ("two-revisions", "several_revisions"), ("no-deviation", "no_deviation"), ("wrong-hash", "walk_mismatch"),
+    ("other-engine", "walk_mismatch"), ("not-carried", "revision_not_carried"),
+])
+def test_a_refused_input_writes_nothing(world, monkeypatch, capsys, case, code):
+    if case == "two-revisions":  # the state of r1 does not run, so the step to r2 carries both revisions
+        build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")}, {"rules.txt": rules_text(_10="factor = 2")})
+        folder, revision = walked(world, "r0", "r2"), "r2"
+        assert stored(folder / "walk.result.json")["steps"][0]["revisions"] == ["r1", "r2"]
+    elif case == "no-deviation":
+        build_line(world, {"rules.txt": rules_text(_2="filler_2 = 2  # a comment changed")})
+        folder, revision = walked(world, "r0", "r1"), "r1"
+    elif case == "other-engine":
+        build_line(world, CAUSE)
+        engine = ElementVersioned()
+        older, newer = record(world, "r0", engine, label="N"), record(world, "r1", engine, label="N+1")
+        assert walk(older, newer, world / "walk", engine, repositories=world).attributed
+        folder, revision = world / "walk", "r1"
+    else:
+        build_line(world, CAUSE)
+        folder, revision = walked(world, "r0", "r1"), "r1" if case == "wrong-hash" else "r9"
+        if case == "wrong-hash":
+            tamper(folder)
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", revision, "--output", str(world / "isolate"),
+                 "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
+    assert folder_hashes(world) == before and not (world / "isolate").exists()
+
+
+def test_what_the_caller_names_wrongly_is_a_usage_error_and_writes_nothing(world, monkeypatch, capsys):
+    build_line(world, {"rules.txt": rules_text(_10="factor = nowhere")}, {"rules.txt": rules_text(_10="factor = 2")})
+    folder = walked(world, "r0", "r2")
+    monkeypatch.chdir(world)
+
+    def isolate_with(*options: str, output: Path = world / "isolate", engine: str = "test_isolate:ElementStub") -> int:
+        return main(["isolate", *options, "--output", str(output), "--repositories", str(world), "--engine", engine])
+
+    before = folder_hashes(world)
+    for options, message in (((str(folder), "--revision", "r"), "names 2 revisions of the manifest"),
+                             ((str(folder), "--revision", ""), "not by an empty text"),
+                             ((str(world / "r0"), "--revision", "r2"), "an isolation reads a walk folder")):
+        assert isolate_with(*options) == 2
+        assert message in capsys.readouterr().err
+    (world / "taken").mkdir()
+    assert isolate_with(str(folder), "--revision", "r2", output=world / "taken") == 2
+    assert "exists already" in capsys.readouterr().err
+    (world / "taken").rmdir()
+    assert folder_hashes(world) == before and not (world / "isolate").exists()
+
+
+class Unsplit(ElementStub):
+    """The element stub without the realisation type of an element."""
+
+    realisations = WalkStub.realisations
+
+
+def test_an_engine_that_does_not_split_a_revision_is_a_usage_error(world, monkeypatch, capsys):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"), "--repositories",
+                 str(world), "--engine", "test_isolate:Unsplit"]) == 2
+    assert "does not split a revision into elements" in capsys.readouterr().err
+    assert not (world / "isolate").exists()
+
+
+# --- the same bytes, and no line of a file --------------------------------------------------
+
+ISOLATE = ["-m", "degelmann.deltarecon", "isolate", "--engine", "test_isolate:ElementStub", "--engine-path",
+           str(ROOT / "tests")]
+
+
+def test_two_processes_write_the_same_result_bytes(world):
+    names = build_line(world, EXTRA, BLOCKED)
+    folder = walked(world, names[-2], names[-1])
+    for seed in ("1", "2"):
+        done = subprocess.run([sys.executable, *ISOLATE, str(folder), "--revision", names[-1], "--output",
+                               str(world / f"isolate-{seed}"), "--repositories", str(world)],
+                              cwd=ROOT, capture_output=True, text=True, env={**os.environ, "PYTHONHASHSEED": seed})
+        assert done.returncode == 0, done.stdout + done.stderr
+    first, second = world / "isolate-1", world / "isolate-2"
+    assert (first / "isolate.result.json").read_bytes() == (second / "isolate.result.json").read_bytes()
+    # The wall times are written beside the run records and nowhere else.
+    assert "seconds" not in (first / "isolate.result.json").read_text("utf-8")
+    one, two = folder_hashes(first), folder_hashes(second)
+    assert set(one) == set(two)
+    assert all(path == "wall-times.csv" or path.endswith("run-record.json")
+               or (path.endswith(".request.json") and "/" not in path) for path in one if one[path] != two[path])
+
+
+# Marked lines and identifiers that stand in no path; the factor reads a name another hunk defines.
+MARKED = {"rules.txt": rules_text(_2="zqmarkone = 3  # zqmarktwo", _10="factor = 2 + zqmarkthree * 0",
+                                  _20="zqmarkthree = 7", _28="zqmarkfour = 1")}
+
+
+def test_no_line_of_a_file_and_no_identifier_is_printed_or_written(world, monkeypatch, capsys):
+    names = build_line(world, MARKED)
+    folder = walked(world, "r0", "r1")
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"), "--repositories",
+                 str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    out = capsys.readouterr().out
+    result = stored(world / "isolate" / "isolate.result.json")
+    assert result["runs"] and result["counts"]["fails_in_core"]
+    marked = [line for line in MARKED["rules.txt"].splitlines() if "zqmark" in line]
+    for path in (world / "isolate").rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            assert not any(line.encode("utf-8") in data for line in marked), path
+    assert "zqmark" not in out and "zqmark" not in (world / "isolate" / "isolate.result.json").read_text("utf-8")
+
+
+# --- the reference model --------------------------------------------------------------------
+
+COMMENT_BEFORE, COMMENT_AFTER = "# This file is part of a modelx model.\n", "# This file is part of a modelx model, still.\n"
+
+
+@pytest.fixture(scope="module")
+def chain(tmp_path_factory):
+    """A throw-away clone with a base of two model points and one revision of three elements: a comment of the
+    code, the factor of the mortality, and the sum assured of the first model point; the records of both, a
+    regression record of the revision on the points of the base, and the records of both on the computation path
+    modelx and the first model point alone."""
+    from conftest import (MODEL_CODE, NEW_BUSINESS, POINT_TABLE, commit, edit_file, model_request, throwaway,
+                          write_files)
+    tmp = tmp_path_factory.mktemp("isolate-chain")
+    repositories, clone = throwaway(tmp)
+    lines = (clone / POINT_TABLE).read_text("utf-8").splitlines(keepends=True)
+    write_files(clone, {POINT_TABLE: lines[0] + lines[1] + lines[2]})
+    base = commit(clone, "Keep two model points")
+    edit_file(clone, MODEL_CODE, COMMENT_BEFORE, COMMENT_AFTER)
+    edit_file(clone, MODEL_CODE, "\nmort_be_factor = 1.0\n", "\nmort_be_factor = 0.9\n")
+    edit_file(clone, POINT_TABLE, f"\n1,{NEW_BUSINESS},35,M,N,300000.0,", f"\n1,{NEW_BUSINESS},35,M,N,400000.0,")
+    revision = commit(clone, "Change a comment, the mortality, and a sum assured")
+    records = {}
+    with pytest.MonkeyPatch.context() as patch:
+        for name, commit_name, options in (("older", base, {}), ("newer", revision, {}),
+                                            ("older-modelx", base, {"path": "modelx"}),
+                                            ("newer-modelx", revision, {"path": "modelx"})):
+            folder = tmp / name
+            ids = (NEW_BUSINESS,) if options else ()
+            model_request(patch, folder, *ids, revision=commit_name, repositories=repositories, run_id=f"run-{name}",
+                          path=options.get("path"))
+            assert main(["run", str(folder / "request.json"), "--repositories", str(repositories)]) == 0
+            records[name] = folder / "run-record.json"
+    assert main(["regression", str(records["older"]), "--revision", revision, "--repositories", str(repositories),
+                 "--output", str(tmp / "regression")]) == 1
+    records["regression"] = tmp / "regression" / "run" / "run-record.json"
+    for name, older, newer in (("walk", "older", "newer"), ("held", "older", "regression"),
+                               ("modelx", "older-modelx", "newer-modelx")):
+        assert main(["walk", str(records[older]), str(records[newer]), "--output", str(tmp / name),
+                     "--repositories", str(repositories)]) == 0
+    return {"tmp": tmp, "repositories": repositories, "clone": clone, "base": base, "revision": revision}
+
+
+def reference_isolate(chain, walk_name: str, output: str) -> dict:
+    tmp = chain["tmp"]
+    assert main(["isolate", str(tmp / walk_name), "--revision", chain["revision"][:12], "--output",
+                 str(tmp / output), "--repositories", str(chain["repositories"])]) == 0
+    return assert_isolation_folder_valid(tmp / output)
+
+
+def test_the_reference_model_selects_the_mortality_and_the_sum_assured(chain):
+    from conftest import MODEL_CODE, POINT_TABLE, clone_state
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    state = clone_state(chain["clone"])
+    result = reference_isolate(chain, "walk", "isolate")
+    revision = chain["revision"]
+    comment, mortality, points = f"{revision}:{MODEL_CODE}:1", f"{revision}:{MODEL_CODE}:2", f"{revision}:{POINT_TABLE}:1"
+    assert result["elements"] == [comment, mortality, points] and result["held"] == []
+    assert result["selected"] == [mortality, points]
+    assert_brute_force_agrees(chain["tmp"], chain["tmp"] / "isolate", ReferenceModel(1), chain["repositories"])
+    assert clone_state(chain["clone"]) == state
+
+
+def test_the_reference_model_holds_the_input_data_of_a_regression_pair(chain):
+    from conftest import MODEL_CODE, POINT_TABLE
+    result = reference_isolate(chain, "held", "isolate-held")
+    revision = chain["revision"]
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": [f"{revision}:{POINT_TABLE}:1"]}]
+    assert result["selected"] == [f"{revision}:{MODEL_CODE}:2"]
+    for entry in result["runs"]:  # the model point table of every subset run is that of the base
+        request = stored(chain["tmp"] / "isolate-held" / Path(entry["response"]["path"]).parent / "request.json")
+        values = {reference["kind"]: reference["value"] for reference in request["release"]["references"]}
+        assert values["input_data"].endswith(chain["base"]) and "hold" not in request["changes"]
+
+
+def test_the_reference_model_runs_every_subset_on_the_path_and_the_points_of_the_folder(chain):
+    from conftest import NEW_BUSINESS
+    from degelmann.deltarecon.engines.reference_model import engine_version
+    result = reference_isolate(chain, "modelx", "isolate-modelx")
+    assert result["runs"]
+    for entry in result["runs"]:
+        request = stored(chain["tmp"] / "isolate-modelx" / Path(entry["response"]["path"]).parent / "request.json")
+        assert request["selection"] == {"mode": "subset", "model_point_ids": [NEW_BUSINESS]}
+        assert {reference["value"] for reference in request["release"]["references"]
+                if reference["kind"] == "engine_version"} == {engine_version("modelx")}

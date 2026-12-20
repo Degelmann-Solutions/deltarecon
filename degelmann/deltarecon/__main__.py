@@ -16,6 +16,7 @@
         --walk runs/walk --output runs/search
     uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
         --label before --output runs/elements.json
+    uv run python -m degelmann.deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate
     uv run python -m degelmann.deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points
     uv run python -m degelmann.deltarecon breakdown runs/regression-n/compare.run-record.json \\
         --output runs/regression-n.breakdown.json
@@ -119,6 +120,21 @@ rejected with ``unknown_reference``; a revision that yields no element, a path w
 character, an added file that takes the place of a path left out, and an engine that does not
 offer the split are usage errors; nothing is written then.
 
+``isolate`` reads a walk folder, as ``search --walk`` reads it, and searches the revision ``--revision``
+names, by its full identifier or a prefix that names one revision of the walk's manifest, for a 1-minimal set
+of its elements that alone reproduces the step of the walk that carries it: the elements as ``elements`` cuts
+them, searched with ``ddmin``, each subset a full run of the state before the revision on the selection and the
+computation path of the walk's states, judged against the state after on every coordinate under the walk's
+tolerance profile. The states before and after are taken from the folder; a kind the walk holds is taken from
+the older record, and the elements of its classes are left out and named. It writes into the new folder
+``--output`` a copy of the walk in ``walk/``, ``elements.json``, ``run-<n>/`` per subset run, the comparison of
+every subset run that succeeded with the state after, ``wall-times.csv``, ``isolate.result.json``, and
+``isolate.run-record.json``, and prints the step, each run, and the selected element ids; it prints and stores
+no line of a file. A walk folder that does not fit is refused with ``walk_mismatch`` or
+``walk_not_attributed``, a revision no step carries with ``revision_not_carried``, a step of several revisions
+with ``several_revisions``, and one that contributes to nothing with ``no_deviation``; a prefix of several
+revisions and an engine that does not split a revision are usage errors; nothing is written then.
+
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
 ``--output``: one CSV file per table, ``<table>.csv``, a copy of the run's response under the name its
@@ -163,7 +179,7 @@ a response that is not the succeeded run the result names for its side (``respon
 a deviating model point that not both responses name (``uncompared_model_point``), found before the
 engine is asked for a table. Nothing is written then.
 
-``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
+``run``, ``replay``, ``regression``, ``walk``, ``search``, and ``isolate`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
 computes with single-threaded BLAS. The count changes no byte of any document and is not
@@ -189,7 +205,7 @@ with ``de`` or ``German``, else English. It exits with 0 when every step has its
 1 when one has another (the demo prints the output of that step and stops), 2 when the folder
 exists already, and 130 when it is interrupted.
 
-``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, ``elements``,
+``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, ``elements``, ``isolate``,
 ``model-points``, and ``breakdown`` load the engine class ``--engine MODULE:CLASS`` names, else the one the environment
 variable ``DELTARECON_ENGINE`` names, else
 ``degelmann.deltarecon.engines.reference_model:ReferenceModel``, the reference model.
@@ -232,19 +248,20 @@ directory; neither the option nor the variable moves them.
 Exit status: 0 for a succeeded run, a reproduced replay, a comparison or a regression run
 without deviation, a written request, a written manifest, written model point tables, a written
 breakdown, or a walk that attributes every
-revision, also with findings of intermediate states, or a search whose two ends ran and are
-reproduced, also with missed contributions; 1 for a failed or rejected
+revision, also with findings of intermediate states, a search whose two ends ran and are
+reproduced, also with missed contributions, or an isolation that selects a set; 1 for a failed or rejected
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
 comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
 manifest that cannot be derived, a revision without a state before it, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
-search that is refused or stops, a request or a split of a stage the engine does not declare,
+search that is refused or stops, an isolation that is refused, a request or a split of a stage the engine
+does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
 cannot start, for example because an output exists already, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
-no element, the history of the clone is cut off, or the engine does not give model point tables or
+no element, the revision of an isolation is a prefix of several revisions, the engine does not split a revision, the history of the clone is cut off, or the engine does not give model point tables or
 gives faulty ones.
 """
 from __future__ import annotations
@@ -261,6 +278,7 @@ from .documents import Rejection
 from .compare import CompareResult, compare
 from .derive import derive, derive_elements
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
+from .isolate import isolate
 from .search import TARGET_ONLY, search
 from .walk import walk
 from .regression import read_regression_input, regression
@@ -666,6 +684,45 @@ def command_search(args) -> int:
     return 0 if done.searched else 1
 
 
+OUTCOME_WORDS = {"succeeded": "succeeded", "rejected": "does not apply", "failed": "fails in the core",
+                 "error": "fails in the core"}
+
+
+def command_isolate(args) -> int:
+    try:
+        done = isolate(Path(args.folder), args.revision, Path(args.output), state_engine(args), args.repositories)
+    except Rejection as rejection:  # refused before the first run; nothing is written
+        print("isolate: rejected")
+        print_diagnostic(rejection.diagnostic())
+        return 1
+    result = done.result
+    step = result["step"]
+    # Ids only: an element id names its revision, its path, and its number, and no line of a file.
+    say(f"isolate: {len(result['selected'])} of {len(result['elements'])} elements selected; "
+        f"{len(result['runs'])} subsets run")
+    say(f"walk {result['walk']['walk_id']}, step {step['from_state']} to {step['to_state']}: {step['revision']}")
+    left_out = sum(len(entry["elements"]) for entry in result["held"])
+    say(f"elements: {len(result['elements']) - left_out} searched")
+    for entry in result["held"]:
+        say(f"held: {entry['kind']}; {len(entry['elements'])} elements left out")
+        for element in entry["elements"]:
+            say(f"  {element}")
+    for number, level in enumerate(result["levels"], start=1):
+        say(f"level {number}: {len(level['units'])} units")
+    for entry in result["runs"]:
+        count = len(entry["elements"])
+        say(f"run {entry['run']}: {count} element{'' if count == 1 else 's'}, {OUTCOME_WORDS[entry['outcome']]}, "
+            f"{'reproduces' if entry['reproduces'] else 'does not reproduce'}")
+    say("selected:")
+    for element in result["selected"]:
+        say(f"  {element}")
+    counts = result["counts"]
+    say(f"runs: {counts['succeeded']} succeeded, {counts['does_not_apply']} do not apply, "
+        f"{counts['fails_in_core']} fail in the core")
+    say(f"isolation result: {os.path.relpath(done.result_path)}")
+    return 0
+
+
 def command_quickstart(args) -> int:
     return quickstart.quickstart(args.lang or quickstart.system_language(), not args.no_pause, args.repositories,
                                  command=main)
@@ -779,6 +836,15 @@ def main(argv: list[str] | None = None) -> int:
                              "needs a narrowed target: --quantity for a proper subset of the quantities, or --periods")
     halver.set_defaults(handler=command_search)
 
+    isolator = commands.add_parser("isolate", help="search one revision of a walk step for a 1-minimal set of its "
+                                                   "elements that reproduces the step")
+    isolator.add_argument("folder", help="a walk folder")
+    isolator.add_argument("--revision", required=True, metavar="REVISION",
+                          help="the revision, by its full identifier or a prefix that names one revision of the "
+                               "manifest of the folder")
+    isolator.add_argument("--output", required=True, help="the folder to write; it must not exist")
+    isolator.set_defaults(handler=command_isolate)
+
     guided = commands.add_parser("quickstart", help="the guided quick start: run and explain the quick start "
                                                     "step by step")
     guided.add_argument("--no-pause", action="store_true", help="do not wait for Enter before each step")
@@ -791,12 +857,12 @@ def main(argv: list[str] | None = None) -> int:
                              help="tolerance profile, JSON in the form of the tolerance member of a "
                                   "compare request; without it the comparison is exact")
 
-    for command in (run, again, regress, stepper, halver):
+    for command in (run, again, regress, stepper, halver, isolator):
         command.add_argument("--workers", type=worker_option, metavar="N",
                              help="the number of worker processes that project the model points of a "
                                   f"state (default: {WORKERS_VARIABLE}, else one per processor)")
 
-    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, isolator):
         command.add_argument("--engine", metavar="MODULE:CLASS",
                              help="the engine class to load (default: the one "
                                   f"{ENGINE_VARIABLE} names, else the reference model)")
@@ -813,7 +879,8 @@ def main(argv: list[str] | None = None) -> int:
                                   "release names: export, through the modelx export of the model (default), "
                                   "or modelx, through modelx itself; a run never falls back to the other")
 
-    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, guided):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, isolator,
+                    guided):
         command.add_argument("--repositories", metavar="DIR",
                              help="folder that holds what the engine restores a release from; for the "
                                   "reference model, the folder that holds the clone of the reference model "

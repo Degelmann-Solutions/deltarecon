@@ -4,11 +4,17 @@ Version 3 of the stage contracts, see [README.md](README.md). The localise
 contract fixes procedures of the tool that are built on the run, the changes,
 and the compare contracts: the walk, which attributes the deviation between two
 recorded results to the revisions between them, and its document, the walk
-result; and the search, which finds the contributing revisions with fewer runs by
-halving the history, and its document, the search result.
-It is no stage contract. No engine implements it; a walk and a search call an
-engine only through the run contract. The walk is the reference result; a search
-never replaces it.
+result; the search, which finds the contributing revisions with fewer runs by
+halving the history, and its document, the search result; and, since 3.5, the
+isolation, which searches the elements of one revision that a step of a walk
+carries for a set that alone reproduces the step, and its document, the
+isolation result.
+It is no stage contract. No engine implements it; a walk, a search, and an
+isolation run states only through the run contract, and an isolation takes the
+elements of a revision as the writer of the
+[revision-element profile](changes.md#revision-element-profile) cuts them. The
+walk is the reference result; a search never replaces it, and an isolation names
+which elements of one of its revisions carry a step.
 
 Schema: [schemas/localise.schema.json](schemas/localise.schema.json).
 
@@ -631,3 +637,230 @@ result, and every compare result the search kept, as outputs; and the release
 identities of the older and the newer result, in this order. Under `reuse_walk`
 or `target_only` it names the switches that were on in `switches`, see
 [run.md](run.md#run-record). A target view is no run and is not listed.
+
+## Isolation
+
+Since 3.5. The isolation, the search within a revision, starts from a step of a
+walk that carries one revision and searches the elements of that revision, see
+[changes.md](changes.md#revision-element-profile), for a set that alone
+reproduces the step and that no longer reproduces without any one of its
+elements: a **1-minimal** set. It selects among the elements as they are cut,
+names them by id, and writes no line of a file. The walk stays the reference
+result.
+
+### Input of an isolation
+
+An isolation reads a walk folder, see
+[Reader rules of a walk folder](#reader-rules-of-a-walk-folder), and is given one
+revision: its full identifier, or a prefix that names one revision of the
+manifest of the walk and no other. A folder that holds no walk result and a
+prefix of several revisions are faults of the call: nothing runs and nothing is
+written. A walk folder written under an earlier version the reader reads is read
+as a search checked against a walk reads it. The step that carries the
+revision leads from the **state before** the revision to the **state after** it.
+The isolation takes both states from the folder; neither runs again.
+
+### Before the first subset run
+
+The isolation checks, in this order, and refuses with the diagnostic named here.
+Nothing runs and nothing is written:
+
+1. The copies of the two recorded runs in the folder, which the run record of
+   the walk lists as `older_record` and `newer_record`, pass the checks of
+   [Before the first run](#before-the-first-run), with the tolerance file the
+   record lists, and with their diagnostics. A run record of the walk that
+   cannot be read, that does not list each copy once and a tolerance file at most
+   once, or that lists a file the folder does not hold, is `walk_mismatch`.
+2. The folder passes the reader rules of a walk folder and the
+   [environment rule](#same-environment): otherwise `walk_not_attributed` or
+   `walk_mismatch`, as for a search checked against a walk.
+3. A step of the walk carries the revision; otherwise `revision_not_carried`,
+   also for a name that is no revision of the manifest. The step carries no
+   other revision; otherwise `several_revisions`. The step contributes to a
+   quantity; otherwise `no_deviation`, since the state before already
+   reproduces it.
+4. The engine splits the revision into its elements against the revision before
+   it on the main line, as the writer of the
+   [revision-element profile](changes.md#revision-element-profile) does. An
+   engine that does not split a revision, and a revision whose elements are all
+   left out for held kinds, see [Subset runs](#subset-runs), are faults of the
+   call.
+5. The engine resolves the release identity of the subset runs, see rule 4 of
+   [README.md](README.md#release-identity).
+
+### Subset runs
+
+A **subset** is a set of the elements of the revision. Every subset the
+isolation judges is one run of the run contract:
+
+- Its request names the release identity of the state before the revision as the
+  present engine records it: the state after the revision before it, or the
+  older release when the step leads from state 0, on the computation path of the
+  older result, with the held kinds taken from the older release, and with the
+  label of the older result.
+- It enables the elements of the subset, in manifest order, from the manifest of
+  the elements of the revision, whose `base_release` is that label, and names
+  nothing in `changes.hold`.
+- It selects what the two recorded results select, and names no target: every
+  subset run is a full run.
+
+A kind the walk holds, see [Held and moving kinds](#held-and-moving-kinds), is
+taken from the older release by the release identity of the request itself, as
+every state of the walk takes it; reader rule 12 of
+[changes.md](changes.md#revision-profile) allows `changes.hold` only with an
+enabled revision. The elements of the classes that carry a held kind are left out
+of every subset and named in the result, so that reader rule 13 never meets a
+file of those classes.
+
+The run of subset n has the run id `<isolation_id>-run-<n>` and runs in the
+folder `run-<n>` of the isolation, n written with at least three digits, for
+example `run-001`, which holds a copy of the manifest of the elements.
+
+### Judgement of a subset
+
+A subset run that succeeded **reproduces** when it agrees with the state after:
+compared under the tolerance profile of the walk, the subset run as the left side
+and the state after as the right side, restricted to the target as an interval of
+a search is judged, see [Halving](#halving), it differs for no quantity of the
+target. The target of a walk is every coordinate.
+
+- A subset run that ends `rejected` **does not apply**: for example an added file
+  enabled without the deletion that blocks its path, which combination rule 8 of
+  [changes.md](changes.md#combination-rules) refuses.
+- A subset run that ends `failed` or `error` **fails in the core**: for example a
+  part of the code that reads a name another element defines.
+- Neither reproduces. Both are counted apart from the runs that succeeded.
+- The empty subset is the state before: it does not reproduce, since the step
+  contributes. The full subset, every element that is not left out, is the state
+  after: it reproduces. Neither runs.
+
+For every subset run that succeeded, the isolation keeps the comparison of the
+subset run with the state after as evidence: the two full runs under the
+tolerance profile of the walk, at the root of the folder as `run-<n>.compare.*`,
+with the compare id `<isolation_id>-run-<n>-check`. The state after is named by
+its response and run record in the copy of the walk.
+
+### Delta debugging
+
+The isolation searches with `ddmin` as Zeller and Hildebrandt published it in
+2002 ("Simplifying and Isolating Failure-Inducing Input", IEEE Transactions on
+Software Engineering 28(2)), over a list of **units**: here every element that
+is not left out, each a unit of its own, in manifest order. A list of units is
+judged by the subset of their elements. The search starts from the full list,
+which reproduces, as ddmin(c, 2):
+
+- A list c of one unit is returned.
+- c is cut into n parts: part i, for i from 0 to n - 1, holds the units of c from
+  position i·|c|/n up to position (i + 1)·|c|/n, both rounded down, the second
+  one excluded.
+- When a part reproduces, the parts judged in order, the search goes on with
+  ddmin(part, 2).
+- Otherwise, when a complement reproduces, c without one part, the complements
+  judged in the order of their parts, with ddmin(complement, max(n - 1, 2)).
+- Otherwise, when n < |c|, with ddmin(c, min(2n, |c|)).
+- Otherwise c is returned.
+
+Each subset is judged once: the isolation keeps the outcome of every subset by
+its set of elements, and a subset known before does not run again. The empty and
+the full subset are known without a run. The **selected** set holds the elements
+of the units ddmin returns. When ddmin ends, the isolation judges the selected
+set without each one of its elements, from the kept outcomes or by a run. The
+selected set reproduces, and without any one of its elements it no longer does.
+
+## Isolation result
+
+```json
+{
+  "document": "isolation_result",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "isolation_id": "isolate-walk-run-n-run-n1-1",
+  "walk": { "walk_id": "walk-run-n-run-n1", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
+  "step": { "from_state": 0, "to_state": 1, "revision": "909eeec…", "compare": { "result": { "path": "walk/step-01.compare.result.json", "sha256": "…" }, "deviations": { "path": "walk/step-01.compare.deviations.csv", "sha256": "…" } } },
+  "tolerance": { "per_quantity": {} },
+  "target": { "quantities": ["Anzahl Verträge", "Bruttobeitrag", "…"] },
+  "manifest": { "path": "elements.json", "sha256": "…" },
+  "held": [],
+  "elements": ["909eeec…:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1", "909eeec…:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"],
+  "levels": [ { "units": [["909eeec…:…/__init__.py:1"], ["909eeec…:…/__init__.py:2"]] } ],
+  "runs": [
+    { "run": 1, "run_id": "isolate-walk-run-n-run-n1-1-run-1", "elements": ["909eeec…:…/__init__.py:1"], "outcome": "failed", "reproduces": false, "response": { "path": "run-001/response.json", "sha256": "…" } },
+    { "run": 2, "run_id": "isolate-walk-run-n-run-n1-1-run-2", "elements": ["909eeec…:…/__init__.py:2"], "outcome": "succeeded", "reproduces": false, "response": { "path": "run-002/response.json", "sha256": "…" }, "compare": { "result": { "path": "run-002.compare.result.json", "sha256": "…" }, "deviations": { "path": "run-002.compare.deviations.csv", "sha256": "…" } } }
+  ],
+  "selected": ["909eeec…:…/__init__.py:1", "909eeec…:…/__init__.py:2"],
+  "without": [ { "element": "909eeec…:…/__init__.py:1", "reproduces": false, "run": 2 }, { "element": "909eeec…:…/__init__.py:2", "reproduces": false, "run": 1 } ],
+  "counts": { "succeeded": 1, "does_not_apply": 0, "fails_in_core": 1 }
+}
+```
+
+The block is shortened: `"…"` stands for hashes, the rest of a revision
+identifier or a path, and further quantities.
+[examples/isolate/](examples/isolate/) holds the isolation result of one
+revision of a demonstration history, computed on two synthetic model points: the
+revision adds a fixed charge to the premium in two elements of one file, and the
+first reads the name the second defines. Alone the first fails in the core and
+the second does not reproduce, so both are selected. The example holds the
+documents the result references, the copied walk among them; the requests, the
+run records, the copies of the recorded runs, and the wall times are left out.
+
+| Member | Meaning |
+|---|---|
+| `isolation_id` | `isolate-<walk_id>-<k>`, where k is the state the step leads to. |
+| `walk` | The `walk_id` of the walk and the copied walk result `walk/walk.result.json`, by artifact reference. |
+| `step` | The step that carries the revision: `from_state`, `to_state`, the `revision`, and its comparison in the copy of the walk. |
+| `tolerance` | The tolerance profile of the walk, in the form of [compare.md](compare.md#compare-request). |
+| `target` | The target the subsets are judged on, in the form of the target of a [search result](#search-result): for a walk every quantity of the older recorded response, without periods. |
+| `manifest` | The manifest of the elements of the revision, `elements.json`, by artifact reference. |
+| `held` | Per kind the walk holds: `kind`, the `classes` that carry it as the engine declares them, and the `elements` of these classes, which no subset holds. |
+| `elements` | Every element of the revision: those searched, in the order the search used, then those left out, in manifest order. |
+| `levels` | The levels of the search, each with the `units` it started from, each unit by the ids of its elements. |
+| `runs` | Every subset run, in run order: its number `run`, its `run_id`, the `elements` it enables, the `outcome` of its run, whether it `reproduces`, its `response`, and for the outcome `succeeded` its comparison with the state after, `compare`. |
+| `selected` | The selected set, by element id. |
+| `without` | Per selected element: the `element`, whether the selected set without it `reproduces`, and the `run` of that subset, absent for the empty subset. |
+| `counts` | The subset runs that `succeeded`, those that do not apply, `does_not_apply`, and those that fail in the core, `fails_in_core`. |
+
+The isolation result references the copied walk result, the manifest of the
+elements, the comparison of the step in the copy, the response of every subset
+run, and the comparison of every subset run that succeeded. It references no run
+record and holds no time, so the same walk folder, the same revision, and the
+same history give the same isolation result, byte for byte.
+
+Orders:
+
+- `elements`: the searched elements in the order the search used, which is
+  manifest order, then the elements left out, in manifest order.
+- `held` by kind, by Unicode code point; `classes` in the order `data`,
+  `parameter`, `code`; their `elements` in manifest order.
+- `runs` in the order they ran; the `elements` of a run, `selected`, and `without`
+  in manifest order.
+
+Schema assertions: every member above is present; `contract_version` is `3.5`, and
+no other version; `elements`, `selected`, the elements of a run, and every unit
+hold at least one id, and no id twice; `levels` holds at least one level, a level
+at least one unit; a run has a comparison exactly when its outcome is
+`succeeded`, and a run without that outcome does not reproduce.
+
+## Run record of an isolation
+
+An isolation writes a run record with the procedure type `isolate`, see
+[run.md](run.md#run-record). Its outcome is `minimal`. An isolation that is
+refused before the first subset run writes no record. It lists the copied walk
+result as its input `walk_result`; the manifest of the elements as
+`change_manifest`, the isolation result as `result`, every comparison it kept as
+`compare_result`, and the wall times as `wall_times`, as outputs; and the release
+identities of the older and the newer result, in this order.
+
+The **wall times** are the file `wall-times.csv` at the root of the folder, under
+the [CSV profile](README.md#csv-profile): the header `run_id,seconds`, then one
+row per subset run in run order, with its run id and the seconds it took on a
+monotonic clock, in the writer form of the [number format](README.md#number-format).
+It is the only file of the isolation that holds a time; the isolation result
+holds none.
+
+The folder of an isolation holds `walk/`, byte copies of the walk folder as a
+search checked against a walk copies it, see [Search result](#search-result), so
+that every reference of the copied walk resolves inside the folder;
+`elements.json`; one folder `run-<n>/` per subset run with its request, its copy
+of the manifest, its response, its export when it succeeded, and its run record;
+at the root the comparisons it kept, `run-<n>.compare.*`; `wall-times.csv`;
+`isolate.result.json` and `isolate.run-record.json`.

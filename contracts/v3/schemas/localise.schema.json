@@ -1,11 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "localise.schema.json",
-  "title": "Stage contracts version 3: walk result and search result",
-  "properties": { "document": { "enum": ["walk_result", "search_result"] } },
+  "title": "Stage contracts version 3: walk result, search result, and isolation result",
+  "properties": { "document": { "enum": ["walk_result", "search_result", "isolation_result"] } },
   "if": { "properties": { "document": { "const": "walk_result" } } },
   "then": { "$ref": "#/$defs/walk_result" },
-  "else": { "$ref": "#/$defs/search_result" },
+  "else": {
+    "if": { "properties": { "document": { "const": "search_result" } } },
+    "then": { "$ref": "#/$defs/search_result" },
+    "else": { "$ref": "#/$defs/isolation_result" }
+  },
   "$defs": {
     "state_number": {
       "description": "The number of a state: 0 is the older release, k the state after the k-th revision of the manifest.",
@@ -325,6 +329,136 @@
         "findings": {
           "type": "array",
           "items": { "$ref": "#/$defs/search_finding" }
+        }
+      }
+    },
+    "element_ids": {
+      "description": "Element ids of one manifest of the elements of a revision, each once.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/id" }
+    },
+    "isolation_run": {
+      "description": "One subset run of an isolation: its elements, the outcome of its run, whether it reproduces the state after the revision, its response, and for the outcome succeeded its comparison with the state after.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "run_id", "elements", "outcome", "reproduces", "response"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "run_id": { "$ref": "common.schema.json#/$defs/id" },
+        "elements": { "allOf": [{ "$ref": "#/$defs/element_ids" }, { "minItems": 1 }] },
+        "outcome": { "enum": ["succeeded", "failed", "error", "rejected"] },
+        "reproduces": { "type": "boolean" },
+        "response": { "$ref": "common.schema.json#/$defs/artifact" },
+        "compare": { "$ref": "#/$defs/compare_reference" }
+      },
+      "if": { "properties": { "outcome": { "const": "succeeded" } } },
+      "then": { "required": ["compare"] },
+      "else": { "not": { "required": ["compare"] }, "properties": { "reproduces": { "const": false } } }
+    },
+    "isolation_result": {
+      "description": "The result of an isolation, the search within one revision a step of a walk carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of version 3.5 only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document", "contract_version", "stage", "isolation_id", "walk", "step", "tolerance", "target",
+        "manifest", "held", "elements", "levels", "runs", "selected", "without", "counts"
+      ],
+      "properties": {
+        "document": { "const": "isolation_result" },
+        "contract_version": { "const": "3.5" },
+        "stage": { "$ref": "common.schema.json#/$defs/stage" },
+        "isolation_id": { "$ref": "common.schema.json#/$defs/id" },
+        "walk": {
+          "description": "The walk the isolation started from: its id and the copied walk result.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["walk_id", "result"],
+          "properties": {
+            "walk_id": { "$ref": "common.schema.json#/$defs/id" },
+            "result": { "$ref": "common.schema.json#/$defs/artifact" }
+          }
+        },
+        "step": {
+          "description": "The step that carries the revision: its two states, the revision, and its comparison in the copy.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from_state", "to_state", "revision", "compare"],
+          "properties": {
+            "from_state": { "$ref": "#/$defs/state_number" },
+            "to_state": { "$ref": "#/$defs/state_number" },
+            "revision": { "$ref": "common.schema.json#/$defs/id" },
+            "compare": { "$ref": "#/$defs/compare_reference" }
+          }
+        },
+        "tolerance": { "$ref": "compare.schema.json#/$defs/tolerance" },
+        "target": { "$ref": "common.schema.json#/$defs/target" },
+        "manifest": { "$ref": "common.schema.json#/$defs/artifact" },
+        "held": {
+          "type": "array",
+          "items": {
+            "description": "A kind the folder holds, the classes that carry it, and the elements of these classes, left out of every subset.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "classes", "elements"],
+            "properties": {
+              "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "classes": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "$ref": "changes.schema.json#/$defs/change_class" }
+              },
+              "elements": { "$ref": "#/$defs/element_ids" }
+            }
+          }
+        },
+        "elements": { "allOf": [{ "$ref": "#/$defs/element_ids" }, { "minItems": 1 }] },
+        "levels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "One level of the search: the units it started from, each by the ids of its elements.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["units"],
+            "properties": {
+              "units": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "allOf": [{ "$ref": "#/$defs/element_ids" }, { "minItems": 1 }] }
+              }
+            }
+          }
+        },
+        "runs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/isolation_run" }
+        },
+        "selected": { "allOf": [{ "$ref": "#/$defs/element_ids" }, { "minItems": 1 }] },
+        "without": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "One selected element and the outcome of the selected set without it: whether it reproduces, and its run, absent for the empty set.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["element", "reproduces"],
+            "properties": {
+              "element": { "$ref": "common.schema.json#/$defs/id" },
+              "reproduces": { "type": "boolean" },
+              "run": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["succeeded", "does_not_apply", "fails_in_core"],
+          "properties": {
+            "succeeded": { "type": "integer", "minimum": 0 },
+            "does_not_apply": { "type": "integer", "minimum": 0 },
+            "fails_in_core": { "type": "integer", "minimum": 0 }
+          }
         }
       }
     },

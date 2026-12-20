@@ -1,0 +1,51 @@
+{
+  "document": "change_manifest",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "manifest_id": "elements-6a117fc70a8ce6c06897eccdf8497cf2d9b1407f-909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+  "base_release": "N",
+  "changes": [
+    {
+      "id": "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+      "class": "code",
+      "description": "risikolebensversicherung/RLV_DE_S/Projection/__init__.py: lines 1213 to 1223 before, lines 1213 to 1227 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+        "path": "risikolebensversicherung/RLV_DE_S/Projection/__init__.py",
+        "old": {
+          "start": 1213,
+          "count": 11
+        },
+        "new": {
+          "start": 1213,
+          "count": 15
+        }
+      }
+    },
+    {
+      "id": "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2",
+      "class": "code",
+      "description": "risikolebensversicherung/RLV_DE_S/Projection/__init__.py: lines 2181 to 2184 before, lines 2185 to 2190 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+        "path": "risikolebensversicherung/RLV_DE_S/Projection/__init__.py",
+        "old": {
+          "start": 2181,
+          "count": 4
+        },
+        "new": {
+          "start": 2185,
+          "count": 6
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "document": "walk_result",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "walk_id": "walk-run-n-run-n1",
+  "manifest": {
+    "path": "changes.json",
+    "sha256": "e4288229c3811fe3d78e0f1acdc02c471795a5e05097b445cf30cd038fbf0f93"
+  },
+  "older": {
+    "run_id": "run-n",
+    "release_label": "N"
+  },
+  "newer": {
+    "run_id": "run-n1",
+    "release_label": "N+1"
+  },
+  "tolerance": {
+    "per_quantity": {}
+  },
+  "held": [],
+  "remainder": [],
+  "ends": {
+    "zero": {
+      "state": 0,
+      "outcome": "reproduced"
+    },
+    "n": {
+      "state": 1,
+      "outcome": "reproduced"
+    }
+  },
+  "states": [
+    {
+      "state": 0,
+      "run_id": "walk-run-n-run-n1-state-0",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-00/response.json",
+        "sha256": "f271f35991b5a3a682d8678b5fc43460ded54a649dccbc2ae82d8227a90856d9"
+      },
+      "export": {
+        "path": "state-00/results.csv",
+        "sha256": "2cf54921d54c1861643bd82dcf41fb9c8151fa5b4b596ec583ca41bd84549fa1"
+      }
+    },
+    {
+      "state": 1,
+      "revision": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+      "run_id": "walk-run-n-run-n1-state-1",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-01/response.json",
+        "sha256": "392174d4f6ce79584719146e1ccce16de12d43be63c0e3987072402e4f6217bc"
+      },
+      "export": {
+        "path": "state-01/results.csv",
+        "sha256": "7a00040ac29df5bfdc4dbdf8ca2cccf0a497ac30e49d0bd637df7dd2ea1572b4"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "from_state": 0,
+      "to_state": 1,
+      "revisions": [
+        "909eeec61bb0ff7e89862986f2fad517ce7cca7d"
+      ],
+      "compare": {
+        "result": {
+          "path": "step-01.compare.result.json",
+          "sha256": "44adcc02443d9c2b23463f190834bd5a3993bac65f670e129d1040be78348802"
+        },
+        "deviations": {
+          "path": "step-01.compare.deviations.csv",
+          "sha256": "2f3a8ea0f5dde4b3ffcd497ab6fe3f45270f3b5f11eb345f21a6575b35359c3b"
+        }
+      },
+      "contributions": [
+        {
+          "quantity": "Anzahl Verträge",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Bruttobeitrag",
+          "contributes": true,
+          "sum": 0.012323916513253153,
+          "absolute_sum": 0.012323916513253153,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Bruttobeitrag",
+            "deviating_model_points": 2,
+            "deviating_coordinates": 14,
+            "right_above_left": 14,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_increase": {
+              "model_point_id": "RLV-000018",
+              "period": 0,
+              "absolute": 0.0030449999999859756,
+              "relative": 1.9011011874836494e-05
+            }
+          }
+        },
+        {
+          "quantity": "Zahlbeitrag",
+          "contributes": true,
+          "sum": 0.012323916513452104,
+          "absolute_sum": 0.012323916513452104,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Zahlbeitrag",
+            "deviating_model_points": 2,
+            "deviating_coordinates": 14,
+            "right_above_left": 14,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_increase": {
+              "model_point_id": "RLV-000018",
+              "period": 0,
+              "absolute": 0.0030449999999859756,
+              "relative": 2.794270072699032e-05
+            }
+          }
+        },
+        {
+          "quantity": "Beitragsverrechnung",
+          "contributes": true,
+          "sum": -1.7053025658242404e-13,
+          "absolute_sum": 1.7053025658242404e-13,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Beitragsverrechnung",
+            "deviating_model_points": 1,
+            "deviating_coordinates": 12,
+            "right_above_left": 0,
+            "right_below_left": 12,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_decrease": {
+              "model_point_id": "RLV-000045",
+              "period": 0,
+              "absolute": -1.4210854715202004e-14,
+              "relative": -2.052522731458019e-16
+            }
+          }
+        },
+        {
+          "quantity": "garantierte Todesfallleistung",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "garantierter Rückkaufswert",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "garantierte Erlebensfallleistung",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Kosten 2. Ordnung ohne Provisionen",
+          "contributes": true,
+          "sum": 0.0004313370779662762,
+          "absolute_sum": 0.0004313370779662762,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Kosten 2. Ordnung ohne Provisionen",
+            "deviating_model_points": 2,
+            "deviating_coordinates": 14,
+            "right_above_left": 14,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_increase": {
+              "model_point_id": "RLV-000018",
+              "period": 0,
+              "absolute": 0.00010657500000021969,
+              "relative": 8.804849862118194e-06
+            }
+          }
+        },
+        {
+          "quantity": "Provisionen",
+          "contributes": true,
+          "sum": 9.859133210832205e-05,
+          "absolute_sum": 9.859133210832205e-05,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Provisionen",
+            "deviating_model_points": 2,
+            "deviating_coordinates": 14,
+            "right_above_left": 14,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_increase": {
+              "model_point_id": "RLV-000018",
+              "period": 0,
+              "absolute": 2.4359999999834514e-05,
+              "relative": 2.794270072692919e-05
+            }
+          }
+        },
+        {
+          "quantity": "Netto-Cashflow",
+          "contributes": true,
+          "sum": 0.011793988103363517,
+          "absolute_sum": 0.011793988103363517,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Netto-Cashflow",
+            "deviating_model_points": 2,
+            "deviating_coordinates": 14,
+            "right_above_left": 14,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 11,
+            "largest_increase": {
+              "model_point_id": "RLV-000018",
+              "period": 0,
+              "absolute": 0.002914064999984589,
+              "relative": 3.468951243744117e-05
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "totals": [
+    {
+      "quantity": "Anzahl Verträge",
+      "sum": 0.0
+    },
+    {
+      "quantity": "Bruttobeitrag",
+      "sum": 0.012323916513253153
+    },
+    {
+      "quantity": "Zahlbeitrag",
+      "sum": 0.012323916513452104
+    },
+    {
+      "quantity": "Beitragsverrechnung",
+      "sum": -1.7053025658242404e-13
+    },
+    {
+      "quantity": "garantierte Todesfallleistung",
+      "sum": 0.0
+    },
+    {
+      "quantity": "garantierter Rückkaufswert",
+      "sum": 0.0
+    },
+    {
+      "quantity": "garantierte Erlebensfallleistung",
+      "sum": 0.0
+    },
+    {
+      "quantity": "Kosten 2. Ordnung ohne Provisionen",
+      "sum": 0.0004313370779662762
+    },
+    {
+      "quantity": "Provisionen",
+      "sum": 9.859133210832205e-05
+    },
+    {
+      "quantity": "Netto-Cashflow",
+      "sum": 0.011793988103363517
+    }
+  ],
+  "findings": []
+}

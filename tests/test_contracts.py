@@ -50,7 +50,7 @@ MATRIX_ROWS = {
     "model-point-failure", "incompatible-compare", "coverage-difference",
     "tolerance-boundary", "parameter-diff", "change-combination", "signature-table",
     "derived-manifest", "engine-error", "non-finite-difference", "deviation-file", "walk", "search",
-    "model-point-tables", "revision-elements", "breakdown",
+    "model-point-tables", "revision-elements", "breakdown", "isolate",
 }
 # Rows whose behaviour is a rejection, and the outcome an example of the row must have.
 EXPECTED_BY_ROW = {
@@ -539,6 +539,90 @@ def test_the_search_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(walk))
 
 
+def isolation_example() -> dict:
+    return json.loads((EXAMPLES / "isolate" / "isolate.result.json").read_text("utf-8"))
+
+
+def test_the_isolation_example_names_every_run_and_a_1_minimal_set():
+    """The example of an isolation: its walk copy carries the revision in one step that contributes; every run is a
+    subset of the elements other than the empty and the full one, each once, enabled by its response from a byte
+    copy of the manifest of the elements; a run has a comparison exactly when it succeeded; and the selected set
+    without each of its elements is a subset that ran and does not reproduce."""
+    folder = EXAMPLES / "isolate"
+    result = isolation_example()
+    walk = json.loads((folder / result["walk"]["result"]["path"]).read_text("utf-8"))
+    assert result["walk"]["walk_id"] == walk["walk_id"] and result["isolation_id"] == f"isolate-{walk['walk_id']}-1"
+    [step] = [step for step in walk["steps"] if result["step"]["revision"] in step["revisions"]]
+    assert step["revisions"] == [result["step"]["revision"]] and any(c["contributes"] for c in step["contributions"])
+    assert result["step"]["compare"]["result"]["path"] == f"walk/{step['compare']['result']['path']}"
+    manifest = json.loads((folder / result["manifest"]["path"]).read_text("utf-8"))
+    assert "history" not in manifest and manifest["base_release"] == walk["older"]["release_label"]
+    assert result["elements"] == [change["id"] for change in manifest["changes"]] and result["held"] == []
+    sets = [frozenset(run["elements"]) for run in result["runs"]]
+    assert len(set(sets)) == len(sets) and frozenset() not in sets and frozenset(result["elements"]) not in sets
+    for number, run in enumerate(result["runs"], start=1):
+        assert run["run"] == number and run["run_id"] == f"{result['isolation_id']}-run-{number}"
+        response = json.loads((folder / run["response"]["path"]).read_text("utf-8"))
+        assert response["outcome"] == run["outcome"] and response["changes"]["enabled"] == run["elements"]
+        copy = folder / Path(run["response"]["path"]).parent / response["changes"]["manifest"]["path"]
+        assert copy.read_bytes() == (folder / result["manifest"]["path"]).read_bytes()
+        assert ("compare" in run) == (run["outcome"] == "succeeded")
+    assert [run["outcome"] for run in result["runs"]] == ["failed", "succeeded"]
+    assert result["counts"] == {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}
+    assert result["selected"] == result["elements"]
+    by_set = {frozenset(run["elements"]): run for run in result["runs"]}
+    for entry in result["without"]:
+        rest = by_set[frozenset(result["selected"]) - {entry["element"]}]
+        assert entry["run"] == rest["run"] and entry["reproduces"] is rest["reproduces"] is False
+    text = (folder / "isolate.result.json").read_text("utf-8")
+    assert "run-record" not in text and "recorded_at" not in text and "seconds" not in text
+
+
+@pytest.mark.parametrize("edit", ["another-version", "compare-of-a-failed-run", "succeeded-without-compare",
+                                  "failed-run-that-reproduces", "empty-selection", "element-twice", "empty-unit",
+                                  "no-walk", "unknown-member"])
+def test_the_isolation_result_schema_states_its_assertions(edit):
+    result = isolation_example()
+    failed, succeeded = result["runs"]
+    if edit == "another-version":
+        result["contract_version"] = "3.4"
+    elif edit == "compare-of-a-failed-run":
+        failed["compare"] = succeeded["compare"]
+    elif edit == "succeeded-without-compare":
+        del succeeded["compare"]
+    elif edit == "failed-run-that-reproduces":
+        failed["reproduces"] = True
+    elif edit == "empty-selection":
+        result["selected"] = []
+    elif edit == "element-twice":
+        result["elements"].append(result["elements"][0])
+    elif edit == "empty-unit":
+        result["levels"][0]["units"].append([])
+    elif edit == "no-walk":
+        del result["walk"]
+    else:
+        result["seconds"] = 1.5
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_the_contract_states_the_isolation_and_its_codes():
+    text = " ".join((PACK / "localise.md").read_text("utf-8").split())
+    for named in ("## Isolation", "## Isolation result", "## Run record of an isolation", "### Delta debugging",
+                  "`revision_not_carried`", "`several_revisions`", "`no_deviation`", "**does not apply**",
+                  "**fails in the core**", "1-minimal", "names nothing in `changes.hold`", "`run_id,seconds`"):
+        assert named in text, named
+    readme = (PACK / "README.md").read_text("utf-8")
+    section = " ".join(readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    for code in ("revision_not_carried", "several_revisions", "no_deviation"):
+        assert f"| `{code}` |" in readme and f"`{code}`" in section, code
+    for named in ("The [isolation](localise.md#isolation)", "The document type `isolation_result`",
+                  "The procedure type `isolate`", "`wall_times`", "The example [isolate/](examples/isolate/)"):
+        assert named in section, named
+    run_text = (PACK / "run.md").read_text("utf-8")
+    assert "| `isolate` | `walk_result`, the copied walk result |" in run_text
+    assert "since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation)" in run_text
+
+
 def test_localise_contract_is_no_stage_contract_and_names_its_findings():
     text = (PACK / "localise.md").read_text("utf-8")
     assert "It is no stage contract. No engine implements it" in text
@@ -686,13 +770,14 @@ def test_the_order_of_the_elements_compares_paths_by_code_point():
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
     """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
-    tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open."""
+    tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open, and every
+    document of the example of an isolation, which the tool wrote under 3.5."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
         if document.get("document") in ("model_point_tables", "breakdown_result") \
-                or path == EXAMPLES / "reference" / "changes.elements.json":
+                or path == EXAMPLES / "reference" / "changes.elements.json" or "isolate" in path.relative_to(EXAMPLES).parts[:1]:
             assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path
@@ -828,9 +913,14 @@ def test_the_element_is_closed_in_a_manifest_of_3_4_or_3_5_and_open_before(reali
 
 
 def test_the_examples_name_no_domain_reference():
-    """The examples are 3.0 documents: none carries the member of 3.2."""
+    """The examples are 3.0 documents: none carries the member of 3.2, apart from the responses of the example of
+    an isolation, which the tool wrote under 3.5, and every one of which names it."""
     for path in EXAMPLES.rglob("*.json"):
-        assert "domain_reference" not in path.read_text("utf-8"), path
+        named = "domain_reference" in path.read_text("utf-8")
+        if path.relative_to(EXAMPLES).parts[0] == "isolate":
+            assert named == (strict_json(path)["document"] == "run_response"), path
+        else:
+            assert not named, path
 
 
 def tables_of(path: Path) -> tuple[ModelPointTable, ...]:
@@ -1017,7 +1107,7 @@ def test_every_code_type_and_profile_of_the_pack_is_backed():
     assert unbacked_codes(PACK, PACKAGE) == []
     assert set(document_types(PACK)) == {
         "run_request", "run_response", "model_point_tables", "change_manifest", "compare_request", "compare_result",
-        "signature_table", "breakdown_result", "walk_result", "search_result", "run_record"}
+        "signature_table", "breakdown_result", "walk_result", "search_result", "isolation_result", "run_record"}
     assert types_without_example(PACK) == []
     assert len(re.findall(r"^## (.+ profile)$", (PACK / "changes.md").read_text("utf-8"), re.MULTILINE)) == 3
     assert profiles_without_example(PACK) == []
@@ -1136,8 +1226,9 @@ def test_readme_capability_map_names_existing_cases_and_sections():
     rows = [line for line in table.splitlines() if line.startswith("| ") and "---" not in line][1:]
     assert [row.split("|")[1].strip() for row in rows] == [
         "Stage identity", "Subset runs", "Per-model-point export", "Parameter diff", "Signature table",
-        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown", "Elements of a revision"]
-    numbers = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven']
+        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown", "Elements of a revision", "Isolation"]
+    numbers = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven',
+               'Twelve']
     assert f"{numbers[len(rows)]} capabilities must be" in readme
     sections = {name: anchors((PACK / name).read_text("utf-8")) for name in TEXT_FILES}
     for row in rows:
@@ -1320,10 +1411,11 @@ def test_export_numbers_follow_the_csv_profile(case_id):
 
 @pytest.mark.parametrize("case_id", [c["id"] for c in cases() if c["expected"] == "accept"])
 def test_accepted_exports_agree_with_their_responses(case_id):
-    """The valid bundles are internally consistent; this is a check of the examples only."""
+    """The valid bundles are internally consistent; this is a check of the examples only. A response of a run that
+    did not succeed, such as a subset run of the example of an isolation, holds no export."""
     for document in case(case_id)["documents"]:
         response = json.loads((EXAMPLES / document["path"]).read_text("utf-8"))
-        if response.get("document") != "run_response":
+        if response.get("document") != "run_response" or response["outcome"] != "succeeded":
             continue
         path = (EXAMPLES / document["path"]).parent / response["export"]["artifact"]["path"]
         rows = export_rows(path)
@@ -1359,7 +1451,7 @@ def test_every_response_declares_domain_quantities_in_domain_order():
             continue
         for document in example["documents"]:
             response = json.loads((EXAMPLES / document["path"]).read_text("utf-8"))
-            if response.get("document") != "run_response":
+            if response.get("document") != "run_response" or response["outcome"] != "succeeded":
                 continue
             names = [q["name"] for q in response["quantities"]]
             assert names and set(names) <= set(domain), document["path"]

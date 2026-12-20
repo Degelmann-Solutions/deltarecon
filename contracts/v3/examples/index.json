@@ -543,6 +543,81 @@
       ]
     },
     {
+      "id": "isolation-result",
+      "expected": "accept",
+      "matrix_rows": [
+        "isolate"
+      ],
+      "rules": [
+        "localise.md#isolation",
+        "localise.md#delta-debugging",
+        "localise.md#isolation-result",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "An isolation of one revision of a demonstration history, computed on two synthetic model points: the revision adds a fixed charge to the premium in two elements of one file, the first reading the name the second defines. The walk of walk/, copied into isolate/walk/, has one step, which carries the revision and contributes. The elements are searched with ddmin from the full set, which is the state after and does not run: the first element alone fails in the core, with the outcome failed, and the second alone succeeds and does not reproduce the state after, as its kept comparison shows. Both are selected, and without either the rest does not reproduce. Two subsets run; the empty set is the state before and does not run either. The result names every element and subset by element id, references the copied walk result, the comparison of the step in the copy, the manifest of the elements, the response of every subset run, and the comparison of the run that succeeded, and holds no time and no run record. A document of version 3.5.",
+      "documents": [
+        {
+          "path": "isolate/isolate.result.json",
+          "schema": "localise.schema.json"
+        },
+        {
+          "path": "isolate/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-001/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-001/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/run-002.compare.result.json",
+          "schema": "compare.schema.json"
+        },
+        {
+          "path": "isolate/run-002/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-002/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-00/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-01/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-01/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/step-01.compare.result.json",
+          "schema": "compare.schema.json"
+        },
+        {
+          "path": "isolate/walk/walk.result.json",
+          "schema": "localise.schema.json"
+        }
+      ],
+      "exports": [
+        "isolate/run-002.compare.deviations.csv",
+        "isolate/run-002/results.csv",
+        "isolate/walk/state-00/results.csv",
+        "isolate/walk/state-01/results.csv",
+        "isolate/walk/step-01.compare.deviations.csv"
+      ]
+    },
+    {
       "id": "model-point-tables",
       "expected": "accept",
       "matrix_rows": [
