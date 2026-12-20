@@ -256,8 +256,9 @@ def judged(subset: Path, after: Path, per_quantity: dict, target: dict, after_fi
 
 def brute_force(world: Path, folder: Path, engine=None, repositories: Path | None = None
                 ) -> dict[frozenset, tuple[str, bool]]:
-    """Every subset of the searched elements but the empty and the full one, run on its own on the release and
-    the selection of the subset runs, with its outcome and whether it reproduces the state after."""
+    """Every subset of the searched elements, the empty and the full one included, run on its own on the release
+    and the selection of the subset runs, with its outcome and whether it reproduces the state after. The empty
+    subset that a folder ran in full as its state before exports what that state exported."""
     result = stored(folder / "isolate.result.json")
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = [element for element in result["elements"] if element not in held]
@@ -270,8 +271,10 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
     after = folder / procedure / state["export"]["path"]
     first = stored(folder / procedure / state["response"]["path"]).get("target", {}).get("periods", {}).get("first", 0)
     per_quantity = result["tolerance"]["per_quantity"]
+    [before] = [state for state in stored(folder / result[procedure]["result"]["path"])["states"]
+                if state["state"] == result["step"]["from_state"]]
     outcomes = {}
-    for size in range(1, len(searched)):
+    for size in range(len(searched) + 1):
         for chosen in combinations(searched, size):
             run_folder = Path(tempfile.mkdtemp(dir=world, prefix="brute-"))
             shutil.copyfile(folder / "elements.json", run_folder / "elements.json")
@@ -282,6 +285,8 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
             reproduces = run.outcome == "succeeded" and judged(run.export_path, after, per_quantity, result["target"],
                                                                first)
             outcomes[frozenset(chosen)] = (run.outcome, reproduces)
+            if not chosen and "target" not in stored(folder / procedure / before["response"]["path"]):
+                assert run.export_path.read_bytes() == (folder / procedure / before["export"]["path"]).read_bytes()
     return outcomes
 
 
@@ -292,6 +297,8 @@ def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositori
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = frozenset(element for element in result["elements"] if element not in held)
     outcomes = brute_force(world, folder, engine, repositories)
+    # The empty set is the state before and does not reproduce; the full set is the state after and reproduces.
+    assert outcomes[frozenset()][1] is False and outcomes[searched] == ("succeeded", True)
     sets = [frozenset(entry["elements"]) for entry in result["runs"]]
     assert len(set(sets)) == len(sets) and frozenset() not in sets and searched not in sets
     for entry in result["runs"]:
@@ -299,8 +306,7 @@ def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositori
     selected = frozenset(result["selected"])
     assert selected == searched or outcomes[selected][1]
     for entry in result["without"]:
-        rest = selected - {entry["element"]}
-        assert not (outcomes[rest][1] if rest else False) and entry["reproduces"] is False
+        assert outcomes[selected - {entry["element"]}][1] is False and entry["reproduces"] is False
     assert [entry["element"] for entry in result["without"]] == result["selected"]
     return result
 
@@ -316,16 +322,26 @@ def assert_isolation_folder_valid(folder: Path) -> dict:
     assert [entry["role"] for entry in record["outputs"]] == (
         ["change_manifest", "result"] + ["compare_result"] * sum("compare" in run for run in result["runs"])
         + ["wall_times"])
+    # The releases of the older and the newer record, as the copies of the folder hold them, in this order.
+    procedure = "walk" if "walk" in result else "search"
+    copied = stored(folder / procedure / f"{procedure}.run-record.json")
+    assert record["releases"] == [stored(folder / procedure / entry["artifact"]["path"])["releases"][0]
+                                  for role in ("older_record", "newer_record")
+                                  for entry in copied["inputs"] if entry["role"] == role]
     for path in folder.rglob("*.json"):
         for reference in references(stored(path)):
             target = path.parent / reference["path"]
             assert target.is_file() and sha256_file(target) == reference["sha256"], (path, reference["path"])
     assert not schema_errors(stored(folder / "elements.json"), CHANGES_SCHEMA)
+    order = [change["id"] for change in stored(folder / "elements.json")["changes"]]
     for entry in result["runs"]:
         run_folder = folder / Path(entry["response"]["path"]).parent
         assert run_folder.name == f"run-{entry['run']:03d}"
         assert not schema_errors(stored(run_folder / "response.json"), RUN_SCHEMA)
         assert (run_folder / "elements.json").read_bytes() == (folder / "elements.json").read_bytes()
+        # The elements of a run, and the changes its request enables, stand in manifest order.
+        assert entry["elements"] == [element for element in order if element in entry["elements"]]
+        assert stored(run_folder / "request.json")["changes"]["enabled"] == entry["elements"]
     text = (folder / "isolate.result.json").read_text("utf-8")
     assert "run-record" not in text and "recorded_at" not in text and str(folder.parent) not in text
     lines = (folder / "wall-times.csv").read_text("utf-8").splitlines()
@@ -478,6 +494,22 @@ def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world
         request = stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")
         assert "hold" not in request["changes"] and request["release"] == {
             "label": "N", "references": StubEngine.references(world / "r0", "r0")}
+    assert_brute_force_agrees(world, world / "isolate")
+
+
+def test_a_walk_with_a_tolerance_profile_judges_every_coordinate_under_it(world):
+    """The offset of the count stays within the tolerance of the walk: it is not selected, though without the
+    profile it changes the count."""
+    import json
+    build_line(world, {"rules.txt": rules_text(_10="factor = 2", _20="offset = 0.005")})
+    (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
+    folder = walked(world, "r0", "r1", tolerance=world / "tolerance.json")
+    result = run_isolate(world, folder, "r1").result
+    assert result["tolerance"] == PROFILE and result["target"] == {"quantities": [COUNT, CASH]}
+    assert result["elements"] == ["r1:rules.txt:1", "r1:rules.txt:2"] and result["selected"] == ["r1:rules.txt:1"]
+    assert result["runs"][0]["reproduces"]
+    compared = stored(world / "isolate" / result["runs"][0]["compare"]["result"]["path"])
+    assert compared["tolerance"] == PROFILE
     assert_brute_force_agrees(world, world / "isolate")
 
 
@@ -904,6 +936,36 @@ def test_a_search_folder_written_under_an_earlier_version_is_read(world, version
     assert result["contract_version"] == "3.5" and result["selected"] == ["r2:points.csv:1"]
 
 
+def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):
+    """Both records run on the points of r0, so the search holds the input data. r1 raises the offset of the count
+    and is a contribution of its own; r2 changes the factor, the offset again, and the points, which are held. The
+    subset runs of r2 run on the state after r1 with the points of the older record."""
+    import json
+    from degelmann.deltarecon.search import search
+    build_line(world, {"rules.txt": rules_text(_20="offset = 1")},
+               {"rules.txt": rules_text(_10="factor = 2", _20="offset = 2"),
+                "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    (world / "tolerance.json").write_text(json.dumps(PROFILE), "utf-8")
+    engine = ElementStub()
+    older = record(world, "r0", engine, label="N")
+    done = search(older, held_record(world, "r2", "r0", engine), world / "search", engine, repositories=world,
+                  tolerance=world / "tolerance.json", quantities=[COUNT], periods="0-1")
+    assert done.searched and done.result["held"][0]["kind"] == "input_data"
+    assert [(entry["from_state"], entry["revisions"]) for entry in done.result["contributions"]] == [
+        (0, ["r1"]), (1, ["r2"])]
+    result = run_isolate(world, world / "search", "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": ["r2:points.csv:1"]}]
+    assert result["elements"] == ["r2:rules.txt:1", "r2:rules.txt:2", "r2:points.csv:1"]
+    assert result["selected"] == ["r2:rules.txt:2"] and result["runs"]
+    release = ElementStub().state_release(stored(older)["releases"][0], "r1", frozenset({"input_data"}), world)
+    for entry in result["runs"]:
+        request = stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")
+        assert request["release"] == release and "hold" not in request["changes"]
+        assert "r2:points.csv:1" not in entry["elements"]
+    assert_brute_force_agrees(world, world / "isolate")
+
+
 def test_the_record_of_an_isolation_of_a_search_names_the_copied_search_result(world):
     build_line(world, FACTOR, MIXED, NOTE)
     folder = searched(world, "r0", "r3", "target_only")
@@ -969,14 +1031,21 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
-@pytest.mark.parametrize("edit", ["another-target", "no-target", "other-revision", "broken-chain"])
+RESULT_EDITS = ("other-revision", "broken-chain", "duplicated-state", "end-of-a-failed-state", "other-tolerance",
+                "other-run-id")
+
+
+@pytest.mark.parametrize("edit", ["another-target", "no-target", *RESULT_EDITS, "other-switches"])
 def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismatch(world, edit):
     """The rules of a search folder: an inner state the search ran under the switch target_only names the target
-    of the search, and no other state names one; a state names its revision; a contribution leads from a state
-    that succeeded to a later one and carries the revisions between them."""
+    of the search, and no other state names one; a state stands once and names its revision and its run id; an end
+    that ran belongs to a state that succeeded; a contribution leads from a state that succeeded to a later one and
+    carries the revisions between them; the search has the tolerance profile of the folder; its run record names
+    the switches of its result."""
     build_line(world, FACTOR, MIXED, NOTE)
     folder = searched(world, "r0", "r3", "target_only")
     result = stored(folder / "search.result.json")
+    record_document = stored(folder / "search.run-record.json")
     if edit in ("another-target", "no-target"):
         path = folder / "state-02" / "request.json"
         request = stored(path)
@@ -987,15 +1056,26 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
         path.write_bytes(document_bytes(request))
     elif edit == "other-revision":
         result["states"][1]["revision"] = "r3"
-    else:
+    elif edit == "broken-chain":
         result["contributions"][0]["from_state"] = 0
-    if edit in ("other-revision", "broken-chain"):
+    elif edit == "duplicated-state":
+        result["states"].insert(1, result["states"][1])
+    elif edit == "end-of-a-failed-state":  # state 3 reproduces the newer record, but is said to have failed
+        result["states"][-1]["outcome"] = "error"
+        del result["states"][-1]["export"]
+    elif edit == "other-tolerance":
+        result["tolerance"] = {"per_quantity": {}}
+    elif edit == "other-run-id":
+        result["states"][1]["run_id"] = "another-run"
+    else:
+        del record_document["switches"]
+    if edit in RESULT_EDITS:
         (folder / "search.result.json").write_bytes(document_bytes(result))
-        record_document = stored(folder / "search.run-record.json")
         for entry in record_document["outputs"]:
             if entry["role"] == "result":
                 entry["artifact"]["sha256"] = sha256_file(folder / "search.result.json")
-        (folder / "search.run-record.json").write_bytes(document_bytes(record_document))
+    (folder / "search.run-record.json").write_bytes(document_bytes(record_document))
+    assert not schema_errors(record_document, RECORD_SCHEMA) and not schema_errors(result, "localise.schema.json")
     with pytest.raises(Rejection) as caught:
         run_isolate(world, folder, "r2")
     assert caught.value.code == "search_mismatch", caught.value.message
@@ -1096,6 +1176,7 @@ def test_an_order_file_that_is_no_json_or_missing_writes_nothing(world, monkeypa
                  str(world), "--engine", "test_isolate:ElementStub", "--order"]
     assert main(arguments + [str(world / "order.json")]) == 1
     assert "diagnostic: invalid_json: " in capsys.readouterr().out
-    assert main(arguments + [str(world / "absent.json")]) == 2
-    assert "no order file at" in capsys.readouterr().err
+    for missing in (str(world / "absent.json"), ""):  # an empty name names no file either
+        assert main(arguments + [missing]) == 2
+        assert "no order file at" in capsys.readouterr().err
     assert not (world / "isolate").exists()

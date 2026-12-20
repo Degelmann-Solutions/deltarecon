@@ -582,7 +582,7 @@ def test_the_isolation_example_names_every_run_and_a_1_minimal_set():
 
 @pytest.mark.parametrize("edit", ["another-version", "compare-of-a-failed-run", "succeeded-without-compare",
                                   "failed-run-that-reproduces", "empty-selection", "element-twice", "empty-unit",
-                                  "no-walk", "unknown-member"])
+                                  "no-walk", "walk-and-search", "unknown-member"])
 def test_the_isolation_result_schema_states_its_assertions(edit):
     result = isolation_example()
     failed, succeeded = result["runs"]
@@ -602,6 +602,8 @@ def test_the_isolation_result_schema_states_its_assertions(edit):
         result["levels"][0]["units"].append([])
     elif edit == "no-walk":
         del result["walk"]
+    elif edit == "walk-and-search":  # a result names the walk or the search it started from, and not both
+        result["search"] = {"search_id": "search-run-n-run-n1", "result": result["walk"]["result"]}
     else:
         result["seconds"] = 1.5
     assert list(validator("localise.schema.json").iter_errors(result))
@@ -808,7 +810,8 @@ def test_the_order_of_the_elements_compares_paths_by_code_point():
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
     """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
     tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open, and every
-    document of the example of an isolation, which the tool wrote under 3.5."""
+    document of the example of an isolation, which the tool computed under 3.5 with its reference model, the engine
+    version set to a neutral value while it ran (contracts/v3/README.md, Examples)."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
@@ -952,7 +955,7 @@ def test_the_element_is_closed_in_a_manifest_of_3_4_or_3_5_and_open_before(reali
 
 def test_the_examples_name_no_domain_reference():
     """The examples are 3.0 documents: none carries the member of 3.2, apart from the responses of the example of
-    an isolation, which the tool wrote under 3.5, and every one of which names it."""
+    an isolation, which the tool computed under 3.5 with its reference model, and every one of which names it."""
     for path in EXAMPLES.rglob("*.json"):
         named = "domain_reference" in path.read_text("utf-8")
         if path.relative_to(EXAMPLES).parts[0] == "isolate":
@@ -1614,6 +1617,9 @@ def test_there_is_no_general_tolerance(tolerance):
 
 
 def test_contract_pack_names_no_engine_or_language():
+    """No file of the pack names the engine of the tool or its language by these names. The example of an isolation,
+    computed by the reference model, keeps the paths of the model's files, the log message of its revision, and the
+    message of a failed model point, and names its engine version by a neutral value (contracts/v3/README.md)."""
     files = [p for p in (ROOT / "contracts").rglob("*") if p.is_file()]
     assert len(files) > 50
     for path in files:

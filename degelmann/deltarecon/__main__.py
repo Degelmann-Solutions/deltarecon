@@ -129,20 +129,25 @@ order file, a document ``element_order`` of groups of element ids: ``ddmin`` the
 order, the elements it does not name each a group of its own after them, and then the elements; the file is
 copied as ``order.json``. An order file that breaks the JSON profile, its version, or its schema is rejected with
 its diagnostic, one that names an id that is no element of the revision, or one id twice, with
-``invalid_order``. Each subset is a full run
-of the state before the revision on the selection and the computation path of the folder's states, judged
-against the state after under the folder's tolerance profile, on every coordinate of a walk or on the target of
-a search. The states before and after are taken from the folder; a kind the folder holds is taken from the older
-record, and the elements of its classes are left out and named. It writes into the new folder ``--output`` a
-copy of the folder in ``walk/`` or ``search/``, ``elements.json``, ``run-<n>/`` per subset run, the comparison
-of every subset run that succeeded with the state after (under the switch ``target_only`` of a search on the
-target, a full run through its target view ``<run>.target/``), ``wall-times.csv``, ``isolate.result.json``, and
-``isolate.run-record.json``. It prints the step, the units of each level, each run, and the selected element
-ids, and prints and stores no line of a file and no identifier the grouping read. A walk folder that does not
-fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search folder with ``search_mismatch``, a
-revision no step or contribution carries with ``revision_not_carried``, one carried with others with
-``several_revisions``, and a step that contributes to nothing with ``no_deviation``; a prefix of several
-revisions and an engine that does not split a revision are usage errors; nothing is written then.
+``invalid_order``. Each subset is a full run of the state before the revision on the selection and the
+computation path of the folder's states, judged against the state after under the folder's tolerance profile,
+on every coordinate of a walk or on the target of a search. The states before and after are taken from the
+folder; a kind the folder holds is taken from the older record, and the elements of its classes are left out and
+named. It writes into the new folder ``--output`` a copy of the folder in ``walk/`` or ``search/``,
+``elements.json``, ``run-<n>/`` per subset run, the comparison of every subset run that succeeded with the state
+after (under the switch ``target_only`` of a search on the target, a full run through its target view
+``run-<n>.target/`` or ``<state>.target/``), ``wall-times.csv``,
+``isolate.result.json``, and ``isolate.run-record.json``. It prints the folder and the step or contribution, the
+number of searched elements, the held kinds with the ids of the elements left out, the number of units of each
+level, each run with its number of elements, its outcome, and whether it reproduces, the selected ids, the counts
+of the runs, and the path of the result; neither what it prints nor the isolation result holds a line of a file
+or a token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
+records. A walk folder that does not fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search
+folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried``, one
+carried with others with ``several_revisions``, and a step that contributes to nothing with ``no_deviation``; a
+folder that is neither a walk nor a search folder, an empty ``--revision``, a prefix of several revisions, a
+revision whose elements are all of the classes of held kinds, a missing order file, and an engine that does not
+split a revision are usage errors; nothing is written then.
 
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
@@ -231,7 +236,8 @@ protocol or abstract class, a class that cannot be called with the worker count,
 that is not a folder are usage errors. ``compare`` and ``quickstart`` take no such option, and
 ``compare`` loads no engine. ``quickstart`` always computes with the reference model: it runs each
 command with ``--engine`` and the reference model, which it does not show. ``replay``,
-``regression``, ``walk``, and ``search`` refuse, before anything runs, a record whose response names
+``regression``, ``walk``, ``search``, and ``isolate`` (for the copies of the two records in its folder) refuse,
+before anything runs, a record whose response names
 another domain reference than the engine declares for its stage with ``domain_reference_mismatch``,
 and a record written before contract version 3.2, whose response names no domain reference, of a
 stage other than ``liability_cashflow`` with ``unsupported_stage``. ``compare`` takes the stage, the
@@ -264,15 +270,16 @@ comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
 manifest that cannot be derived, a revision without a state before it, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
-search that is refused or stops, an isolation that is refused, a request or a split of a stage the engine
-does not declare,
+search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
+that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
 cannot start, for example because an output exists already, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
-no element, the revision of an isolation is a prefix of several revisions or its order file does not exist, the
-engine does not split a revision, the history of the clone is cut off, or the engine does not give model point
-tables or gives faulty ones.
+no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
+of several revisions, every element of its revision is of the classes of held kinds, or its order file does not
+exist, the engine does not split a revision, the history of the clone is cut off, or the engine does not give
+model point tables or gives faulty ones.
 """
 from __future__ import annotations
 
@@ -701,7 +708,7 @@ OUTCOME_WORDS = {"succeeded": "succeeded", "rejected": "does not apply", "failed
 def command_isolate(args) -> int:
     try:
         done = isolate(Path(args.folder), args.revision, Path(args.output), state_engine(args), args.repositories,
-                       Path(args.order) if args.order else None)
+                       Path(args.order) if args.order is not None else None)
     except Rejection as rejection:  # refused before the first run; nothing is written
         print("isolate: rejected")
         print_diagnostic(rejection.diagnostic())

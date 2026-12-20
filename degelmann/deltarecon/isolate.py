@@ -63,8 +63,8 @@ The output folder receives:
 - ``isolate.result.json`` and ``isolate.run-record.json``.
 
 The isolation result names every element by its id and holds no line of a file and no token the grouping
-read. It holds no time and references no run record, so the same folder, revision, and history give the same
-bytes.
+read. It holds no time and references no run record, so the same folder, the same order file or none, the same
+revision, and the same history give the same bytes.
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .derive import CLASS_ORDER, element_manifest
+from .derive import element_manifest
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, check_schema, check_version,
                         copy_files, document_bytes, parse_document, read_document, write_document, write_new)
 from .elements import changed_lines
@@ -244,7 +244,9 @@ def carrier(steps: list[dict], name: str, revision: str | None) -> dict:
     quantity."""
     found = [step for step in steps if revision is not None and revision in step["revisions"]]
     if not found:
-        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision {name}.")
+        raise Rejection("revision_not_carried", f"No step or contribution of the folder carries the revision {name}. "
+                        "A search names no contribution for a revision inside an interval whose ends agree on its "
+                        "target or that it did not resolve, nor for any revision when it stopped.")
     step = found[0]
     if len(step["revisions"]) > 1:
         raise Rejection("several_revisions", f"The step from state {step['from_state']} to state {step['to_state']} "
@@ -458,17 +460,16 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         raise RuntimeError(f"the engine splits the revision {named} against {files.before}, not against the "
                            f"revision before it on the main line, {before}")
     held, left_out = [], set()
-    for kind in prepared.hold:
-        classes = [name for name in CLASS_ORDER if name in prepared.holdable[kind]]
-        elements = [change["id"] for change in manifest["changes"] if change["class"] in classes]
-        held.append({"kind": kind, "classes": classes, "elements": elements})
+    for entry in prepared.held():
+        elements = [change["id"] for change in manifest["changes"] if change["class"] in entry["classes"]]
+        held.append({"kind": entry["kind"], "classes": entry["classes"], "elements": elements})
         left_out.update(elements)
     searched = [change["id"] for change in manifest["changes"] if change["id"] not in left_out]
-    if order_document is not None:
-        first = order_units(order_document, manifest, searched)
     if not searched:
         raise UsageError(f"every element of the revision {named} is of a class of a held kind; no subset is left "
                          "to search")
+    if order_document is not None:
+        first = order_units(order_document, manifest, searched)
     release = engine.state_release(old_release, prepared.ids[a - 1] if a else None, frozenset(prepared.hold),
                                    repositories)
     engine.resolve(stage, release, repositories)

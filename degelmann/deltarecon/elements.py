@@ -4,8 +4,8 @@ An engine reads the files a revision changes, :class:`~degelmann.deltarecon.prot
 :func:`split` cuts them into elements, the change entries of a manifest on the state before the
 revision, and :func:`subset_contents` gives the content of each file a set of enabled elements
 touches. Both are the same for every engine and use no Git. :func:`changed_lines` gives the lines
-each element takes away and puts in, from which an isolation reads its groups; it writes none of
-them. This module imports the standard library and :mod:`degelmann.deltarecon.protocol` alone, so
+each element takes away and puts in, from which an isolation reads its groups; its result holds
+none of them. This module imports the standard library and :mod:`degelmann.deltarecon.protocol` alone, so
 an engine can use it without loading the core.
 
 An element is a change with a realisation of the type ``revision_element``::
@@ -188,7 +188,7 @@ def changed_lines(files: RevisionFiles) -> dict[str, tuple[list[bytes], list[byt
     """The lines each element of :func:`split` takes away and puts in, without its context lines, by element id:
     for a hunk the lines its opcodes replace, delete, and insert; for an element that stands for a whole file every
     line of the file before and after the revision, and none of a file that is not UTF-8. Only the caller reads
-    them; no element and no document holds a line."""
+    them; no element and no isolation result holds a line."""
     changed = {}
     for file in _in_order(files):
         if file.before == file.after:

@@ -688,8 +688,8 @@ walk or a contribution of a search that carries one revision and searches the
 elements of that revision, see [changes.md](changes.md#revision-element-profile),
 for a set that alone reproduces the step or the contribution and that no longer
 reproduces without any one of its elements: a **1-minimal** set. It selects
-among the elements as they are cut, names them by id, and writes no line of a
-file. The walk stays the reference result.
+among the elements as they are cut and names them by id: neither its result nor
+what it prints holds a line of a file. The walk stays the reference result.
 
 ### Input of an isolation
 
@@ -726,7 +726,10 @@ Nothing runs and nothing is written:
    otherwise `search_mismatch`.
 3. A step of the walk or a contribution of the search carries the revision;
    otherwise `revision_not_carried`, also for a name that is no revision of the
-   manifest and for a search that stopped and found no contribution. The step
+   manifest. A search names no contribution for a revision inside an interval
+   whose ends agree on its target, or that it did not resolve, see
+   [Halving](#halving), nor for any revision when it stopped: no contribution
+   carries such a revision. The step
    or the contribution carries no other revision; otherwise
    `several_revisions`. A step of a walk contributes to a quantity; otherwise
    `no_deviation`, since the state before already reproduces it. A
@@ -786,6 +789,12 @@ quantity of the target. The target of a walk is every coordinate; the target of 
 search is its target, see [Target](#target), on which the search judged its
 intervals. A state after that is a target-only run of the search is aligned by
 its target, as an inner state of the search is judged.
+
+Known limit: a state after that is a target-only run of a search under the switch
+`target_only` evaluated no model check, while every subset run is a full run with
+every check. The full subset is taken as the state after without a run; as a
+full run it could fail a model check that the target-only state did not
+evaluate, and the isolation does not see that.
 
 - A subset run that ends `rejected` **does not apply**: for example an added file
   enabled without the deletion that blocks its path, which combination rule 8 of
@@ -860,7 +869,8 @@ added lines. Two elements of one file **share an identifier** when one token is
 changed by both. A group is a connected component of that relation: two elements
 stand in one group when a chain of elements that share an identifier joins them.
 An element that shares none stands alone. A group never joins elements of two
-files. The isolation reads the tokens and writes none of them.
+files. The isolation reads the tokens; its result and what it prints name none
+of them.
 
 With an order file there are two levels:
 
@@ -944,8 +954,8 @@ The isolation result references the copied walk or search result, the manifest
 of the elements, the comparison of the step or the contribution in the copy, the
 response of every subset run, and the comparison of every subset run that
 succeeded. It references no run record and holds no time, so the same folder,
-the same revision, and the same history give the same isolation result, byte for
-byte.
+the same order file or none, the same revision, and the same history give the
+same isolation result, byte for byte.
 
 Orders:
 
@@ -1023,8 +1033,9 @@ search checked against a walk copies it, see [Search result](#search-result), or
 a state it took from the walk, and every file any of them references, directly
 or through a referenced document, in their relative layout, so that every
 reference of the copy resolves inside the folder. It further holds
-`elements.json`; with an order file its byte copy `order.json`; one folder `run-<n>/` per subset run with its request, its copy
-of the manifest, its response, its export when it succeeded, and its run record;
+`elements.json`; with an order file its byte copy `order.json`; one folder
+`run-<n>/` per subset run with its request, its copy of the manifest, its
+response, its export when it succeeded, and its run record;
 at the root the comparisons it kept, `run-<n>.compare.*`, and under the switch
 `target_only` of a search the target views `run-<n>.target/` and
 `<state>.target/`; `wall-times.csv`; `isolate.result.json` and

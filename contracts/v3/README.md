@@ -904,7 +904,7 @@ first broken rule in that order.
 | `unsupported_version` | The contract version is not one the reader implements, or a replay is asked for a run record of version 1.0. |
 | `unsupported_stage` | The reader does not support the stage: the engine does not declare it, or a response of it names no domain reference. |
 | `stage_mismatch` | Documents that belong together name different stages. |
-| `domain_reference_mismatch` | Two compared runs name different domain references, or a walk, a search, a regression, or a replay is asked for a record whose domain reference differs from the one the engine declares for its stage; then nothing runs. |
+| `domain_reference_mismatch` | Two compared runs name different domain references, or a walk, a search, a regression, or a replay is asked for a record whose domain reference differs from the one the engine declares for its stage, or an isolation reads a folder whose copy of a record is such a record; then nothing runs. |
 | `request_mismatch` | A response does not repeat the run id, release identity, change set, or selection of its request, or a run record holds other release identities than the documents it lists. |
 | `inconsistent_response` | A response contradicts itself: a model point is listed twice, a period range is reversed, or the stated row count does not fit the ranges. |
 | `unknown_reference` | The engine cannot resolve a release reference. |
@@ -943,7 +943,7 @@ first broken rule in that order.
 | `selection_mismatch` | A walk is asked for two recorded results with different selections. Nothing runs. |
 | `reference_mismatch` | A walk is asked for two recorded results whose moving references do not fit the history: the base revision does not name what the older result names, or the last revision not what the newer one names. Nothing runs. |
 | `walk_not_attributed` | A search is checked against a walk that does not attribute every revision, or an isolation reads one. Nothing runs. |
-| `target_only_record` | A regression, a derivation, a walk, or a search is asked for the record of a target-only run, a run whose request names a target. Nothing runs. |
+| `target_only_record` | A regression, a derivation, a walk, or a search is asked for the record of a target-only run, a run whose request names a target, or an isolation reads a folder whose copy of a record is such a record. Nothing runs. |
 | `walk_mismatch` | A search is checked against a walk folder that fails the reader rules of a walk folder, among them a state whose request names a target or whose response names another domain reference than the two records, or whose walk names other records, another tolerance profile, other held kinds, another manifest, or ran its states on another request or engine than the search would use; or an isolation reads such a walk folder, or one whose run record does not list the copies of the two recorded runs. Nothing runs. |
 | `revision_not_carried` | An isolation is asked for a revision that no step of its walk or contribution of its search carries, also a name that is no revision of the manifest, and every revision of a search that stopped. Nothing runs. |
 | `several_revisions` | An isolation is asked for a revision whose step or contribution carries more than one revision. Nothing runs. |
@@ -1011,9 +1011,16 @@ by the sections named here and shown by at least one example.
 ## Examples
 
 All example values are synthetic. They are built to show the rules and come from
-no real portfolio. All but one come from no calculation: the example of an
-isolation was computed on two synthetic model points of a demonstration model,
-since a subset of the elements of a revision is judged by its run.
+no real portfolio. All but one come from no calculation. The example of an
+isolation, [examples/isolate/](examples/isolate/), was computed, since a subset
+of the elements of a revision is judged by its run: by the tool with the engine
+it is published with, on a revision of that engine's demonstration history and
+two synthetic model points of it. Only the value of the reference `engine_version`
+was set to the neutral `engine build 2026.12 export` in place of the engine's
+own while it ran, so every hash holds. Everything else stands as the engine and
+the history gave it: the paths of the files of the model in the element ids and
+descriptions, the log message of the revision in the copied manifest, and the
+message of a model point that failed in a subset run.
 
 | Folder | Content |
 |---|---|
@@ -1023,7 +1030,7 @@ since a subset of the elements of a revision is judged by its run.
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |
 | [examples/walk/](examples/walk/) | A walk over the four revisions of `reference/changes.derived.json`: the walk result, the derived manifest, the response and export of every state, and the compare results and deviation files of the steps that contribute. |
 | [examples/search/](examples/search/) | A search over the same four revisions for the target `Anzahl Verträge` in period 0, checked against the walk of [examples/walk/](examples/walk/): the search result, the derived manifest, the response and export of every state it ran, the compare result and deviation file of its contribution, and the walk result with the documents it references, copied into `walk/`. |
-| [examples/isolate/](examples/isolate/) | An isolation of one revision of a demonstration history on two synthetic model points, whose two elements of one file reproduce the step of the walk only together: the isolation result, the manifest of the elements, the response and export of every subset run with its copy of the manifest, the comparison of the subset run that succeeded with the state after, and the walk result with the documents it references, copied into `walk/`; beside it `order.json`, an order file of the two elements, which stands for itself. Documents of version 3.5. |
+| [examples/isolate/](examples/isolate/) | An isolation of one revision of a demonstration history on two synthetic model points, whose two elements of one file reproduce the step of the walk only together: the isolation result, the manifest of the elements, the response of every subset run with its copy of the manifest and, for the one that succeeded, its export, the comparison of that run with the state after, and the walk result with the documents it references, copied into `walk/`; beside it `order.json`, an order file of the two elements, which stands for itself. Documents of version 3.5. |
 | [examples/negative/](examples/negative/) | One folder per case that must be rejected, that fails, that ends with an error, or that is incompatible. |
 
 `examples/index.json` lists every case with these members:
