@@ -731,11 +731,10 @@ Nothing runs and nothing is written:
    manifest. A search names no contribution for a revision inside an interval
    whose ends agree on its target, or that it did not resolve, see
    [Halving](#halving), nor for any revision when it stopped: no contribution
-   carries such a revision. The step
-   or the contribution carries no other revision; otherwise
-   `several_revisions`. A step of a walk contributes to a quantity; otherwise
-   `no_deviation`, since the state before already reproduces it. A
-   contribution of a search always contributes.
+   carries such a revision. The step or the contribution carries no other
+   revision; otherwise `several_revisions`. A step of a walk contributes to a
+   quantity; otherwise `no_deviation`, since the state before already reproduces
+   it. A contribution of a search always contributes.
 4. The order file, when one is given, passes the JSON profile, its contract
    version, and its schema, with their diagnostics, see
    [README.md](README.md#diagnostics). A file that does not exist is a fault of
@@ -773,9 +772,9 @@ A kind the folder holds, see [Held and moving kinds](#held-and-moving-kinds), is
 taken from the older release by the release identity of the request itself, as
 every state of a walk or a search takes it; reader rule 12 of
 [changes.md](changes.md#revision-profile) allows `changes.hold` only with an
-enabled revision. The elements of the classes that carry a held kind are left out
-of every subset and named in the result, so that reader rule 13 never meets a
-file of those classes.
+enabled revision. The elements of the classes of held kinds are left out of
+every subset and named in the result, so that reader rule 13 never meets a file
+of those classes.
 
 The run of subset n has the run id `<isolation_id>-run-<n>` and runs in the
 folder `run-<n>` of the isolation, n written with at least three digits, for
@@ -802,14 +801,16 @@ its target, as an inner state of the search is judged.
   or the contribution contributes. The full subset, every element that is not
   left out, is the state after: it reproduces. Neither runs.
 
-Known limit: a state before or after that is an inner state of a search under
-the switch `target_only` is a target-only run. It computed only the target
-quantities, in the target window of each model point, and evaluated no model
-check. Every subset is a full run on the state before, so it may fail where that
-state computed nothing: a model check, a quantity outside the target, a period
-outside a target window, or a model point whose window is empty. The full
-subset is taken as reproducing without a run, and the isolation does not see
-such a failure of it.
+Known limit: a state before or after that is an inner state the search ran
+itself under the switch `target_only` is a target-only run. It computed only the
+target quantities, in the target window of each model point, and evaluated no
+model check. Every subset is a full run on the state before, so it may fail
+where that state computed nothing: a model check, a quantity outside the target,
+a period outside a target window, or a model point whose window is empty. The
+full subset is taken as reproducing without a run, and the isolation does not
+see such a failure of it. A check or a value that only a full run computes can
+make every subset with some element fail in the core; the isolation then selects
+every element, although the state it was given reproduces.
 
 For every subset run that succeeded, the isolation keeps the comparison of the
 subset run with the state after as evidence, at the root of the folder as
@@ -880,8 +881,8 @@ of them.
 With an order file there are two levels:
 
 1. **Groups of the order file**: each group of the file, in the order of the
-   file, its elements in the order of the group. An element left out for a held
-   kind is dropped from its group, and a group left empty is dropped. Every
+   file, its elements in the order of the group. An element left out for held
+   kinds is dropped from its group, and a group left empty is dropped. Every
    searched element the file does not name follows, each a group of its own, in
    manifest order. The level starts from every searched element, the full
    subset.
@@ -1004,7 +1005,7 @@ a group of its own.
 
 An isolation reads the file under the rules of [Before the first subset
 run](#before-the-first-subset-run): it accepts only ids of the elements of the
-revision, each once, and drops an element left out for a held kind; the file need
+revision, each once, and drops an element left out for held kinds; the file need
 not name every element, see [Delta debugging](#delta-debugging). The file holds no
 judgement: the isolation runs and judges every subset itself.
 

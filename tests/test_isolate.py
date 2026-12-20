@@ -262,8 +262,6 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
     result = stored(folder / "isolate.result.json")
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = [element for element in result["elements"] if element not in held]
-    if not result["runs"]:
-        return {}
     template = stored(folder / "run-001" / "request.json")
     procedure = "walk" if "walk" in result else "search"
     [state] = [state for state in stored(folder / result[procedure]["result"]["path"])["states"]
@@ -640,9 +638,12 @@ def test_a_refused_input_writes_nothing(world, monkeypatch, capsys, case, code):
                  "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
     out = capsys.readouterr().out
     assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
-    # The hint on the intervals of a search is never given for a walk folder.
+    # The hint on the intervals of a search is never given for a walk folder, and a walk names its steps.
     assert INTERVAL_HINT not in out
     assert ("names no revision of the manifest" in out) == (case == "not-carried")
+    fragment = {"two-revisions": "The step from state 0 to state 2 carries 2 revisions",
+                "not-carried": "'r9' names no revision of the manifest of the folder, so no step carries it"}
+    assert fragment.get(case, "") in out
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
@@ -1073,6 +1074,9 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
     assert done.searched == (case != "stopped")
     if case == "carried":
         assert [entry["revisions"] for entry in done.result["contributions"]] == [["r1", "r2"]]
+    if case == "inside-an-agreeing-interval":  # r1 lies in an interval whose ends agree on the target
+        assert any("r1" in interval["revisions"] and not interval["differs"] for interval in done.result["intervals"])
+        assert [entry["revisions"] for entry in done.result["contributions"]] == [["r2"]]
     if case == "tampered-export":
         path = world / "search" / "state-02" / "results.csv"
         path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n", 1))
@@ -1086,17 +1090,19 @@ def test_a_search_folder_that_does_not_fit_is_refused_and_nothing_is_written(wor
     assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
     assert (INTERVAL_HINT in out) == (case in ("stopped", "inside-an-agreeing-interval"))
     assert ("names no revision of the manifest" in out) == (case == "no-revision")
-    if case == "inside-an-agreeing-interval":
-        assert [entry["revisions"] for entry in done.result["contributions"]] == [["r2"]]
+    # A search names its contributions.
+    fragment = {"carried": "The contribution from state 0 to state 2 carries 2 revisions",
+                "no-revision": "'r9' names no revision of the manifest of the folder, so no contribution carries it"}
+    assert fragment.get(case, "") in out
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
 RESULT_EDITS = ("other-revision", "broken-chain", "duplicated-state", "end-of-a-failed-state", "other-tolerance",
-                "other-run-id")
+                "other-run-id", "reused-state-outside-walk")
 # The rule that refuses each edit, by a fragment of its message.
 REFUSED_BY = {"another-target": "names another target than the search runs it on",
               "no-target": "names another target than the search runs it on",
-              # One rule checks the revision, the run id, and the folder of a state: both edits break it.
+              # One rule checks the revision, the run id, and the folder of a state: three edits break it.
               "other-revision": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
                                 "folder",
               "broken-chain": "does not lead from a state that succeeded to a later one",
@@ -1105,18 +1111,20 @@ REFUSED_BY = {"another-target": "names another target than the search runs it on
               "other-tolerance": "The search has another tolerance profile",
               "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
                               "folder",
-              "other-switches": "names other switches than its result"}
+              "other-switches": "names other switches than its result",
+              "reused-state-outside-walk": "State 1 of the search does not name revision 1 of the manifest, its run "
+                                           "id, and its folder"}
 
 
 @pytest.mark.parametrize("edit", ["another-target", "no-target", *RESULT_EDITS, "other-switches"])
 def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismatch(world, edit):
     """The rules of a search folder: an inner state the search ran under the switch target_only names the target
-    of the search, and no other state names one; a state stands once and names its revision and its run id; an end
-    that ran belongs to a state that succeeded; a contribution leads from a state that succeeded to a later one and
-    carries the revisions between them; the search has the tolerance profile of the folder; its run record names
-    the switches of its result."""
+    of the search, and no other state names one; a state stands once and names its revision, its run id, and its
+    folder; an end that ran belongs to a state that succeeded; a contribution leads from a state that succeeded to
+    a later one and carries the revisions between them; the search has the tolerance profile of the folder; its run
+    record names the switches of its result."""
     build_line(world, FACTOR, MIXED, NOTE)
-    folder = searched(world, "r0", "r3", "target_only")
+    folder = searched(world, "r0", "r3", "target_only", *(("walk",) if edit == "reused-state-outside-walk" else ()))
     result = stored(folder / "search.result.json")
     record_document = stored(folder / "search.run-record.json")
     if edit in ("another-target", "no-target"):
@@ -1140,6 +1148,12 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
         result["tolerance"] = {"per_quantity": {}}
     elif edit == "other-run-id":
         result["states"][1]["run_id"] = "another-run"
+    elif edit == "reused-state-outside-walk":  # reused, with the walk's run id, but in a state folder of the search
+        result["switches"] = record_document["switches"] = ["reuse_walk", "target_only"]
+        result["runs"]["reused"] = 1
+        result["states"][1].update(run_id=f"{result['walk']['walk_id']}-state-1", reused=True)
+        result["states"][1] = {member: result["states"][1][member] for member in
+                               ("state", "revision", "run_id", "outcome", "reused", "response", "export")}
     else:
         del record_document["switches"]
     if edit in RESULT_EDITS:

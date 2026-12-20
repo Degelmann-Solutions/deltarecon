@@ -145,12 +145,12 @@ runs, and the path of the result; neither what it prints nor the isolation resul
 token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
 records. A walk folder that does not fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search
 folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried`` (a
-name that is no revision of the manifest, a revision inside an interval of a search whose ends agree on the target
-or that the search did not resolve, and every revision of a search that stopped), one carried with others with
-``several_revisions``, and a step that contributes to nothing with ``no_deviation``. A folder that is neither a
-walk nor a search folder, an empty ``--revision``, a prefix of several revisions, an isolation in which every
-element of the revision is of the classes of held kinds, a missing order file, and an engine that does not split
-a revision are usage errors. Nothing is written then.
+revision inside an interval of a search whose ends agree on the target or that the search did not resolve and
+every revision of a search that stopped among them), also a name that is no revision of the manifest, one carried
+with others with ``several_revisions``, and a step that contributes to nothing with ``no_deviation``. A folder
+that is neither a walk nor a search folder, an empty ``--revision``, a prefix of several revisions, an isolation
+in which every element of the revision is of the classes of held kinds, a missing order file, and an engine that
+does not split a revision are usage errors. Nothing is written then.
 
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder

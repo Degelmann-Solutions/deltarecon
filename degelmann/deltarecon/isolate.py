@@ -29,15 +29,17 @@ and that no longer reproduces without any one of its elements: a 1-minimal set.
   groups it kept, each a unit of its own. Two elements of one file share an identifier when one token is
   changed by both (:func:`changed_tokens`), and a group is a connected component of them; an element that changes
   no token another one changes stands alone. With an order file, a document ``element_order``
-  (:func:`read_order`), ``ddmin`` runs in two levels: over its groups in its order, an element left out for a
-  held kind dropped and a group left empty dropped, the searched elements it does not name each a group of its
+  (:func:`read_order`), ``ddmin`` runs in two levels: over its groups in its order, an element left out for
+  held kinds dropped and a group left empty dropped, the searched elements it does not name each a group of its
   own after them in manifest order (:func:`order_units`); and over the elements of the groups it kept. Each set
   of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does not
   reproduce, the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the
   selected set is judged without each of its elements. Known limit: a state before or after that is an inner
-  state of a search under the switch ``target_only`` computed only the target quantities, in the target window
-  of each model point, and evaluated no model check. Every subset is a full run on the state before, so it may
-  fail where that state computed nothing, and the full searched set is taken as reproducing without a run.
+  state the search ran itself under the switch ``target_only`` computed only the target quantities, in the target
+  window of each model point, and evaluated no model check. Every subset is a full run on the state before, so it
+  may fail where that state computed nothing, and the full searched set is taken as reproducing without a run. A
+  check or a value that only a full run computes can make every subset with some element fail in the core; the
+  isolation then selects every element, although the state it was given reproduces.
 
 Before anything is written, in this order: the output must not exist (a usage error); the name of the revision
 is not empty (a usage error, before the folder is read); the folder holds
@@ -182,7 +184,7 @@ def read_order(path: Path | str) -> tuple[dict, bytes]:
 
 
 def order_units(order: dict, manifest: dict, searched: list[str]) -> list[list[str]]:
-    """The groups of an order file as units: each group of the file with the elements left out for a held kind
+    """The groups of an order file as units: each group of the file with the elements left out for held kinds
     dropped, a group left empty dropped, then every searched element the file does not name, each a group of its
     own, in manifest order. A file that names an id that is no element of the revision, or one id twice, is
     refused with ``invalid_order``."""
@@ -255,8 +257,8 @@ def carrier(steps: list[dict], name: str, revision: str | None, procedure: str) 
     ``walk`` or ``search``, the folder the steps come from."""
     part = "step" if procedure == "walk" else "contribution"
     if revision is None:
-        raise Rejection("revision_not_carried", f"The name {name} names no revision of the manifest of the folder, so "
-                        f"no {part} carries it.")
+        raise Rejection("revision_not_carried", f"The name {name!r} names no revision of the manifest of the folder, "
+                        f"so no {part} carries it.")
     found = [step for step in steps if revision in step["revisions"]]
     if not found:
         hint = (" A search names no contribution for a revision inside an interval whose ends agree on its target or "
