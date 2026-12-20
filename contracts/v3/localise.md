@@ -744,10 +744,9 @@ its response and run record in the copy of the walk.
 
 The isolation searches with `ddmin` as Zeller and Hildebrandt published it in
 2002 ("Simplifying and Isolating Failure-Inducing Input", IEEE Transactions on
-Software Engineering 28(2)), over a list of **units**: here every element that
-is not left out, each a unit of its own, in manifest order. A list of units is
-judged by the subset of their elements. The search starts from the full list,
-which reproduces, as ddmin(c, 2):
+Software Engineering 28(2)), level by level, each time over a list of **units**,
+sets of elements. A list of units is judged by the subset of their elements.
+Each level starts from a list whose elements together reproduce, as ddmin(c, 2):
 
 - A list c of one unit is returned.
 - c is cut into n parts: part i, for i from 0 to n - 1, holds the units of c from
@@ -760,12 +759,37 @@ which reproduces, as ddmin(c, 2):
 - Otherwise, when n < |c|, with ddmin(c, min(2n, |c|)).
 - Otherwise c is returned.
 
+The levels, each over the units the level before kept:
+
+1. **Files**: one unit per file, the searched elements of that file, the files
+   in the order of their first element in the manifest. The level starts from
+   every searched element, the full subset.
+2. **Identifiers**: the groups of the elements of the files the first level
+   kept that share an identifier, each a unit, ordered by their first element in
+   the manifest.
+3. **Elements**: every element of the groups the second level kept, each a unit
+   of its own, in the order of their groups.
+
+The groups of one file follow a **token rule** that reads no grammar, so that it
+holds for a file of any language. A token is a maximal run of ASCII letters,
+digits, and `_` that starts with a letter or `_`, read as UTF-8 from the lines
+an element takes away and the lines it puts in, without its context lines. An
+element that stands for a whole file reads every line of its file, and one of a
+file that is not UTF-8 none. An element **changes** a token that stands in its
+added lines and not in its removed lines, or in its removed lines and not in its
+added lines. Two elements of one file **share an identifier** when one token is
+changed by both. A group is a connected component of that relation: two elements
+stand in one group when a chain of elements that share an identifier joins them.
+An element that shares none stands alone. A group never joins elements of two
+files. The isolation reads the tokens and writes none of them.
+
 Each subset is judged once: the isolation keeps the outcome of every subset by
-its set of elements, and a subset known before does not run again. The empty and
-the full subset are known without a run. The **selected** set holds the elements
-of the units ddmin returns. When ddmin ends, the isolation judges the selected
-set without each one of its elements, from the kept outcomes or by a run. The
-selected set reproduces, and without any one of its elements it no longer does.
+its set of elements, and a subset known before does not run again, at any level.
+The empty and the full subset are known without a run. The **selected** set
+holds the elements of the units the last level returns. When ddmin ends, the
+isolation judges the selected set without each one of its elements, from the
+kept outcomes or by a run. The selected set reproduces, and without any one of
+its elements it no longer does.
 
 ## Isolation result
 
@@ -782,7 +806,7 @@ selected set reproduces, and without any one of its elements it no longer does.
   "manifest": { "path": "elements.json", "sha256": "…" },
   "held": [],
   "elements": ["909eeec…:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1", "909eeec…:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"],
-  "levels": [ { "units": [["909eeec…:…/__init__.py:1"], ["909eeec…:…/__init__.py:2"]] } ],
+  "levels": [ { "units": [["909eeec…:…/__init__.py:1", "909eeec…:…/__init__.py:2"]] }, { "units": [["909eeec…:…/__init__.py:1", "909eeec…:…/__init__.py:2"]] }, { "units": [["909eeec…:…/__init__.py:1"], ["909eeec…:…/__init__.py:2"]] } ],
   "runs": [
     { "run": 1, "run_id": "isolate-walk-run-n-run-n1-1-run-1", "elements": ["909eeec…:…/__init__.py:1"], "outcome": "failed", "reproduces": false, "response": { "path": "run-001/response.json", "sha256": "…" } },
     { "run": 2, "run_id": "isolate-walk-run-n-run-n1-1-run-2", "elements": ["909eeec…:…/__init__.py:2"], "outcome": "succeeded", "reproduces": false, "response": { "path": "run-002/response.json", "sha256": "…" }, "compare": { "result": { "path": "run-002.compare.result.json", "sha256": "…" }, "deviations": { "path": "run-002.compare.deviations.csv", "sha256": "…" } } }
@@ -798,8 +822,10 @@ identifier or a path, and further quantities.
 [examples/isolate/](examples/isolate/) holds the isolation result of one
 revision of a demonstration history, computed on two synthetic model points: the
 revision adds a fixed charge to the premium in two elements of one file, and the
-first reads the name the second defines. Alone the first fails in the core and
-the second does not reproduce, so both are selected. The example holds the
+first reads the name the second defines, so both change that token and form one
+group: the first two levels hold one unit each and run nothing. Alone the first
+element fails in the core and the second does not reproduce, so both are
+selected. The example holds the
 documents the result references, the copied walk among them; the requests, the
 run records, the copies of the recorded runs, and the wall times are left out.
 
@@ -812,8 +838,8 @@ run records, the copies of the recorded runs, and the wall times are left out.
 | `target` | The target the subsets are judged on, in the form of the target of a [search result](#search-result): for a walk every quantity of the older recorded response, without periods. |
 | `manifest` | The manifest of the elements of the revision, `elements.json`, by artifact reference. |
 | `held` | Per kind the walk holds: `kind`, the `classes` that carry it as the engine declares them, and the `elements` of these classes, which no subset holds. |
-| `elements` | Every element of the revision: those searched, in the order the search used, then those left out, in manifest order. |
-| `levels` | The levels of the search, each with the `units` it started from, each unit by the ids of its elements. |
+| `elements` | Every element of the revision: those searched, in the order of the units of the first level, then those left out, in manifest order. |
+| `levels` | The levels of the search, files, identifiers, and elements, each with the `units` it started from, each unit by the ids of its elements, in the order of the level. |
 | `runs` | Every subset run, in run order: its number `run`, its `run_id`, the `elements` it enables, the `outcome` of its run, whether it `reproduces`, its `response`, and for the outcome `succeeded` its comparison with the state after, `compare`. |
 | `selected` | The selected set, by element id. |
 | `without` | Per selected element: the `element`, whether the selected set without it `reproduces`, and the `run` of that subset, absent for the empty subset. |
@@ -827,8 +853,10 @@ same history give the same isolation result, byte for byte.
 
 Orders:
 
-- `elements`: the searched elements in the order the search used, which is
-  manifest order, then the elements left out, in manifest order.
+- `elements`: the searched elements in the order of the units of the first
+  level, which is manifest order, then the elements left out, in manifest order.
+- `levels` in the order of the search; the units of a level and the elements of
+  a unit as the level orders them.
 - `held` by kind, by Unicode code point; `classes` in the order `data`,
   `parameter`, `code`; their `elements` in manifest order.
 - `runs` in the order they ran; the `elements` of a run, `selected`, and `without`

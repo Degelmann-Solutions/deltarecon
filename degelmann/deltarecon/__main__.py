@@ -123,14 +123,15 @@ offer the split are usage errors; nothing is written then.
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, and searches the revision ``--revision``
 names, by its full identifier or a prefix that names one revision of the walk's manifest, for a 1-minimal set
 of its elements that alone reproduces the step of the walk that carries it: the elements as ``elements`` cuts
-them, searched with ``ddmin``, each subset a full run of the state before the revision on the selection and the
+them, searched with ``ddmin`` over the files, then over the groups of the elements of one file that share an
+identifier, then over the elements, each subset a full run of the state before the revision on the selection and the
 computation path of the walk's states, judged against the state after on every coordinate under the walk's
 tolerance profile. The states before and after are taken from the folder; a kind the walk holds is taken from
 the older record, and the elements of its classes are left out and named. It writes into the new folder
 ``--output`` a copy of the walk in ``walk/``, ``elements.json``, ``run-<n>/`` per subset run, the comparison of
 every subset run that succeeded with the state after, ``wall-times.csv``, ``isolate.result.json``, and
-``isolate.run-record.json``, and prints the step, each run, and the selected element ids; it prints and stores
-no line of a file. A walk folder that does not fit is refused with ``walk_mismatch`` or
+``isolate.run-record.json``, and prints the step, the units of each level, each run, and the selected element
+ids; it prints and stores no line of a file and no identifier the grouping read. A walk folder that does not fit is refused with ``walk_mismatch`` or
 ``walk_not_attributed``, a revision no step carries with ``revision_not_carried``, a step of several revisions
 with ``several_revisions``, and one that contributes to nothing with ``no_deviation``; a prefix of several
 revisions and an engine that does not split a revision are usage errors; nothing is written then.
@@ -708,7 +709,8 @@ def command_isolate(args) -> int:
         for element in entry["elements"]:
             say(f"  {element}")
     for number, level in enumerate(result["levels"], start=1):
-        say(f"level {number}: {len(level['units'])} units")
+        count = len(level["units"])
+        say(f"level {number}: {count} unit{'' if count == 1 else 's'}")
     for entry in result["runs"]:
         count = len(entry["elements"])
         say(f"run {entry['run']}: {count} element{'' if count == 1 else 's'}, {OUTCOME_WORDS[entry['outcome']]}, "

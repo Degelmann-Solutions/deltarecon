@@ -3,8 +3,10 @@
 An engine reads the files a revision changes, :class:`~degelmann.deltarecon.protocol.RevisionFiles`;
 :func:`split` cuts them into elements, the change entries of a manifest on the state before the
 revision, and :func:`subset_contents` gives the content of each file a set of enabled elements
-touches. Both are the same for every engine and use no Git. This module imports the standard library
-and :mod:`degelmann.deltarecon.protocol` alone, so an engine can use it without loading the core.
+touches. Both are the same for every engine and use no Git. :func:`changed_lines` gives the lines
+each element takes away and puts in, from which an isolation reads its groups; it writes none of
+them. This module imports the standard library and :mod:`degelmann.deltarecon.protocol` alone, so
+an engine can use it without loading the core.
 
 An element is a change with a realisation of the type ``revision_element``::
 
@@ -94,11 +96,15 @@ def _blocking_deletions(added: ChangedFile, files: Iterable[ChangedFile]) -> lis
 # --- the split ------------------------------------------------------------------------
 
 
+def _groups(before: list[bytes], after: list[bytes]) -> list[list[tuple[str, int, int, int, int]]]:
+    """The opcodes of each hunk of the lines ``before`` and ``after``, with :data:`CONTEXT_LINES` lines of context."""
+    return list(SequenceMatcher(None, before, after, autojunk=False).get_grouped_opcodes(CONTEXT_LINES))
+
+
 def _hunks(before: bytes, after: bytes) -> list[tuple[Range, Range]]:
     """The old and the new lines of each hunk, with :data:`CONTEXT_LINES` lines of context."""
-    matcher = SequenceMatcher(None, _lines(before), _lines(after), autojunk=False)
     return [(Range(group[0][1] + 1, group[-1][2] - group[0][1]), Range(group[0][3] + 1, group[-1][4] - group[0][3]))
-            for group in matcher.get_grouped_opcodes(CONTEXT_LINES)]
+            for group in _groups(_lines(before), _lines(after))]
 
 
 def _refuse_path(path: str) -> None:
@@ -176,6 +182,29 @@ def split(files: RevisionFiles) -> list[dict]:
                                 "path": file.path, **ranges},
             })
     return entries
+
+
+def changed_lines(files: RevisionFiles) -> dict[str, tuple[list[bytes], list[bytes]]]:
+    """The lines each element of :func:`split` takes away and puts in, without its context lines, by element id:
+    for a hunk the lines its opcodes replace, delete, and insert; for an element that stands for a whole file every
+    line of the file before and after the revision, and none of a file that is not UTF-8. Only the caller reads
+    them; no element and no document holds a line."""
+    changed = {}
+    for file in _in_order(files):
+        if file.before == file.after:
+            continue
+        if _is_whole(file):
+            text = all(content is None or _is_text(content) for content in (file.before, file.after))
+            removed, added = (_lines(content) if text and content is not None else [] for content in (file.before,
+                                                                                                     file.after))
+            changed[f"{files.revision}:{file.path}:1"] = (removed, added)
+            continue
+        before, after = _lines(file.before), _lines(file.after)
+        for number, group in enumerate(_groups(before, after), start=1):
+            removed = [line for tag, i1, i2, _, _ in group if tag != "equal" for line in before[i1:i2]]
+            added = [line for tag, _, _, j1, j2 in group if tag != "equal" for line in after[j1:j2]]
+            changed[f"{files.revision}:{file.path}:{number}"] = (removed, added)
+    return changed
 
 
 # --- the subset state -----------------------------------------------------------------

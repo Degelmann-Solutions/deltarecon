@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from degelmann.deltarecon import derive as derive_module
+from degelmann.deltarecon import derive as derive_module, elements as elements_module
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.derive import build_element_manifest, derive_elements
 from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, document_bytes, read_document, schema_errors
@@ -95,6 +95,22 @@ def test_each_hunk_is_an_element_with_the_class_of_its_path():
     assert subset(files, entries[1:2]) == {"pack/code.py": numbered(40, _30="thirty\nand more")}
     assert state(files, []) == {file.path: file.before for file in files.files}
     assert state(files, entries) == {file.path: file.after for file in files.files}
+
+
+def test_the_changed_lines_of_each_element_are_its_lines_without_context():
+    """The lines an element takes away and puts in, which an isolation reads its groups from: of a hunk the lines
+    its opcodes change, of an added or a deleted file every line, of a file that is not UTF-8 none."""
+    files = files_of(
+        changed("pack/code.py", numbered(40), numbered(40, _10="ten", _13="thirteen", _30="thirty\nand more")),
+        changed("pack/new.py", None, b"one\ntwo"), changed("pack/old.py", b"gone\n", None),
+        changed("pack/raw.csv", b"\xff\n", b"text\n"))
+    changed_lines = elements_module.changed_lines(files)
+    assert list(changed_lines) == [entry["id"] for entry in split(files)]
+    assert changed_lines == {
+        "r1:pack/code.py:1": ([b"row 10\n", b"row 13\n"], [b"ten\n", b"thirteen\n"]),
+        "r1:pack/code.py:2": ([b"row 30\n"], [b"thirty\n", b"and more\n"]),
+        "r1:pack/new.py:1": ([], [b"one\n", b"two"]), "r1:pack/old.py:1": ([b"gone\n"], []),
+        "r1:pack/raw.csv:1": ([], [])}
 
 
 def test_the_order_of_the_files_an_engine_returns_changes_nothing():

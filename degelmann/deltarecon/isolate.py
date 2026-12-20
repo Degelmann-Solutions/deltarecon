@@ -19,10 +19,14 @@ step and that no longer reproduces without any one of its elements: a 1-minimal 
   The target of a walk is every coordinate. A run that ends ``rejected`` does not apply, one that ends
   ``failed`` or ``error`` fails in the core; neither reproduces. The comparison of every subset run that
   succeeded with the state after is kept as evidence.
-- ``ddmin`` runs over the searched elements, each a unit of its own, in manifest order. Each set of elements
-  runs at most once: the outcomes are kept by set; the empty set is the state before and does not reproduce,
-  the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the selected
-  set is judged without each of its elements.
+- ``ddmin`` runs in three levels, each from the union of the units the level before kept, which reproduces:
+  over the files, each the unit of its searched elements, in manifest order; over the groups of the elements of
+  the files it kept that share an identifier, ordered by their first element; and over the elements of the
+  groups it kept, each a unit of its own. Two elements of one file share an identifier when one token is
+  changed by both (:func:`changed_tokens`), and a group is a connected component of them; an element that changes
+  no token another one changes stands alone. Each set of elements runs at most once: the outcomes are kept by
+  set; the empty set is the state before and does not reproduce, the full searched set is the state after and
+  reproduces, and neither runs. When ``ddmin`` ends, the selected set is judged without each of its elements.
 
 Before anything is written, in this order: the output must not exist (a usage error); the folder holds
 ``walk.result.json`` (a usage error otherwise); the copies of the two recorded runs its run record lists pass
@@ -49,6 +53,7 @@ references no run record, so the same folder, revision, and history give the sam
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,6 +61,7 @@ from pathlib import Path
 from .derive import CLASS_ORDER, element_manifest
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, copy_files, document_bytes,
                         read_document, write_document, write_new)
+from .elements import changed_lines
 from .export import csv_field, format_number
 from .protocol import Engine, UsageError
 from .run import RunResult, run_record, run_request, run_request_document
@@ -72,6 +78,8 @@ PROCEDURE = "isolate"
 OUTCOME = "minimal"
 # The outcomes of a subset run that are counted apart, by the member of ``counts`` that counts them.
 COUNTED = {"succeeded": "succeeded", "rejected": "does_not_apply", "failed": "fails_in_core", "error": "fails_in_core"}
+# A run of ASCII letters, digits, and the underscore; a maximal one that starts with a letter or ``_`` is a token.
+RUN = re.compile(r"[A-Za-z0-9_]+")
 
 
 @dataclass
@@ -79,6 +87,57 @@ class IsolationResult:
     result: dict = field(repr=False)
     result_path: Path
     record_path: Path
+
+
+# --- the units of the levels ---------------------------------------------------------------
+
+
+def tokens(lines: list[bytes]) -> set[str]:
+    """The tokens of lines read as UTF-8: every maximal run of ASCII letters, digits, and ``_`` that starts with a
+    letter or ``_``. No grammar is read, so the rule holds for a file of any language."""
+    return {run for line in lines for run in RUN.findall(line.decode("utf-8")) if not run[0].isdigit()}
+
+
+def changed_tokens(removed: list[bytes], added: list[bytes]) -> set[str]:
+    """The tokens an element changes: those that stand in its added lines and not in its removed lines, or the
+    reverse. The context lines of a hunk are not read."""
+    return tokens(added) ^ tokens(removed)
+
+
+def identifier_groups(elements: list[str], changed: dict[str, set[str]]) -> list[list[str]]:
+    """The groups of the elements of one file that share an identifier: the connected components of the relation
+    "both change one token", each in the order of ``elements``, ordered by their first element. An element that
+    shares no changed token stands alone."""
+    root = {element: element for element in elements}
+
+    def find(element: str) -> str:
+        while root[element] != element:
+            element = root[element]
+        return element
+
+    owner: dict[str, str] = {}
+    for element in elements:
+        for token in sorted(changed[element]):
+            if token in owner:
+                first, second = find(owner[token]), find(element)
+                if first != second:
+                    root[max(first, second, key=elements.index)] = min(first, second, key=elements.index)
+            else:
+                owner[token] = element
+    groups: dict[str, list[str]] = {}
+    for element in elements:
+        groups.setdefault(find(element), []).append(element)
+    return list(groups.values())
+
+
+def file_units(manifest: dict, searched: list[str]) -> list[list[str]]:
+    """The searched elements by file, the files in the order of their first element in the manifest."""
+    units: dict[str, list[str]] = {}
+    chosen = set(searched)
+    for change in manifest["changes"]:
+        if change["id"] in chosen:
+            units.setdefault(change["realisation"]["path"], []).append(change["id"])
+    return list(units.values())
 
 
 # --- the checks before anything is written -------------------------------------------------
@@ -289,6 +348,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
     target = Target(tuple(quantity["name"] for quantity in prepared.older.response["quantities"]))
 
     manifest, files = element_manifest(engine, stage, old_release["label"], named, repositories)
+    changed = {element: changed_tokens(*lines) for element, lines in changed_lines(files).items()}
     before = prepared.ids[a - 1] if a else prepared.manifest["history"]["from"]
     if (files.before, files.revision) != (before, named):
         raise RuntimeError(f"the engine splits the revision {named} against {files.before}, not against the "
@@ -317,8 +377,14 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         run, _ = read_walk_state(output / WALK_FOLDER, state, values=True)
         isolation.after = ((run.response_path, run.record_path), as_checked(run))
 
-        units = [[element] for element in searched]
-        selected = isolation.ordered(element for unit in isolation.ddmin(units) for element in unit)
+        order = {element: position for position, element in enumerate(isolation.manifest_order)}
+        levels = [file_units(manifest, searched)]
+        kept = isolation.ddmin(levels[-1])
+        levels.append(sorted((group for unit in kept for group in identifier_groups(unit, changed)),
+                             key=lambda group: order[group[0]]))
+        kept = isolation.ddmin(levels[-1])
+        levels.append([[element] for unit in kept for element in unit])
+        selected = isolation.ordered(element for unit in isolation.ddmin(levels[-1]) for element in unit)
         without = isolation.without(selected)
         result = {
             "document": "isolation_result", "contract_version": CONTRACT_VERSION, "stage": stage,
@@ -330,7 +396,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
             "manifest": artifact_reference(output, output / ELEMENTS_NAME),
             "held": held,
             "elements": searched + [change["id"] for change in manifest["changes"] if change["id"] in left_out],
-            "levels": [{"units": units}],
+            "levels": [{"units": units} for units in levels],
             "runs": isolation.runs, "selected": selected, "without": without, "counts": isolation.counts(),
         }
         result_path = output / RESULT_NAME

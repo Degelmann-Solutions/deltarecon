@@ -570,6 +570,8 @@ def test_the_isolation_example_names_every_run_and_a_1_minimal_set():
     assert [run["outcome"] for run in result["runs"]] == ["failed", "succeeded"]
     assert result["counts"] == {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}
     assert result["selected"] == result["elements"]
+    # The two elements of one file change one token: one file, one group, then the elements.
+    assert result["levels"] == [{"units": [result["elements"]]}] * 2 + [{"units": [[e] for e in result["elements"]]}]
     by_set = {frozenset(run["elements"]): run for run in result["runs"]}
     for entry in result["without"]:
         rest = by_set[frozenset(result["selected"]) - {entry["element"]}]

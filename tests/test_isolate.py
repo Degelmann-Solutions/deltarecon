@@ -2,7 +2,8 @@
 
 The core is tested on :class:`ElementStub`, a stub engine whose revisions are folders below the repositories
 folder, named in its main line ``line.txt``, and whose code is a set of rules ``name = expression``; it splits a
-revision into elements as every engine does, through ``degelmann.deltarecon.elements``. Each case is checked by
+revision into elements as every engine does, through ``degelmann.deltarecon.elements``. The groups of the
+levels follow the token rule of the contract, which a test fixes. Each case is checked by
 brute force: every subset of the searched elements is run on its own, judged against the state after without
 ``degelmann/deltarecon/compare.py``, and must have the outcome the result lists for it; the selected set
 reproduces, and no set without one of its elements does. The reference model is tested on a throw-away clone of
@@ -355,7 +356,9 @@ def test_one_hunk_among_three_is_selected_and_brute_force_agrees(world, monkeypa
     assert result["elements"] == elements and result["selected"] == ["r1:rules.txt:2"]
     # Both records hold the same points: the walk holds the input data, and no element is of its class.
     assert result["held"] == [{"kind": "input_data", "classes": ["data"], "elements": []}]
-    assert result["levels"] == [{"units": [[e] for e in elements]}]
+    # One file, and no two hunks that change one token: the groups are the elements, and the cause is found among
+    # the groups already.
+    assert result["levels"] == [{"units": [elements]}, {"units": [[e] for e in elements]}, {"units": [elements[1:2]]}]
     assert out.splitlines()[0] == "isolate: 1 of 3 elements selected; 3 subsets run"
 
 
@@ -729,3 +732,59 @@ def test_the_reference_model_runs_every_subset_on_the_path_and_the_points_of_the
         assert request["selection"] == {"mode": "subset", "model_point_ids": [NEW_BUSINESS]}
         assert {reference["value"] for reference in request["release"]["references"]
                 if reference["kind"] == "engine_version"} == {engine_version("modelx")}
+
+
+# --- the levels: files, identifiers, elements -----------------------------------------------
+
+
+def test_the_token_rule_reads_maximal_ascii_runs_that_start_with_a_letter_or_underscore():
+    """``localise.md``, Delta debugging: a token is a maximal run of ASCII letters, digits, and ``_`` that starts
+    with a letter or ``_``, read as UTF-8; an element changes a token of its added lines that its removed lines do
+    not hold, or the reverse."""
+    from degelmann.deltarecon.isolate import changed_tokens, tokens
+    line = "x1 = _y2 + 3z + \u00e4_b * 0x1F  # \u00dcn\u00efcode name9, x1\n".encode("utf-8")
+    assert tokens([line]) == {"x1", "_y2", "_b", "n", "code", "name9"}
+    assert changed_tokens([b"factor = 1\n"], [b"factor = 2 * scale\n", b"# factor\n"]) == {"scale"}
+    assert changed_tokens([b"old_name = 1\n"], [b"new_name = 1\n"]) == {"old_name", "new_name"}
+    assert changed_tokens([b"a = 1  # same\n"], [b"a = 2  # same\n"]) == set()
+
+
+def test_the_identifier_groups_are_the_connected_components_within_one_file():
+    from degelmann.deltarecon.isolate import identifier_groups
+    changed = {"e1": {"alpha"}, "e2": {"gamma"}, "e3": {"gamma", "alpha", "other"}, "e4": set(), "e5": {"beta"},
+               "e6": {"beta"}}
+    assert identifier_groups(["e1", "e2", "e3", "e4", "e5", "e6"], changed) == [["e1", "e2", "e3"], ["e4"],
+                                                                                   ["e5", "e6"]]
+    assert identifier_groups(["e6", "e4", "e5"], changed) == [["e6", "e5"], ["e4"]]
+
+
+# lib/a and rules.txt: the factor reads gamma, which reads alpha of lib/a; the comment of lib/a names gamma, but a
+# group never joins elements of two files. In rules.txt the hunks of lines 2, 10, and 20 share alpha and gamma.
+LIBRARY = {"lib/a": "alpha = 1\n"}
+LEVELS = {"lib/a": "alpha = 2  # gamma\n", "notes.txt": "Another note.\n",
+          "rules.txt": rules_text(_2="filler_2 = 2 * alpha", _10="factor = 1 + gamma", _20="gamma = alpha",
+                                  _28="filler_28 = 29")}
+
+
+def test_the_levels_are_the_files_then_the_identifier_groups_then_the_elements(world, monkeypatch, capsys):
+    build_line(world, LIBRARY, LEVELS)
+    folder = walked(world, "r1", "r2")
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r2", "--output", str(world / "isolate"), "--repositories",
+                 str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    out = capsys.readouterr().out
+    result = assert_brute_force_agrees(world, world / "isolate")
+    library, rules = ["r2:lib/a:1"], [f"r2:rules.txt:{n}" for n in (1, 2, 3, 4)]
+    assert result["elements"] == library + rules
+    assert result["levels"] == [{"units": [library, rules]}, {"units": [library, rules[:3], rules[3:]]},
+                                {"units": [library] + [[element] for element in rules[:3]]}]
+    assert result["selected"] == library + rules[1:3]
+    assert "level 1: 2 units\nlevel 2: 3 units\nlevel 3: 4 units\n" in out
+    # ddmin as published, level by level: the parts, then the complements, then twice the parts, each set once.
+    lib, (one, two, three, four) = library[0], rules
+    assert [entry["elements"] for entry in result["runs"]] == [
+        [lib], rules,  # the files; both are kept
+        rules[:3], [four], [lib, four], [lib, one, two, three],  # the groups, at three parts: a complement reproduces
+        [lib, one], [two, three], [one], [two], [three], [lib, two, three],  # the elements of the groups kept
+        [lib, three], [lib, two]]  # the complements of three parts
+    assert [entry["outcome"] for entry in result["runs"]].count("error") == 2  # gamma without the rule that defines it
