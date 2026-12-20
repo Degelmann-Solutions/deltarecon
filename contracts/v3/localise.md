@@ -696,7 +696,8 @@ file. The walk stays the reference result.
 An isolation reads a walk folder, see
 [Reader rules of a walk folder](#reader-rules-of-a-walk-folder), or a search
 folder, see [Reader rules of a search folder](#reader-rules-of-a-search-folder),
-and is given one revision: its full identifier, or a prefix that names one
+and optionally an order file, a document `element_order`, see
+[Element order](#element-order), and is given one revision: its full identifier, or a prefix that names one
 revision of the manifest of the folder and no other. A folder that holds neither
 a walk result nor a search result, and a prefix of several revisions, are faults
 of the call: nothing runs and nothing is written. A walk folder written under an
@@ -729,13 +730,20 @@ Nothing runs and nothing is written:
    `several_revisions`. A step of a walk contributes to a quantity; otherwise
    `no_deviation`, since the state before already reproduces it. A
    contribution of a search always contributes.
-4. The engine splits the revision into its elements against the revision before
+4. The order file, when one is given, passes the JSON profile, its contract
+   version, and its schema, with their diagnostics, see
+   [README.md](README.md#diagnostics). A file that does not exist is a fault of
+   the call.
+5. The engine splits the revision into its elements against the revision before
    it on the main line, as the writer of the
    [revision-element profile](changes.md#revision-element-profile) does. An
    engine that does not split a revision, and a revision whose elements are all
    left out for held kinds, see [Subset runs](#subset-runs), are faults of the
    call.
-5. The engine resolves the release identity of the subset runs, see rule 4 of
+6. The order file names only elements of the revision, each once: an id that is
+   no element of the revision, and an id named twice, in one group or in two,
+   are `invalid_order`.
+7. The engine resolves the release identity of the subset runs, see rule 4 of
    [README.md](README.md#release-identity).
 
 ### Subset runs
@@ -828,7 +836,8 @@ Each level starts from a list whose elements together reproduce, as ddmin(c, 2):
 - Otherwise, when n < |c|, with ddmin(c, min(2n, |c|)).
 - Otherwise c is returned.
 
-The levels, each over the units the level before kept:
+Without an order file there are three levels, each over the units the level
+before kept:
 
 1. **Files**: one unit per file, the searched elements of that file, the files
    in the order of their first element in the manifest. The level starts from
@@ -851,6 +860,20 @@ changed by both. A group is a connected component of that relation: two elements
 stand in one group when a chain of elements that share an identifier joins them.
 An element that shares none stands alone. A group never joins elements of two
 files. The isolation reads the tokens and writes none of them.
+
+With an order file there are two levels:
+
+1. **Groups of the order file**: each group of the file, in the order of the
+   file, its elements in the order of the group. An element left out for a held
+   kind is dropped from its group, and a group left empty is dropped. Every
+   searched element the file does not name follows, each a group of its own, in
+   manifest order. The level starts from every searched element, the full
+   subset.
+2. **Elements**: every element of the groups the first level kept, each a unit
+   of its own, in the order of their groups.
+
+The file gives the groups and the order; the isolation judges every subset
+itself and accepts no other judgement.
 
 Each subset is judged once: the isolation keeps the outcome of every subset by
 its set of elements, and a subset known before does not run again, at any level.
@@ -907,9 +930,10 @@ and the wall times are left out.
 | `tolerance` | The tolerance profile of the walk or the search, in the form of [compare.md](compare.md#compare-request). |
 | `target` | The target the subsets are judged on, in the form of the target of a [search result](#search-result): for a walk every quantity of the older recorded response, without periods; for a search its target. |
 | `manifest` | The manifest of the elements of the revision, `elements.json`, by artifact reference. |
+| `order` | With an order file only: its copy `order.json`, by artifact reference. |
 | `held` | Per kind the walk or the search holds: `kind`, the `classes` that carry it as the engine declares them, and the `elements` of these classes, which no subset holds. |
 | `elements` | Every element of the revision: those searched, in the order of the units of the first level, then those left out, in manifest order. |
-| `levels` | The levels of the search, files, identifiers, and elements, each with the `units` it started from, each unit by the ids of its elements, in the order of the level. |
+| `levels` | The levels of the search, files, identifiers, and elements, or with an order file its groups and elements, each with the `units` it started from, each unit by the ids of its elements, in the order of the level. |
 | `runs` | Every subset run, in run order: its number `run`, its `run_id`, the `elements` it enables, the `outcome` of its run, whether it `reproduces`, its `response`, and for the outcome `succeeded` its comparison with the state after, `compare`. |
 | `selected` | The selected set, by element id. |
 | `without` | Per selected element: the `element`, whether the selected set without it `reproduces`, and the `run` of that subset, absent for the empty subset. |
@@ -925,7 +949,8 @@ byte.
 Orders:
 
 - `elements`: the searched elements in the order of the units of the first
-  level, which is manifest order, then the elements left out, in manifest order.
+  level, which is manifest order without an order file, then the elements left
+  out, in manifest order.
 - `levels` in the order of the search; the units of a level and the elements of
   a unit as the level orders them.
 - `held` by kind, by Unicode code point; `classes` in the order `data`,
@@ -933,12 +958,43 @@ Orders:
 - `runs` in the order they ran; the `elements` of a run, `selected`, and `without`
   in manifest order.
 
-Schema assertions: every member above is present, `walk` or `search` and not both;
+Schema assertions: every member above but `order` is present, `walk` or `search`
+and not both;
 `contract_version` is `3.5`, and
 no other version; `elements`, `selected`, the elements of a run, and every unit
 hold at least one id, and no id twice; `levels` holds at least one level, a level
 at least one unit; a run has a comparison exactly when its outcome is
 `succeeded`, and a run without that outcome does not reproduce.
+
+## Element order
+
+```json
+{
+  "document": "element_order",
+  "contract_version": "3.5",
+  "groups": [ ["909eeec…:…/__init__.py:2"], ["909eeec…:…/__init__.py:1"] ]
+}
+```
+
+An order file gives an isolation groups and an order of the elements of one
+revision, by element id, for example as an agent or a fixed rule proposes them;
+another tool may write it. [examples/isolate/order.json](examples/isolate/order.json)
+names the two elements of the example of an isolation in the reverse order, each
+a group of its own.
+
+| Member | Meaning |
+|---|---|
+| `groups` | The groups, in the order the isolation searches them, each a list of element ids in the order of the group. |
+
+An isolation reads the file under the rules of [Before the first subset
+run](#before-the-first-subset-run): it accepts only ids of the elements of the
+revision, each once, and drops an element left out for a held kind; the file need
+not name every element, see [Delta debugging](#delta-debugging). The file holds no
+judgement: the isolation runs and judges every subset itself.
+
+Schema assertions: every member above is present, and no other; `contract_version`
+is `3.5`, and no other version; `groups` holds at least one group, and a group at
+least one id.
 
 ## Run record of an isolation
 
@@ -946,7 +1002,8 @@ An isolation writes a run record with the procedure type `isolate`, see
 [run.md](run.md#run-record). Its outcome is `minimal`. An isolation that is
 refused before the first subset run writes no record. It lists the copied walk
 result as its input `walk_result`, or the copied search result as
-`search_result`; the manifest of the elements as
+`search_result`, and with an order file its copy as `element_order`; the
+manifest of the elements as
 `change_manifest`, the isolation result as `result`, every comparison it kept as
 `compare_result`, and the wall times as `wall_times`, as outputs; and the release
 identities of the older and the newer result, in this order.
@@ -965,7 +1022,7 @@ search checked against a walk copies it, see [Search result](#search-result), or
 a state it took from the walk, and every file any of them references, directly
 or through a referenced document, in their relative layout, so that every
 reference of the copy resolves inside the folder. It further holds
-`elements.json`; one folder `run-<n>/` per subset run with its request, its copy
+`elements.json`; with an order file its byte copy `order.json`; one folder `run-<n>/` per subset run with its request, its copy
 of the manifest, its response, its export when it succeeded, and its run record;
 at the root the comparisons it kept, `run-<n>.compare.*`, and under the switch
 `target_only` of a search the target views `run-<n>.target/` and

@@ -124,7 +124,12 @@ offer the split are usage errors; nothing is written then.
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
 1-minimal set of its elements that alone reproduces the step of the walk or the contribution of the search that
 carries it. The elements are those ``elements`` cuts; ``ddmin`` searches them over the files, then over the
-groups of the elements of one file that share an identifier, then over the elements. Each subset is a full run
+groups of the elements of one file that share an identifier, then over the elements. ``--order FILE`` names an
+order file, a document ``element_order`` of groups of element ids: ``ddmin`` then searches its groups, in its
+order, the elements it does not name each a group of its own after them, and then the elements; the file is
+copied as ``order.json``. An order file that breaks the JSON profile, its version, or its schema is rejected with
+its diagnostic, one that names an id that is no element of the revision, or one id twice, with
+``invalid_order``. Each subset is a full run
 of the state before the revision on the selection and the computation path of the folder's states, judged
 against the state after under the folder's tolerance profile, on every coordinate of a walk or on the target of
 a search. The states before and after are taken from the folder; a kind the folder holds is taken from the older
@@ -694,7 +699,8 @@ OUTCOME_WORDS = {"succeeded": "succeeded", "rejected": "does not apply", "failed
 
 def command_isolate(args) -> int:
     try:
-        done = isolate(Path(args.folder), args.revision, Path(args.output), state_engine(args), args.repositories)
+        done = isolate(Path(args.folder), args.revision, Path(args.output), state_engine(args), args.repositories,
+                       Path(args.order) if args.order else None)
     except Rejection as rejection:  # refused before the first run; nothing is written
         print("isolate: rejected")
         print_diagnostic(rejection.diagnostic())
@@ -849,6 +855,10 @@ def main(argv: list[str] | None = None) -> int:
     isolator.add_argument("--revision", required=True, metavar="REVISION",
                           help="the revision, by its full identifier or a prefix that names one revision of the "
                                "manifest of the folder")
+    isolator.add_argument("--order", metavar="FILE",
+                          help="an order file, a document element_order: groups of the elements of the revision by "
+                               "id, which the search takes as its first level in their order; without it the files, "
+                               "then the groups of the elements of one file that share an identifier")
     isolator.add_argument("--output", required=True, help="the folder to write; it must not exist")
     isolator.set_defaults(handler=command_isolate)
 

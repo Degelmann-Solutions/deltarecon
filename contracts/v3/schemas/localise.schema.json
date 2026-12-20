@@ -1,14 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "localise.schema.json",
-  "title": "Stage contracts version 3: walk result, search result, and isolation result",
-  "properties": { "document": { "enum": ["walk_result", "search_result", "isolation_result"] } },
+  "title": "Stage contracts version 3: walk result, search result, isolation result, and element order",
+  "properties": { "document": { "enum": ["walk_result", "search_result", "isolation_result", "element_order"] } },
   "if": { "properties": { "document": { "const": "walk_result" } } },
   "then": { "$ref": "#/$defs/walk_result" },
   "else": {
     "if": { "properties": { "document": { "const": "search_result" } } },
     "then": { "$ref": "#/$defs/search_result" },
-    "else": { "$ref": "#/$defs/isolation_result" }
+    "else": {
+      "if": { "properties": { "document": { "const": "isolation_result" } } },
+      "then": { "$ref": "#/$defs/isolation_result" },
+      "else": { "$ref": "#/$defs/element_order" }
+    }
   },
   "$defs": {
     "state_number": {
@@ -407,6 +411,10 @@
         "tolerance": { "$ref": "compare.schema.json#/$defs/tolerance" },
         "target": { "$ref": "common.schema.json#/$defs/target" },
         "manifest": { "$ref": "common.schema.json#/$defs/artifact" },
+        "order": {
+          "description": "The order file the isolation was given, copied as order.json.",
+          "$ref": "common.schema.json#/$defs/artifact"
+        },
         "held": {
           "type": "array",
           "items": {
@@ -471,6 +479,25 @@
             "succeeded": { "type": "integer", "minimum": 0 },
             "does_not_apply": { "type": "integer", "minimum": 0 },
             "fails_in_core": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "element_order": {
+      "description": "Groups and an order of the elements of one revision, by element id, for an isolation, which accepts only ids of the revision, each once, and judges every subset itself. A type of version 3.5 only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "contract_version", "groups"],
+      "properties": {
+        "document": { "const": "element_order" },
+        "contract_version": { "const": "3.5" },
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "common.schema.json#/$defs/id" }
           }
         }
       }

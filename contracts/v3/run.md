@@ -407,7 +407,7 @@ Registered roles:
 | `compare` | `request` | `result`, and `deviations` and `signature_table` when the outcome is `compared` |
 | `walk` | `older_record` and `newer_record`, and `tolerance` when a file names the tolerance profile | `change_manifest`, `result`, and one `compare_result` per comparison the walk kept |
 | `search` | `older_record` and `newer_record`, `tolerance` when a file names the tolerance profile, and `walk_result`, the copied walk result, when the search is checked against a walk | `change_manifest`, `result`, and one `compare_result` per comparison the search kept |
-| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result | `change_manifest`, the manifest of the elements, `result`, one `compare_result` per comparison the isolation kept, and `wall_times`, the wall times of its subset runs |
+| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result, and `element_order`, the copied order file, when one is given | `change_manifest`, the manifest of the elements, `result`, one `compare_result` per comparison the isolation kept, and `wall_times`, the wall times of its subset runs |
 
 Rules:
 

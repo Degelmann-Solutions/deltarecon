@@ -985,3 +985,102 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
         run_isolate(world, folder, "r2")
     assert caught.value.code == "search_mismatch", caught.value.message
     assert not (world / "isolate").exists()
+
+
+# --- the order file -------------------------------------------------------------------------
+
+
+def order_file(world: Path, groups, name: str = "order.json", **members) -> Path:
+    document = {"document": "element_order", "contract_version": "3.5", "groups": groups, **members}
+    path = world / name
+    path.write_bytes(document_bytes(document))
+    return path
+
+
+def test_an_order_file_gives_the_groups_and_their_order(world, monkeypatch, capsys):
+    """The groups of the file in its order, the element it does not name after them, then the elements."""
+    build_line(world, LIBRARY, LEVELS)
+    folder = walked(world, "r1", "r2")
+    library, (one, two, three, four) = "r2:lib/a:1", [f"r2:rules.txt:{n}" for n in (1, 2, 3, 4)]
+    order = order_file(world, [[four, three], [two], [library]])
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r2", "--order", str(order), "--output",
+                 str(world / "isolate"), "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    capsys.readouterr()
+    assert {path: digest for path, digest in folder_hashes(world).items() if not path.startswith("isolate/")} == before
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert (world / "isolate" / "order.json").read_bytes() == order.read_bytes()
+    assert result["order"] == {"path": "order.json", "sha256": sha256_file(order)}
+    assert result["elements"] == [four, three, two, library, one]
+    assert result["levels"][0] == {"units": [[four, three], [two], [library], [one]]} and len(result["levels"]) == 2
+    # The groups kept, each element a unit of its own in the order of its group.
+    assert result["levels"][1] == {"units": [[four], [three], [two], [library]]}
+    assert result["selected"] == [library, two, three]
+    record_document = stored(world / "isolate" / "isolate.run-record.json")
+    assert [entry["role"] for entry in record_document["inputs"]] == ["walk_result", "element_order"]
+    assert record_document["inputs"][1]["artifact"] == result["order"]
+    assert_brute_force_agrees(world, world / "isolate")
+
+
+def test_a_group_of_the_cause_and_a_comment_selects_the_cause_alone(world):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    comment, cause, unused = (f"r1:rules.txt:{n}" for n in (1, 2, 3))
+    result = run_isolate(world, folder, "r1", order=order_file(world, [[comment, cause], [unused]])).result
+    assert result["levels"] == [{"units": [[comment, cause], [unused]]}, {"units": [[comment], [cause]]}]
+    assert result["selected"] == [cause]
+    assert_brute_force_agrees(world, world / "isolate")
+
+
+@pytest.mark.parametrize("named", ["alone", "in-a-group"])
+def test_an_element_left_out_for_a_held_kind_is_dropped_from_its_group(world, named):
+    """The held points are named alone, so their group is left empty and dropped, or with another element."""
+    build_line(world, {**CAUSE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    engine = ElementStub()
+    assert walk(record(world, "r0", engine, label="N"), held_record(world, "r1", "r0", engine), world / "walk",
+                engine, repositories=world).attributed
+    points, (comment, cause, unused) = "r1:points.csv:1", (f"r1:rules.txt:{n}" for n in (1, 2, 3))
+    groups = [[points], [unused], [cause]] if named == "alone" else [[points, unused], [cause]]
+    result = run_isolate(world, world / "walk", "r1", order=order_file(world, groups)).result
+    assert result["levels"][0] == {"units": [[unused], [cause], [comment]]}
+    assert result["elements"] == [unused, cause, comment, points] and result["selected"] == [cause]
+    assert result["held"][0]["elements"] == [points]
+
+
+@pytest.mark.parametrize("groups, members, code", [
+    ([["r1:rules.txt:9"]], {}, "invalid_order"),
+    ([["r1:rules.txt:1"], ["r1:rules.txt:2", "r1:rules.txt:1"]], {}, "invalid_order"),
+    ([["r1:rules.txt:2", "r1:rules.txt:2"]], {}, "invalid_order"),
+    ([["r1:rules.txt:1"], []], {}, "schema_violation"),
+    ([], {}, "schema_violation"),
+    ([["r1:rules.txt:1"]], {"contract_version": "3.4"}, "schema_violation"),
+    ([["r1:rules.txt:1"]], {"weights": [1]}, "schema_violation"),
+    ([["r1:rules.txt:1"]], {"contract_version": "4.0"}, "unsupported_version"),
+], ids=["unknown-id", "id-twice", "id-twice-in-a-group", "empty-group", "no-group", "version-3.4", "further-member",
+        "version-4.0"])
+def test_a_faulty_order_file_is_refused_before_any_run(world, monkeypatch, capsys, groups, members, code):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    order = order_file(world, groups, **members)
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r1", "--order", str(order), "--output",
+                 str(world / "isolate"), "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
+    assert folder_hashes(world) == before and not (world / "isolate").exists()
+
+
+def test_an_order_file_that_is_no_json_or_missing_writes_nothing(world, monkeypatch, capsys):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    (world / "order.json").write_text('{"document": "element_order", "groups": [}', "utf-8")
+    monkeypatch.chdir(world)
+    arguments = ["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"), "--repositories",
+                 str(world), "--engine", "test_isolate:ElementStub", "--order"]
+    assert main(arguments + [str(world / "order.json")]) == 1
+    assert "diagnostic: invalid_json: " in capsys.readouterr().out
+    assert main(arguments + [str(world / "absent.json")]) == 2
+    assert "no order file at" in capsys.readouterr().err
+    assert not (world / "isolate").exists()

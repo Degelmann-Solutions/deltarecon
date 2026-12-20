@@ -607,6 +607,34 @@ def test_the_isolation_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(result))
 
 
+def test_the_order_example_names_each_element_of_the_isolation_example_once():
+    order = json.loads((EXAMPLES / "isolate" / "order.json").read_text("utf-8"))
+    named = [element for group in order["groups"] for element in group]
+    assert sorted(named) == sorted(isolation_example()["elements"]) and len(named) == len(set(named))
+    assert named == isolation_example()["elements"][::-1]
+
+
+@pytest.mark.parametrize("edit", ["no-group", "empty-group", "another-version", "unknown-member", "not-a-list"])
+def test_the_element_order_schema_states_its_assertions(edit):
+    order = json.loads((EXAMPLES / "isolate" / "order.json").read_text("utf-8"))
+    assert not list(validator("localise.schema.json").iter_errors(order))
+    if edit == "no-group":
+        order["groups"] = []
+    elif edit == "empty-group":
+        order["groups"].append([])
+    elif edit == "another-version":
+        order["contract_version"] = "3.4"
+    elif edit == "unknown-member":
+        order["weights"] = [1, 2]
+    else:
+        order["groups"] = order["groups"][0][0]
+    assert list(validator("localise.schema.json").iter_errors(order))
+    # An id twice is no fault of the schema: an isolation refuses it with invalid_order.
+    twice = {**order, "groups": [["a", "a"]], "contract_version": "3.5"}
+    twice.pop("weights", None)
+    assert not list(validator("localise.schema.json").iter_errors(twice))
+
+
 def test_the_contract_states_the_isolation_and_its_codes():
     text = " ".join((PACK / "localise.md").read_text("utf-8").split())
     for named in ("## Isolation", "## Isolation result", "## Run record of an isolation", "### Delta debugging",
@@ -620,12 +648,15 @@ def test_the_contract_states_the_isolation_and_its_codes():
     for named in ("The [isolation](localise.md#isolation)", "The document type `isolation_result`",
                   "The procedure type `isolate`", "`wall_times`", "The example [isolate/](examples/isolate/)"):
         assert named in section, named
-    for named in ("### Reader rules of a search folder", "`search_mismatch`", "`run-<n>.target/`",
+    for named in ("### Reader rules of a search folder", "`search_mismatch`", "`run-<n>.target/`", "## Element order",
+                  "`invalid_order`", "With an order file there are two levels",
                   "names the target of the search as `target`, and no other request names a target"):
         assert " ".join(named.split()) in text, named
     assert "| `search_mismatch` |" in readme and "`search_mismatch`" in section
+    assert "| `invalid_order` |" in readme and "The document type `element_order`" in section
     run_text = (PACK / "run.md").read_text("utf-8")
-    assert "| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result |" in run_text
+    assert ("| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result, and "
+            "`element_order`, the copied order file, when one is given |") in run_text
     assert "since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation)" in run_text
 
 
@@ -1113,7 +1144,8 @@ def test_every_code_type_and_profile_of_the_pack_is_backed():
     assert unbacked_codes(PACK, PACKAGE) == []
     assert set(document_types(PACK)) == {
         "run_request", "run_response", "model_point_tables", "change_manifest", "compare_request", "compare_result",
-        "signature_table", "breakdown_result", "walk_result", "search_result", "isolation_result", "run_record"}
+        "signature_table", "breakdown_result", "walk_result", "search_result", "isolation_result", "element_order",
+        "run_record"}
     assert types_without_example(PACK) == []
     assert len(re.findall(r"^## (.+ profile)$", (PACK / "changes.md").read_text("utf-8"), re.MULTILINE)) == 3
     assert profiles_without_example(PACK) == []

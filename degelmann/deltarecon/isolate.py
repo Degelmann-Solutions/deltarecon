@@ -66,8 +66,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .derive import CLASS_ORDER, element_manifest
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, copy_files, document_bytes,
-                        read_document, write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, check_schema, check_version,
+                        copy_files, document_bytes, parse_document, read_document, write_document, write_new)
 from .elements import changed_lines
 from .export import csv_field, format_number
 from .protocol import Engine, UsageError
@@ -80,6 +80,7 @@ from .walk import (LOCALISE_SCHEMA, RECORD_NAME as WALK_RECORD_NAME, REQUEST_NAM
 RESULT_NAME = "isolate.result.json"
 RECORD_NAME = "isolate.run-record.json"
 ELEMENTS_NAME = "elements.json"
+ORDER_NAME = "order.json"
 WALL_TIMES_NAME = "wall-times.csv"
 PROCEDURE = "isolate"
 OUTCOME = "minimal"
@@ -152,6 +153,37 @@ def identifier_groups(elements: list[str], changed: dict[str, set[str]]) -> list
     for element in elements:
         groups.setdefault(find(element), []).append(element)
     return list(groups.values())
+
+
+def read_order(path: Path | str) -> tuple[dict, bytes]:
+    """An order file: its document and its bytes, once it passes the JSON profile, its contract version, and its
+    schema. A file that is missing is a usage error; one that breaks a rule raises its :class:`Rejection`."""
+    path = Path(path)
+    if not path.is_file():
+        raise UsageError(f"no order file at {path}")
+    data = path.read_bytes()
+    document = parse_document(data)
+    check_version(document)
+    check_schema(document, LOCALISE_SCHEMA, "element_order")
+    return document, data
+
+
+def order_units(order: dict, manifest: dict, searched: list[str]) -> list[list[str]]:
+    """The groups of an order file as units: each group of the file with the elements left out for a held kind
+    dropped, a group left empty dropped, then every searched element the file does not name, each a group of its
+    own, in manifest order. A file that names an id that is no element of the revision, or one id twice, is
+    refused with ``invalid_order``."""
+    ids = [change["id"] for change in manifest["changes"]]
+    named = [element for group in order["groups"] for element in group]
+    unknown = [element for element in named if element not in ids]
+    if unknown:
+        raise Rejection("invalid_order", f"The order file names {unknown[0]!r}, which is no element of the revision.")
+    twice = sorted({element for element in named if named.count(element) > 1}, key=ids.index)
+    if twice:
+        raise Rejection("invalid_order", f"The order file names the element {twice[0]!r} more than once.")
+    chosen = set(searched)
+    units = [[element for element in group if element in chosen] for group in order["groups"]]
+    return [unit for unit in units if unit] + [[element] for element in searched if element not in set(named)]
 
 
 def file_units(manifest: dict, searched: list[str]) -> list[list[str]]:
@@ -395,9 +427,10 @@ def _source(folder: Path, engine: Engine, repositories: Path) -> tuple[_Source, 
 
 
 def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engine,
-            repositories: Path | str | None = None) -> IsolationResult:
+            repositories: Path | str | None = None, order: Path | str | None = None) -> IsolationResult:
     """Search the revision ``revision`` names, carried alone by a step of the walk folder or a contribution of the
-    search folder ``folder``, for a 1-minimal set of its elements, and write the isolation result into ``output``."""
+    search folder ``folder``, for a 1-minimal set of its elements, and write the isolation result into ``output``.
+    With ``order``, an order file, its groups and their order form the first level of the search."""
     output = Path(output).resolve()
     repositories = engine.repositories_folder(repositories)
     if output.exists():
@@ -408,6 +441,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
     a, b = step["from_state"], step["to_state"]
     stage, old_release = prepared.stage, prepared.releases[0]
     target = source.target
+    order_document, order_bytes = read_order(order) if order is not None else (None, None)
 
     manifest, files = element_manifest(engine, stage, old_release["label"], named, repositories)
     changed = {element: changed_tokens(*lines) for element, lines in changed_lines(files).items()}
@@ -422,6 +456,8 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         held.append({"kind": kind, "classes": classes, "elements": elements})
         left_out.update(elements)
     searched = [change["id"] for change in manifest["changes"] if change["id"] not in left_out]
+    if order_document is not None:
+        first = order_units(order_document, manifest, searched)
     if not searched:
         raise UsageError(f"every element of the revision {named} is of a class of a held kind; no subset is left "
                          "to search")
@@ -435,6 +471,8 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         copy = output / source.procedure
         copy_files(source.folder, copy, source.files)  # byte copies, in their layout
         write_new(output / ELEMENTS_NAME, document_bytes(manifest))
+        if order_bytes is not None:
+            write_new(output / ORDER_NAME, order_bytes)
         copied = copy / (WALK_RESULT_NAME if source.procedure == "walk" else SEARCH_RESULT_NAME)
         state = next(entry for entry in source.result["states"] if entry["state"] == b)
         code = f"{source.procedure}_mismatch"
@@ -442,11 +480,14 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         isolation.after, isolation.after_state = ((run.response_path, run.record_path), as_checked(run)), b
         isolation.target_only = source.target_only
 
-        order = {element: position for position, element in enumerate(isolation.manifest_order)}
-        levels = [file_units(manifest, searched)]
-        kept = isolation.ddmin(levels[-1])
-        levels.append(sorted((group for unit in kept for group in identifier_groups(unit, changed)),
-                             key=lambda group: order[group[0]]))
+        if order_document is None:  # the files, then the groups that share an identifier
+            position = {element: index for index, element in enumerate(isolation.manifest_order)}
+            levels = [file_units(manifest, searched)]
+            kept = isolation.ddmin(levels[-1])
+            levels.append(sorted((group for unit in kept for group in identifier_groups(unit, changed)),
+                                 key=lambda group: position[group[0]]))
+        else:  # the groups of the order file
+            levels = [first]
         kept = isolation.ddmin(levels[-1])
         levels.append([[element] for unit in kept for element in unit])
         selected = isolation.ordered(element for unit in isolation.ddmin(levels[-1]) for element in unit)
@@ -459,8 +500,10 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
                      "compare": _in_copy(step["compare"], source.procedure)},
             "tolerance": prepared.profile, "target": target.document(),
             "manifest": artifact_reference(output, output / ELEMENTS_NAME),
+            **({"order": artifact_reference(output, output / ORDER_NAME)} if order_bytes is not None else {}),
             "held": held,
-            "elements": searched + [change["id"] for change in manifest["changes"] if change["id"] in left_out],
+            "elements": [element for unit in levels[0] for element in unit]
+                        + [change["id"] for change in manifest["changes"] if change["id"] in left_out],
             "levels": [{"units": units} for units in levels],
             "runs": isolation.runs, "selected": selected, "without": without, "counts": isolation.counts(),
         }
@@ -468,5 +511,7 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         write_document(result_path, result, LOCALISE_SCHEMA)
         wall_times = isolation.write_wall_times()
         inputs = [{"role": f"{source.procedure}_result", "artifact": artifact_reference(output, copied)}]
+        if order_bytes is not None:
+            inputs.append({"role": "element_order", "artifact": artifact_reference(output, output / ORDER_NAME)})
         record_path = isolation.write_isolation_record(inputs, result_path, wall_times)
     return IsolationResult(result, result_path, record_path)

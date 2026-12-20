@@ -618,6 +618,26 @@
       ]
     },
     {
+      "id": "element-order",
+      "expected": "accept",
+      "matrix_rows": [
+        "isolate"
+      ],
+      "rules": [
+        "localise.md#element-order",
+        "localise.md#delta-debugging",
+        "localise.md#before-the-first-subset-run"
+      ],
+      "shows": "An order file of the two elements of the example of an isolation, each a group of its own, in the reverse of manifest order. Given to that isolation, its search would run over these two groups in this order and then over the elements; every id names an element of the revision, once. The file gives groups and an order and no judgement. A document of version 3.5; it stands for itself, and the isolation result of the example, made without an order file, does not reference it.",
+      "documents": [
+        {
+          "path": "isolate/order.json",
+          "schema": "localise.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
       "id": "model-point-tables",
       "expected": "accept",
       "matrix_rows": [
