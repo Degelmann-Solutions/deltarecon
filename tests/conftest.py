@@ -1033,6 +1033,7 @@ STAGED_BASELINE = {
 }
 # The line of the held kind in these printouts, and what follows it where the engine names the revisions of a stage.
 HELD_LINE = "held: input_data; the effect on it of {} revisions is not shown"
+HELD_LINE_ONE = "held: input_data; the effect on it of 1 revision is not shown"
 FOR_STAGE = re.compile(r"; [0-9]+ of them changes? a path the stage uses$")
 
 

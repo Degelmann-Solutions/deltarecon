@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from degelmann.deltarecon.__main__ import main
+from degelmann.deltarecon.__main__ import held_line, main
 from degelmann.deltarecon.derive import derive
 from degelmann.deltarecon.documents import (RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes, read_document,
                                   schema_errors, sha256_file)
@@ -27,12 +27,12 @@ from degelmann.deltarecon.run import History, UsageError, run_request
 from degelmann.deltarecon.search import search
 from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 
-from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, LAPSE_TABLE, MODEL_CODE, PARAMS, PARAMS_RATE,
-                      POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS,
-                      START, ROOT, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
-                      change, cli, clone_state, commit, export_coordinates, folder_hashes, git, newest_first,
-                      patch_text, projection_periods, record, revision_manifest, set_back, staged_records, stored,
-                      stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
+from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, LAPSE_TABLE, MODEL_CODE, PARAMS,
+                      PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+                      STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved,
+                      WalkStub, build, change, cli, clone_state, commit, export_coordinates, folder_hashes, git,
+                      newest_first, patch_text, projection_periods, record, revision_manifest, set_back, staged_records,
+                      stored, stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
                       written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
@@ -820,7 +820,15 @@ def test_the_member_is_written_when_it_is_empty_and_its_line_counts_one_revision
     result = assert_walk_folder_valid(world / "walk")
     assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r2"],
                                "not_shown_for_stage": named}]
-    assert f"{HELD_LINE.format(1)}; {ending}" in lines
+    assert f"{HELD_LINE_ONE}; {ending}" in lines
+
+
+@pytest.mark.parametrize("hidden, counted", [
+    ([], "0 revisions"), (["r2"], "1 revision"), (["r1", "r2"], "2 revisions")], ids=["none", "one", "two"])
+def test_the_line_of_a_held_kind_counts_one_revision_in_the_singular(hidden, counted):
+    """Without the member the line ends with the count of the revisions whose effect is not shown."""
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": hidden}
+    assert held_line(held) == f"held: input_data; the effect on it of {counted} is not shown"
 
 
 @pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))

@@ -26,12 +26,12 @@ from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
-from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HISTORY, LAPSE_TABLE, LINE, PARAMS,
-                      PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, LAPSE_TABLE, LINE,
+                      PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
                       STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
-                      clone_state, commit, export_coordinates, folder_hashes, newest_first, projection_periods,
-                      record, set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway,
-                      write_files, written_under)
+                      clone_state, commit, export_coordinates, folder_hashes, newest_first, projection_periods, record,
+                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway, write_files,
+                      written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -1177,7 +1177,7 @@ def test_the_member_is_written_when_it_is_empty_and_its_line_counts_one_revision
     result = assert_search_folder_valid(world / "search")
     assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r2"],
                                "not_shown_for_stage": named}]
-    assert f"{HELD_LINE.format(1)}; {ending}" in lines
+    assert f"{HELD_LINE_ONE}; {ending}" in lines
 
 
 @pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))

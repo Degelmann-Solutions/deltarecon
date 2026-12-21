@@ -80,7 +80,7 @@ contributes, the exact sum of the differences and of their absolute values, and 
 signature row. It prints one line per step and every finding. A kind of reference the engine
 can hold and that both records name alike is held at the older release for every state: the result
 names it with ``not_shown``, the revisions that touch a path of its classes, and the command prints
-``held: <kind>; the effect on it of <n> revisions is not shown``. Where the engine offers the
+``held: <kind>; the effect on it of <n> revisions is not shown`` (``1 revision``). Where the engine offers the
 optional operation ``stage_classes``, the command asks it once, before the first run, which
 revisions change a path the stage uses; each held kind then names in ``not_shown_for_stage`` the
 revisions of ``not_shown`` that change such a path of its classes, also when there is none, and
@@ -642,9 +642,11 @@ def _number(value) -> str:
 
 
 def held_line(held: dict) -> str:
-    """The line of a held kind of a walk or a search result; where the engine named the revisions that change
-    a path the stage uses, the line ends with their count."""
-    line = f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown"
+    """The line of a held kind of a walk or a search result, which counts one revision in the singular; where the
+    engine named the revisions that change a path the stage uses, the line ends with their count."""
+    hidden = len(held["not_shown"])
+    counted = "1 revision" if hidden == 1 else f"{hidden} revisions"
+    line = f"held: {held['kind']}; the effect on it of {counted} is not shown"
     if NOT_SHOWN_FOR_STAGE in held:
         count = len(held[NOT_SHOWN_FOR_STAGE])
         line += f"; {count} of them {'changes' if count == 1 else 'change'} a path the stage uses"

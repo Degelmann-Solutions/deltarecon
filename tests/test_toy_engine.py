@@ -258,7 +258,7 @@ def test_a_walk_and_a_search_that_hold_the_input_data_name_the_revisions_the_sta
     newer = folder / "regression" / "run" / "run-record.json"
     asked = asked_of_the_toy_engine(monkeypatch)
     held = [{"kind": "input_data", "classes": ["data"], "not_shown": ["r4"], "not_shown_for_stage": ["r4"]}]
-    line = "held: input_data; the effect on it of 1 revisions is not shown; 1 of them changes a path the stage uses"
+    line = "held: input_data; the effect on it of 1 revision is not shown; 1 of them changes a path the stage uses"
     capsys.readouterr()
     assert main(["walk", str(older), str(newer), "--output", str(folder / "walk"), *ENGINE]) == 0
     assert line in capsys.readouterr().out.splitlines()
