@@ -852,14 +852,23 @@ def test_the_contract_states_the_isolation_and_its_codes():
                   "a comparison, a replay, a walk, a search, a regression, and an isolation refuse it with "
                   "`unsupported_stage`, before a state runs"):
         assert named in flat_readme.split("### Changes from 3.4")[0], named
-    for named in ("The diagnostics of earlier versions that an isolation gives as well",
+    for named in ("The diagnostics of earlier versions that an isolation gives as well: it applies the checks "
+                  "[before the first run](localise.md#before-the-first-run) to the copies of the two recorded runs "
+                  "in the folder, with their diagnostics, see rule 1 of "
+                  "[localise.md](localise.md#before-the-first-subset-run).",
+                  "The rows of `target_only_record` and `domain_reference_mismatch` under "
+                  "[Diagnostics](#diagnostics) name the isolation, and so does the [reader rule for documents of "
+                  "earlier versions](#version-compatibility) for `unsupported_stage`.",
                   "An isolation is so refused with `target_only_record` when a copy is the record of a target-only "
                   "run, with `domain_reference_mismatch` when a copy names another domain reference than the engine "
                   "declares for its stage, with `unsupported_stage` when the response of a copy names no domain "
                   "reference, and with the diagnostics of the walk for selections, references, and the derivation.",
                   "An isolation reads a walk folder and a search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, "
                   "or 3.4", "The order of an isolation result: the searched elements in the order of the units of "
-                  "the first level", "Known limit, see [localise.md](localise.md#judgement-of-a-subset)",
+                  "the first level, then those left out in manifest order; the levels in the order of the search; "
+                  "the held kinds by name; the runs in the order they ran; the elements of a run, the selected "
+                  "set, and `without` in manifest order, see [Deterministic ordering](#deterministic-ordering).",
+                  "Known limit, see [localise.md](localise.md#judgement-of-a-subset)",
                   "with the two values of `document` that name them and the definitions `element_ids` and "
                   "`isolation_run`, which an `isolation_result` uses"):
         assert named in section, named
@@ -985,20 +994,29 @@ def test_readme_states_the_changes_from_3_4():
     # The order of the reader rules, which two contracts state since 3.5, and the version of a target view.
     assert ("and then the reader rules in the numbered order of the contract, unless the contract states another "
             "order for them, as [run.md](run.md#model-point-tables) does for rule 23 and "
-            "[compare.md](compare.md#breakdown-result) for the rules of a breakdown.") in flat_readme
+            "[compare.md](compare.md#breakdown-result) for the rules of a breakdown."
+            ) in " ".join(readme.split("\n## Diagnostics\n")[1].split())
     assert "A reader applies rule 23 after rule 18 and before rules 19 to 22" in run_text
     assert ("The reader applies them in this order: rules 15 and 16 of [run.md](run.md#run-record), rule 14, rules 8 "
             "to 13, rule 15, rule 17 of [run.md](run.md#run-record), and rule 16") in flat
     assert ("carries `3.5`, but for a [target view](localise.md#target-only-inner-states): it repeats the members of "
-            "the response of its state, `contract_version` among them, so the view of a state that a search reuses "
-            "from a walk folder, or that an isolation takes from a search folder, written under an earlier version "
-            "carries that version.") in flat_readme
+            "the response of its state, `contract_version` among them, so the view of a state whose response "
+            "carries 3.0, 3.1, 3.2, 3.3, or 3.4, one that a search reuses from a walk folder or that an isolation "
+            "takes from a search folder, carries that version."
+            ) in " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.4")[0].split())
     for named in ("The order of the reader rules, see [Diagnostics](#diagnostics): the numbered order of the "
-                  "contract, unless the contract states another order for them. 3.4 said the numbered order alone",
-                  "[run.md](run.md#model-point-tables) applies rule 23 after rule 18 and before rules 19 to 22",
-                  "The contract version of a target view", "3.4 said that every document its writer writes carries "
-                  "`3.4`, which the view of a state that a search reuses from a walk folder of an earlier version "
-                  "contradicts."):
+                  "contract, unless the contract states another order for them. 3.4 said the numbered order alone, "
+                  "and none of its contracts stated another one. Since 3.5 two do: "
+                  "[run.md](run.md#model-point-tables) applies rule 23 after rule 18 and before rules 19 to 22, "
+                  "and [compare.md](compare.md#breakdown-result) states the order of the rules of a breakdown, "
+                  "rule 14 before rules 8 to 13.",
+                  "The contract version of a target view, see [Version compatibility](#version-compatibility): a "
+                  "view repeats the `contract_version` of the response of its state, so the view of a state whose "
+                  "response carries 3.0, 3.1, 3.2, 3.3, or 3.4 carries that version and not `3.5`. 3.4 said that "
+                  "every document its writer writes carries `3.4`, which the view of a state that a search reuses "
+                  "from a walk folder written under 3.0, 3.1, 3.2, or 3.3 contradicts. The tool of 3.4 already "
+                  "wrote that view under the version of the response; the view an isolation writes of a state it "
+                  "takes from a search folder is the same case, new with 3.5."):
         assert named in flat_section, named
     earlier = " ".join(readme.split("### Changes from 3.3")[1].split("### Changes from 3.2")[0].split())
     assert "an exception to the rule that a path is relative to the folder of the document that carries it" in earlier

@@ -161,8 +161,9 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
   every other document it writes, carries `3.5`, but for a
   [target view](localise.md#target-only-inner-states): it repeats the members
   of the response of its state, `contract_version` among them, so the view of
-  a state that a search reuses from a walk folder, or that an isolation takes
-  from a search folder, written under an earlier version carries that version.
+  a state whose response carries 3.0, 3.1, 3.2, 3.3, or 3.4, one that a search
+  reuses from a walk folder or that an isolation takes from a search folder,
+  carries that version.
 - A run response of version 1.0, 2.0, 3.0, or 3.1 has no member
   `domain_reference`. A reader reads one of the stage `liability_cashflow` as
   naming `{ "id": "liability_cashflow", "version": "3" }`, the domain reference
@@ -294,13 +295,13 @@ procedure type, and five diagnostic codes of its own:
   the manifest derived again in `contract_version` only.
 - The contract version of a target view, see
   [Version compatibility](#version-compatibility): a view repeats the
-  `contract_version` of the response of its state, so the view of a state taken
-  from a folder written under an earlier version carries that version and not
-  `3.5`. 3.4 said that every document its writer writes carries `3.4`, which
-  the view of a state that a search reuses from a walk folder of an earlier
-  version contradicts. The tool of 3.4 already wrote that view under the
-  version of the response; the view an isolation writes of a state it takes
-  from a search folder of an earlier version is the same case, new with 3.5.
+  `contract_version` of the response of its state, so the view of a state
+  whose response carries 3.0, 3.1, 3.2, 3.3, or 3.4 carries that version and
+  not `3.5`. 3.4 said that every document its writer writes carries `3.4`,
+  which the view of a state that a search reuses from a walk folder written
+  under 3.0, 3.1, 3.2, or 3.3 contradicts. The tool of 3.4 already wrote that
+  view under the version of the response; the view an isolation writes of a
+  state it takes from a search folder is the same case, new with 3.5.
 - The order of an isolation result: the searched elements in the order of the
   units of the first level, then those left out in manifest order; the levels
   in the order of the search; the held kinds by name; the runs in the order
