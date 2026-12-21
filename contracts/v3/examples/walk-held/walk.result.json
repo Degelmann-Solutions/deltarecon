@@ -1,0 +1,244 @@
+{
+  "document": "walk_result",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "walk_id": "walk-run-n-run-n1",
+  "manifest": {
+    "path": "changes.json",
+    "sha256": "4106bea2f468f5772c3c000cc94a3d2b2e6ff53d387fe0f1a191ccb66884b276"
+  },
+  "older": {
+    "run_id": "run-n",
+    "release_label": "N"
+  },
+  "newer": {
+    "run_id": "run-n1",
+    "release_label": "N+1"
+  },
+  "tolerance": {
+    "per_quantity": {}
+  },
+  "held": [
+    {
+      "kind": "input_data",
+      "classes": [
+        "data"
+      ],
+      "not_shown": [
+        "r1",
+        "r2",
+        "r3"
+      ],
+      "not_shown_for_stage": [
+        "r1",
+        "r3"
+      ]
+    }
+  ],
+  "remainder": [],
+  "ends": {
+    "zero": {
+      "state": 0,
+      "outcome": "reproduced"
+    },
+    "n": {
+      "state": 4,
+      "outcome": "reproduced"
+    }
+  },
+  "states": [
+    {
+      "state": 0,
+      "run_id": "walk-run-n-run-n1-state-0",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-00/response.json",
+        "sha256": "deed409c67020db7f5d22c88b41c9ff4da66b9fbad4ac203edb931fdb148eab9"
+      },
+      "export": {
+        "path": "state-00/results.csv",
+        "sha256": "6b379881d276bc4f793345f34e88ae9fccf4fb5148a848bff740941773e9533d"
+      }
+    },
+    {
+      "state": 1,
+      "revision": "r1",
+      "run_id": "walk-run-n-run-n1-state-1",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-01/response.json",
+        "sha256": "5d8667d349abb9e74f6785d484399f907b7fba4bd16ff15ef6728c6df2528fde"
+      },
+      "export": {
+        "path": "state-01/results.csv",
+        "sha256": "6b379881d276bc4f793345f34e88ae9fccf4fb5148a848bff740941773e9533d"
+      }
+    },
+    {
+      "state": 2,
+      "revision": "r2",
+      "run_id": "walk-run-n-run-n1-state-2",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-02/response.json",
+        "sha256": "429c8609a41e126c62d75742ba3248f187ae856dab44b50a41dc3c3f25c264d6"
+      },
+      "export": {
+        "path": "state-02/results.csv",
+        "sha256": "6b379881d276bc4f793345f34e88ae9fccf4fb5148a848bff740941773e9533d"
+      }
+    },
+    {
+      "state": 3,
+      "revision": "r3",
+      "run_id": "walk-run-n-run-n1-state-3",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-03/response.json",
+        "sha256": "14e7225199853b26386322e003c512a2e0728d894530e10652f2625b12572295"
+      },
+      "export": {
+        "path": "state-03/results.csv",
+        "sha256": "6b379881d276bc4f793345f34e88ae9fccf4fb5148a848bff740941773e9533d"
+      }
+    },
+    {
+      "state": 4,
+      "revision": "r4",
+      "run_id": "walk-run-n-run-n1-state-4",
+      "outcome": "succeeded",
+      "response": {
+        "path": "state-04/response.json",
+        "sha256": "a5809057c4ee54612d3a6e8630c2969832d6c12169bec569980ce7aa0fd3cf82"
+      },
+      "export": {
+        "path": "state-04/results.csv",
+        "sha256": "bee719f4cebf4b26e52700f885b53a60859bc71dd2ce7f820e80e6b65dfb351c"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "from_state": 0,
+      "to_state": 1,
+      "revisions": [
+        "r1"
+      ],
+      "contributions": [
+        {
+          "quantity": "Anzahl Verträge",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Netto-Cashflow",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        }
+      ]
+    },
+    {
+      "from_state": 1,
+      "to_state": 2,
+      "revisions": [
+        "r2"
+      ],
+      "contributions": [
+        {
+          "quantity": "Anzahl Verträge",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Netto-Cashflow",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        }
+      ]
+    },
+    {
+      "from_state": 2,
+      "to_state": 3,
+      "revisions": [
+        "r3"
+      ],
+      "contributions": [
+        {
+          "quantity": "Anzahl Verträge",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Netto-Cashflow",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        }
+      ]
+    },
+    {
+      "from_state": 3,
+      "to_state": 4,
+      "revisions": [
+        "r4"
+      ],
+      "compare": {
+        "result": {
+          "path": "step-04.compare.result.json",
+          "sha256": "8eed2be807db989962b88901827b45b31ccf8514d31a10ee6e5adb81df41442d"
+        },
+        "deviations": {
+          "path": "step-04.compare.deviations.csv",
+          "sha256": "24f63fb33d78351c1914d70bc300d2b81c96bd269a534c27b7f1ded801e43ecf"
+        }
+      },
+      "contributions": [
+        {
+          "quantity": "Anzahl Verträge",
+          "contributes": false,
+          "sum": 0.0,
+          "absolute_sum": 0.0
+        },
+        {
+          "quantity": "Netto-Cashflow",
+          "contributes": true,
+          "sum": 900000000000000.5,
+          "absolute_sum": 900000000000000.5,
+          "signature": {
+            "stage": "liability_cashflow",
+            "quantity": "Netto-Cashflow",
+            "deviating_model_points": 4,
+            "deviating_coordinates": 8,
+            "right_above_left": 8,
+            "right_below_left": 0,
+            "first_period": 0,
+            "last_period": 2,
+            "largest_increase": {
+              "model_point_id": "MP-D",
+              "period": 1,
+              "absolute": 500000000000000.0,
+              "relative": 0.00980392156862745
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "unattributed": [],
+  "totals": [
+    {
+      "quantity": "Anzahl Verträge",
+      "sum": 0.0
+    },
+    {
+      "quantity": "Netto-Cashflow",
+      "sum": 900000000000000.5
+    }
+  ],
+  "findings": []
+}

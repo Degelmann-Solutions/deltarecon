@@ -12,7 +12,7 @@ which equal the README lines, in process; its twin runs the guided quick start `
 Both are skipped unless they are asked for:
 ``DELTARECON_QUICK_START=1``. The pinned hashes are never rewritten to make a test pass.
 
-The pin was renewed three times. In the commit that introduces contract version 3.2: the search folder of
+The pin was renewed five times. In the commit that introduces contract version 3.2: the search folder of
 the quick start written under 3.1 (pin ``8fb7c40c...`` of ``search.result.json``), normalised by dropping
 ``domain_reference``, setting ``contract_version``, and masking the ``sha256`` values, equals the folder
 written under 3.2 (pin ``745ebe65...``); every export and deviation file kept its bytes. In the commit that
@@ -21,10 +21,16 @@ and masking the ``sha256`` values, equals the folder written under 3.3 (pin ``6e
 export and deviation file kept its bytes. In the commit that introduces contract version 3.4: the folder
 written under 3.4 (pin ``47e356d0...``), with ``contract_version`` set back to ``3.3`` in every document
 and every referenced ``sha256`` computed again from the documents so set back, hashes to every line of the
-3.3 pin; every export and deviation file kept its bytes.
+3.3 pin; every export and deviation file kept its bytes. In the commit that introduces contract version 3.5: the
+folder written under 3.5 (pin ``cd2a6f90...``), set back to ``3.4`` in the same way, hashes to every line of the
+3.4 pin; every export and deviation file kept its bytes. In the commit that lets the reference model name the
+revisions that change a path its stage uses: the search holds the input data, so its held kind gains the member
+``not_shown_for_stage`` and ``search.result.json`` a new hash (pin ``de73c4d3...``); without that member the
+result hashes to ``cd2a6f90...``, which the two chain tests check, and no other line of the pin changed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -35,17 +41,22 @@ from pathlib import Path
 import pytest
 
 from degelmann.deltarecon.__main__ import main
-from degelmann.deltarecon.documents import sha256_file
+from degelmann.deltarecon.documents import document_bytes, sha256_file
 
 from conftest import CLONE, NEWER, REPOSITORIES, ROOT, artifacts, require_clone
 from tools import quick_start_steps
 
-# Contract version 3.4: search.result.json 47e356d0... renews the 3.3 pin 6e1acd24...; the documents differ in
-# contract_version and the hashes of the documents they reference. That pin renewed the 3.2 pin 745ebe65...
-# in the same way, and that one the 3.1 pin 8fb7c40c..., whose documents differed from it also in the member
-# domain_reference of the responses.
+# The revisions of a stage: search.result.json de73c4d3... renews the pin cd2a6f90... of the same file; the result
+# differs in the member not_shown_for_stage of its held kind alone, and every other line of the pin is that of
+# before. Contract version 3.5: cd2a6f90... renewed the 3.4 pin 47e356d0...; the documents differ in
+# contract_version and the hashes of the documents they reference. That pin renewed the 3.3 pin 6e1acd24... in
+# the same way, that one the 3.2 pin 745ebe65..., and that one the 3.1 pin 8fb7c40c..., whose documents differed
+# from it also in the member domain_reference of the responses.
 PIN = ROOT / "measurements" / "quick-start-search.SHA256SUMS"
 SEARCH_RESULT = "search.result.json"
+# What search.result.json hashed to before its held kind named the revisions of the stage: the first line of the
+# pin as the commit that introduces contract version 3.5 left it.
+WITHOUT_THE_REVISIONS_OF_THE_STAGE = "cd2a6f9057b6334903e3a038808c3a777f2b323e8477d041542620e0ed43cc7c"
 PIN_LINE = re.compile(r"([0-9a-f]{64})  ((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+)")
 
 tool = quick_start_steps
@@ -76,6 +87,16 @@ def hashed_paths(folder: Path) -> list[str]:
         if reference["path"] not in paths:
             paths.append(reference["path"])
     return paths
+
+
+def set_back(folder: Path) -> str:
+    """The SHA-256 of the search result of ``folder`` without the member ``not_shown_for_stage``, which every held
+    kind of the result must carry: the hash of the result as it was before the member."""
+    result = json.loads((folder / SEARCH_RESULT).read_text("utf-8"))
+    assert result["held"]
+    for entry in result["held"]:
+        del entry["not_shown_for_stage"]
+    return hashlib.sha256(document_bytes(result)).hexdigest()
 
 
 def pin_problems(folder: Path, pinned: dict[str, str]) -> list[str]:
@@ -145,6 +166,18 @@ def flip_one_byte(path: Path) -> None:
     path.write_bytes(bytes(data))
 
 
+def test_the_set_back_drops_the_revisions_of_the_stage_and_nothing_else(tmp_path):
+    """The set-back the chain tests hold: the result without ``not_shown_for_stage`` in its held kind has the
+    bytes of the same result written without the member."""
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": ["a"]}
+    before = {"document": "search_result", "held": [held], "findings": []}
+    (tmp_path / SEARCH_RESULT).write_bytes(document_bytes({**before, "held": [{**held, "not_shown_for_stage": []}]}))
+    assert set_back(tmp_path) == hashlib.sha256(document_bytes(before)).hexdigest()
+    (tmp_path / SEARCH_RESULT).write_bytes(document_bytes(before))
+    with pytest.raises(KeyError):  # a held kind without the member is no result of this pin
+        set_back(tmp_path)
+
+
 def test_a_matching_folder_has_no_problem(tmp_path):
     pinned = synthetic_search(tmp_path)
     assert list(pinned) == [SEARCH_RESULT, "changes.json", "state-00/results.csv"]
@@ -196,6 +229,7 @@ def test_quick_start_chain_writes_the_pinned_search(monkeypatch, tmp_path):
     pinned = read_pin()
     assert pin_problems(search, pinned) == []
     assert list(pinned) == hashed_paths(search)
+    assert set_back(search) == WITHOUT_THE_REVISIONS_OF_THE_STAGE
 
 
 @pytest.mark.skipif(os.environ.get("DELTARECON_QUICK_START") != "1",
@@ -214,4 +248,5 @@ def test_the_guided_quick_start_writes_the_pinned_search(monkeypatch, tmp_path, 
     pinned = read_pin()
     assert pin_problems(search, pinned) == []
     assert list(pinned) == hashed_paths(search)
+    assert set_back(search) == WITHOUT_THE_REVISIONS_OF_THE_STAGE
     assert " ".join(capsys.readouterr().out.split()).endswith(f"Done. Every file is in {Path('runs') / folders[0].name}.")

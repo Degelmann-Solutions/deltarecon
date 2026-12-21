@@ -1,6 +1,6 @@
 {
   "document": "breakdown_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "sha256": {

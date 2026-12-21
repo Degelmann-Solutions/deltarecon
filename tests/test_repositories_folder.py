@@ -15,8 +15,8 @@ from degelmann.deltarecon.engines.reference_model import CLONE_NAME, REPOSITORIE
 from conftest import REPOSITORIES, START
 
 # Every command that reads the clone of the reference model repository.
-READERS = ("request", "run", "replay", "regression", "derive", "walk", "search", "elements", "model-points",
-           "breakdown")
+READERS = ("request", "run", "replay", "regression", "derive", "walk", "search", "elements", "isolate",
+           "model-points", "breakdown")
 
 
 def test_the_option_ranks_before_the_variable_before_the_working_directory(monkeypatch, tmp_path):

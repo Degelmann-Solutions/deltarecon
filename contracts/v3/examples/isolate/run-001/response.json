@@ -1,0 +1,58 @@
+{
+  "document": "run_response",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "domain_reference": {
+    "id": "liability_cashflow",
+    "version": "3"
+  },
+  "run_id": "isolate-walk-run-n-run-n1-1-run-1",
+  "outcome": "failed",
+  "release": {
+    "label": "N",
+    "references": [
+      {
+        "kind": "code_state",
+        "value": "git:https://github.com/Degelmann-Solutions/delib-history@6a117fc70a8ce6c06897eccdf8497cf2d9b1407f"
+      },
+      {
+        "kind": "parameter_set",
+        "value": "git:https://github.com/Degelmann-Solutions/delib-history@6a117fc70a8ce6c06897eccdf8497cf2d9b1407f"
+      },
+      {
+        "kind": "input_data",
+        "value": "git:https://github.com/Degelmann-Solutions/delib-history@6a117fc70a8ce6c06897eccdf8497cf2d9b1407f"
+      },
+      {
+        "kind": "engine_version",
+        "value": "engine build 2026.12 export"
+      }
+    ]
+  },
+  "changes": {
+    "enabled": [
+      "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1"
+    ],
+    "manifest": {
+      "path": "elements.json",
+      "sha256": "459fa67c24afc58583be2e6cb9240661c000b84b50b0a2402fc64536fceb5f80"
+    }
+  },
+  "selection": {
+    "mode": "subset",
+    "model_point_ids": [
+      "RLV-000018",
+      "RLV-000045"
+    ]
+  },
+  "failed_model_points": [
+    {
+      "model_point_id": "RLV-000018",
+      "message": "result_cf raised AttributeError: '_c_Projection' object has no attribute 'stueckkosten' in RLV_DE_S.Projection[18].prem_gross_level_pp()"
+    },
+    {
+      "model_point_id": "RLV-000045",
+      "message": "result_cf raised AttributeError: '_c_Projection' object has no attribute 'stueckkosten' in RLV_DE_S.Projection[45].prem_gross_level_pp()"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ A change manifest lists the changes that can be applied on top of one base relea
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "manifest_id": "changes-n-to-n1",
   "base_release": "N",
@@ -144,8 +144,9 @@ member: `type` names the realisation type, and the other members depend on it.
 
   The schema accepts any type name that matches `^[a-z][a-z0-9_]*$`, with any
   further members. Only the types `text_patch` and `revision`, and in a
-  document of 3.4 the type `revision_element`, have a closed shape. A document
-  of 3.0 to 3.3 keeps `revision_element` open, as a type an engine declares.
+  document of 3.4 or 3.5 the type `revision_element`, have a closed shape. A
+  document of 3.0 to 3.3 keeps `revision_element` open, as a type an engine
+  declares.
 - A realisation member that points to a stored file uses an artifact reference
   with a byte hash, see [README.md](README.md#artifact-references-and-byte-hashes).
 - Everything outside `realisation` is engine-neutral. A reader that cannot apply
@@ -256,7 +257,7 @@ a record is refused with `target_only_record`, and no manifest is derived.
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "manifest_id": "history-41ab…-9f2c…",
   "base_release": "N",
@@ -399,10 +400,14 @@ revision:
   with three lines of context. How the lines are matched is the writer's; one
   writer cuts the same revision in the same way, and another tool may cut a file
   at other lines.
-- The elements stand in the order of their files by path, then of their lines.
-  A deleted file whose path blocks an added one, the file `x` and the file
-  `x/y`, stands before it, and the element that adds the file names it as its
-  prerequisite. No element names a conflict.
+- The elements stand in the order of their files by path, the whole paths,
+  `/` included, compared by Unicode code point as the engine gives them,
+  without normalization or case folding, and the elements of one file in the
+  order of their lines. A deleted file whose path blocks an added one, the file
+  `x` and the file `x/y`, stands before it: when its path comes after that of
+  the added file, it stands directly before the added file, several such by
+  path. The element that adds the file names it as its prerequisite. No element
+  names a conflict.
 - Each element has one class, that of its path, and a `description` that names
   its path and lines; it quotes no line and no log message. The writer names an
   element `<revision>:<path>:<number in the file>`, counted from 1; the id is
@@ -434,8 +439,9 @@ Reader rule for the engine, after the combination rules:
     file that is not, in the release of the request, the file before the
     revision. Nothing runs.
 
-Schema assertions for a document of 3.4: the realisation holds `type`,
+Schema assertions for a document of 3.4 or 3.5: the realisation holds `type`,
 `source`, `revision`, and `path`, and `old` and `new` together or neither; each
 range holds `start`, at least 1, and `count`, at least 0; no other member. A
 document of 3.0 to 3.3 keeps the open form, so a minor version narrows nothing:
-a manifest of elements written under 3.3 is read and run under 3.4 as before.
+a manifest of elements written under 3.3 is read and run under 3.4 and 3.5 as
+before.

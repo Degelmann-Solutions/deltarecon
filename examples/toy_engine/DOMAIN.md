@@ -22,3 +22,12 @@ The history of the toy engine is a folder, not a Git repository; its manifests a
 name the source `toy_folders`. Its main line is the order of the revisions in `history/log.json`,
 oldest first: a revision follows the one listed before it. The engine realises revisions of this
 source only.
+
+## The files a stage uses
+
+Both stages read all three files of a revision, `points.csv`, `parameters.csv` and `rules.json`.
+A revision has the class of a file when the bytes of that file differ from the revision before it,
+so every revision of a class changes a file that each stage uses. The engine says so through the
+optional operation `stage_classes`, which gives for each revision of a history the classes the
+history gives. A walk or a search that holds `input_data` therefore names the same revisions in
+`not_shown` and in `not_shown_for_stage`, on either stage: those that change `points.csv`.

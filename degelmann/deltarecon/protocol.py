@@ -176,11 +176,17 @@ class ModelPointTable:
 
     Each row of ``rows`` is a tuple of one value per column, in column order, as text as it stands
     in the source; an empty text is a missing value, and the engine gives a placeholder of an absent
-    value as one. A number is text under the reader grammar of the number format, such as ``35``,
-    ``0.5``, or ``2e3``; a date is ``YYYY-MM-DD``. The first column of the first table is a key
-    column that holds the model point id, each id once. A further table names in ``links``
-    the key columns, which the first table also has, by which its rows belong to a model point: a
-    row belongs to every model point whose values in these columns are the row's.
+    value as one. The first column of the first table is a key column that holds the model point id.
+    A further table names in ``links`` the key columns, which the first table also has, by which its
+    rows belong to a model point: a row belongs to every model point whose values in these columns are
+    the row's.
+
+    The engine gives every row as the source holds it, also one that breaks reader rule 21 or 22 of
+    ``contracts/v3/run.md``. Three things hold only for the rows that belong to a model point of the
+    run whose state is read: each id stands once, a number is text under the reader grammar of the
+    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD``. The core refuses a
+    table in which such a row breaks one of them. It leaves out every other row that does, and a row of
+    the first table without a model point id (:func:`degelmann.deltarecon.attributes.check_tables`).
     """
 
     name: str                            # a lower-case identifier, the name of its file
@@ -212,12 +218,14 @@ class Engine(Protocol):
     passes the folder it returns to the other operations. The core looks up no folder itself, so
     each engine finds its own history.
 
-    Two operations are optional, both described at the end of this class. ``revision_files``: an
+    Three operations are optional, all described at the end of this class. ``revision_files``: an
     engine offers it together with the realisation type ``revision_element``, and ``elements`` then
     splits a revision into changes a run can enable one by one. ``model_point_tables``: with it
     ``model-points`` writes the model point tables of a recorded run, and ``breakdown`` breaks a
-    comparison down by the attributes of its model points. An engine without one of them works with
-    every other command.
+    comparison down by the attributes of its model points. ``stage_classes``: with it ``walk`` and
+    ``search`` name, for each kind they hold, the revisions that change a path the stage uses. An
+    engine without one of them works with every other command, and ``walk`` and ``search`` work
+    without ``stage_classes``.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -372,3 +380,20 @@ class Engine(Protocol):
     # where a change needs one, as :meth:`open` writes it. It raises a :class:`Rejection` as
     # :meth:`open` does; any other exception is a fault of the engine, and the command that called
     # it writes nothing.
+    #
+    # An engine may also offer ``stage_classes(stage, older, newer, repositories)``: a mapping from
+    # the full identifier of a revision to a frozenset of ``data``, ``parameter``, and ``code``. For
+    # the history :meth:`history` gives for the same two release identities, it names per revision
+    # the classes of the changed paths the engine uses for the stage ``stage``. A revision the
+    # mapping does not name changes no such path. A path whose bytes stay the same, as when only the
+    # mode of a file changed, counts as unchanged, although :meth:`history` lists it as touched; so
+    # the classes of a revision are among those :meth:`history` gives for it. :meth:`history` keeps
+    # its result: it names the classes of every path a revision touches, whatever stage uses it.
+    # ``walk`` and ``search`` ask once, with the two recorded release identities and only when they
+    # hold a kind, after their checks before the first run and before anything is run or written.
+    # Each held kind of their result then names, beside the revisions of its classes, those among
+    # them that change a path of these classes the stage uses. Nothing is restored and nothing is
+    # written. It raises a :class:`Rejection` and a :class:`UsageError` as :meth:`history` does. A
+    # mapping that names a revision outside that history, or for a revision a class :meth:`history`
+    # does not give for it, an answer of another form, and any other exception are faults of the
+    # engine: the command ends as for a :class:`UsageError`, and nothing is run or written.

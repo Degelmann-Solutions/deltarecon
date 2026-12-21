@@ -26,10 +26,12 @@ from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
-from conftest import (CANCEL, CASH, HISTORY, LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B,
-                      POINT_TABLE, ROOT, StubEngine, TwoStages, WalkStub, build, clone_state, commit,
-                      export_coordinates, folder_hashes, projection_periods, record, stored, stub_request, throwaway,
-                      write_files, written_under)
+from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, LAPSE_TABLE, LINE,
+                      PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+                      STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
+                      clone_state, commit, export_coordinates, folder_hashes, newest_first, projection_periods, record,
+                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway, write_files,
+                      written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -308,7 +310,7 @@ def test_only_a_proper_subset_of_the_quantities_or_a_period_range_narrows_the_ta
     assert all(c["quantity"] == CASH for c in every_contribution(result))
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3"])
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4"])
 def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, version):
     world, older, newer = cancel
     with written_under(version):
@@ -320,14 +322,161 @@ def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, v
     run_walk(world, older, newer, WalkStub(CANCEL), output="walk-2")
     result = run_search(world, older, newer, WalkStub(CANCEL), walk=walked).result
     again = run_search(world, older, newer, WalkStub(CANCEL), output="search-2", walk=world / "walk-2").result
-    assert result["contract_version"] == "3.4"
+    assert result["contract_version"] == "3.5"
     assert result["missed"] == again["missed"] == [{"revision": "c1", "quantity": CASH},
                                                    {"revision": "c2", "quantity": CASH}]
     # The copy of the walk keeps its bytes and its version.
     assert (world / "search" / "walk" / "walk.result.json").read_bytes() == (walked / "walk.result.json").read_bytes()
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3"])
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+@pytest.mark.parametrize("contributes", [True, False], ids=["a-contribution", "no-contribution"])
+def test_both_switches_refuse_a_walk_folder_whose_responses_admit_no_target(world, monkeypatch, capsys, version,
+                                                                           contributes):
+    """A run response of 1.0 or 2.0 has no member ``target``, so no target view of a state of such a walk is a
+    document. Under both switches the search is refused before a folder is written, whether or not it would keep
+    a comparison; either switch alone reads the folder and finds the same contributions."""
+    # The revisions c1 and c2 of the cancelling line, a change and its revert, leave the count as it is, so a
+    # search for it between c0 and c2 keeps no comparison.
+    line, first, last = (HISTORY, "h0", "h8") if contributes else (CANCEL, "c0", "c2")
+    build(world, line)
+    older, newer = record(world, first, WalkStub(line), label="N"), record(world, last, WalkStub(line), label="N+1")
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(line))
+    assert stored(world / "walk" / "state-00" / "response.json")["contract_version"] == version
+    target = {"quantities": [COUNT], "periods": "0-2"}
+    before, engine = folder_hashes(world), WalkStub(line)
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, engine, walk=world / "walk", reuse=True, target_only=True, **target)
+    assert caught.value.code == "unsupported_version", caught.value.message
+    assert caught.value.message.startswith(f"State 0 of the walk ran under contract version {version}, ")
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    # The command line names the diagnostic, ends with status 1, and writes nothing.
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
+    assert main(["search", str(older), str(newer), "--output", str(world / "below" / "search"), "--repositories",
+                 str(world), "--quantity", COUNT, "--periods", "0-2", "--walk", str(world / "walk"), "--reuse-walk",
+                 "--target-only"]) == 1
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "search: rejected" and "diagnostic: unsupported_version: State 0 of the walk" in out
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "below").exists()
+    # Either switch alone reads the folder, and both find what the search without a switch finds.
+    plain = run_search(world, older, newer, WalkStub(line), output="plain", walk=world / "walk", **target).result
+    reused = run_search(world, older, newer, WalkStub(line), output="reused", walk=world / "walk", reuse=True,
+                        **target).result
+    inner = run_search(world, older, newer, WalkStub(line), output="inner", walk=world / "walk", target_only=True,
+                       **target).result
+    assert reused["switches"] == ["reuse_walk"] and inner["switches"] == ["target_only"]
+    found = [[(entry["from_state"], entry["to_state"]) for entry in result["contributions"]]
+             for result in (plain, reused, inner)]
+    assert found[0] == found[1] == found[2] and bool(found[0]) is contributes
+    assert not list((world / "reused").glob("*.target"))
+
+
+def graft_state(world: Path, k: int, version: str, line, older: Path, newer: Path, broken=()) -> None:
+    """Give the walk folder of ``world`` the state ``k`` of a walk of the same records written under ``version``
+    and name the hash of its response in the walk result, so that only the version of that state differs."""
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(line, broken=broken), output="walk-early")
+    state = world / "walk" / f"state-{k:02d}"
+    shutil.rmtree(state)
+    shutil.copytree(world / "walk-early" / state.name, state)
+    shutil.rmtree(world / "walk-early")
+    rewrite_walk_result(world / "walk", lambda result: result["states"][k]["response"].update(
+        sha256=sha256_file(state / "response.json")))
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+def test_both_switches_refuse_a_walk_folder_for_one_state_whose_response_admits_no_target(history, version):
+    """The refusal reads the response of every state of the walk that succeeded, not the version of the walk
+    result and not the end states alone: one inner state of 1.0 or 2.0 in a walk of the present version is
+    refused, and the diagnostic names that state."""
+    world, older, newer = history
+    run_walk(world, older, newer, WalkStub(HISTORY))
+    graft_state(world, 1, version, HISTORY, older, newer)
+    versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(9)]
+    assert versions == ["3.5", version] + 7 * ["3.5"]
+    assert stored(world / "walk" / "walk.result.json")["contract_version"] == "3.5"
+    target = {"quantities": [COUNT], "periods": "0-2"}
+    before, engine = folder_hashes(world), WalkStub(HISTORY)
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, engine, walk=world / "walk", reuse=True, target_only=True, **target)
+    assert caught.value.code == "unsupported_version", caught.value.message
+    assert caught.value.message.startswith(f"State 1 of the walk ran under contract version {version}, ")
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    # The reader rules of a walk folder accept the folder: the search without a switch reads it.
+    assert run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", **target).result["contributions"]
+
+
+def test_both_switches_read_a_walk_folder_whose_state_that_did_not_run_has_a_response_of_1_0(world):
+    """The refusal concerns the states that succeeded, which alone a search keeps by a view: a state of the
+    walk that did not run, with a response of 1.0, leaves the search under both switches as it is."""
+    build(world, CARRY)
+    engine = WalkStub(CARRY)
+    older, newer = record(world, "x0", engine, label="N"), record(world, "x4", engine, label="N+1")
+    walked = run_walk(world, older, newer, WalkStub(CARRY, broken={"x2"}))
+    assert [state["outcome"] == "succeeded" for state in walked.result["states"]] == [True, True, False, True, True]
+    target = {"quantities": [COUNT], "periods": "0-2", "walk": world / "walk", "reuse": True, "target_only": True}
+    whole = run_search(world, older, newer, WalkStub(CARRY, broken={"x2"}), output="whole", **target).result
+    graft_state(world, 2, "1.0", CARRY, older, newer, broken={"x2"})
+    versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(5)]
+    assert versions == ["3.5", "3.5", "1.0", "3.5", "3.5"]
+    engine = WalkStub(CARRY, broken={"x2"})
+    result = run_search(world, older, newer, engine, **target).result
+    assert engine.opened == 0 and result["switches"] == ["reuse_walk", "target_only"]
+    assert [entry["revisions"] for entry in result["contributions"]] == [["x4"]]
+    assert_same_search(result, whole)
+
+
+def miscount_export(folder: Path, k: int) -> None:
+    """The response of state ``k`` states one data row more than its export has; the run record of the state
+    and the walk result name its new hash, so that only the number is wrong."""
+    state = folder / f"state-{k:02d}"
+    response = stored(state / "response.json")
+    response["export"]["data_rows"] += 1
+    (state / "response.json").write_bytes(document_bytes(response))
+    record = stored(state / "run-record.json")
+    for entry in record["outputs"]:
+        entry["artifact"]["sha256"] = sha256_file(state / entry["artifact"]["path"])
+    (state / "run-record.json").write_bytes(document_bytes(record))
+    rewrite_walk_result(folder, lambda result: result["states"][k]["response"].update(
+        sha256=sha256_file(state / "response.json")))
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+def test_a_walk_folder_of_1_0_or_2_0_that_does_not_fit_keeps_its_diagnostic_under_both_switches(history, version):
+    """The refusal for the version comes once the check against a walk has accepted the folder: a walk folder
+    of 1.0 or 2.0 with a state whose export does not read is refused with ``walk_mismatch`` under both switches,
+    as it is under none."""
+    world, older, newer = history
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(HISTORY))
+    miscount_export(world / "walk", 4)
+    before = folder_hashes(world)
+    for switches in ({}, {"reuse": True, "target_only": True}):
+        with pytest.raises(Rejection) as caught:
+            run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", quantities=[COUNT], periods="0-2",
+                       **switches)
+        assert caught.value.code == "walk_mismatch", caught.value.message
+        assert caught.value.message.startswith("State 4 is not readable: ")
+        assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4"])
+def test_the_target_view_of_a_reused_state_carries_the_version_of_its_response(history, version):
+    """Under both switches a walk folder of 3.0 or later is read: the view of a reused state repeats the
+    response of the state, so it carries the version of the walk beside a search result of the present one."""
+    world, older, newer = history
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(HISTORY))
+    done = run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", reuse=True, target_only=True,
+                      quantities=[COUNT], periods="0-2")
+    views = sorted((world / "search").glob("*.target/response.json"))
+    assert views and {stored(view)["contract_version"] for view in views} == {version}
+    assert all("target" in stored(view) for view in views)
+    assert done.result["contract_version"] == "3.5" and done.result["contributions"]
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4"])
 def test_an_earlier_walk_folder_whose_manifest_differs_otherwise_is_refused(cancel, version):
     world, older, newer = cancel
     with written_under(version):
@@ -1115,6 +1264,270 @@ def test_a_walk_that_does_not_fit_is_refused_with_walk_mismatch(cancel, case):
     if case == "other-domain-reference":
         assert "names another domain reference than the two records" in caught.value.message
     assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+# --- the revisions a held kind hides for the stage -------------------------------------
+
+# The held kind of a search between the records of r0 and r4 of STAGED, without the revisions of the stage.
+HELD = {"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"]}
+
+
+def staged_search(world: Path, monkeypatch, capsys, engine, older: Path, newer: Path, *options):
+    """The command ``search`` between two records of STAGED: its exit status and the lines it prints without the
+    last, which names the result by its path."""
+    return through_main(monkeypatch, capsys, engine, "search", older, newer, "--output", world / "search",
+                        "--repositories", world, *options)
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world, monkeypatch, capsys, stage):
+    """Both records name the points of r0, so the search holds the input data. r1 changes the data of the first
+    stage, r2 that of the second, r3 that of both: ``not_shown`` names the three on either stage, the new member
+    those of the stage. Apart from the member and the end of its line the search writes and prints what it did
+    before the operation."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r0", "r4", stage))
+    assert status == 0 and engine.asked == [stage]
+    result = assert_search_folder_valid(world / "search")
+    assert result["contract_version"] == "3.5"
+    assert result["held"] == [{**HELD, "not_shown_for_stage": FOR_EACH_STAGE[stage]}]
+    assert list(result["held"][0]) == ["kind", "classes", "not_shown", "not_shown_for_stage"]
+    assert HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines
+    digest, printed = STAGED_BASELINE["search", stage, "held"]
+    assert set_back(world / "search" / "search.result.json") == digest
+    assert text_digest([FOR_STAGE.sub("", line) for line in lines]) == printed
+
+
+def test_the_member_is_in_history_order_when_the_engine_answers_in_another_order(world, monkeypatch, capsys):
+    """The engine names r4, r3, and r1, the newest first. The answer is valid, and the member names r1 before r3,
+    as the history does."""
+    build(world, STAGED)
+    given = []
+    engine = Faulty(newest_first(given))
+    status, _ = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r0", "r4"))
+    assert status == 0 and given == [["r4", "r3", "r1"]]
+    assert assert_search_folder_valid(world / "search")["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+
+
+@pytest.mark.parametrize("stage, named, ending", [
+    ("liability_cashflow", [], "0 of them change a path the stage uses"),
+    ("other_stage", ["r2"], "1 of them changes a path the stage uses")], ids=["none", "one"])
+def test_the_member_is_written_when_it_is_empty_and_its_line_counts_one_revision(world, monkeypatch, capsys, stage,
+                                                                                 named, ending):
+    """The records of r1 and r2 name the same points. r2, the one revision between them, changes data the second
+    stage alone uses."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, *staged_records(world, "r1", "r2", stage))
+    assert status == 0 and engine.asked == [stage]
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r2"],
+                               "not_shown_for_stage": named}]
+    assert f"{HELD_LINE_ONE}; {ending}" in lines
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+@pytest.mark.parametrize("pair", list(STAGED_PAIRS))
+def test_an_engine_without_the_operation_writes_and_prints_what_it_did_before(world, monkeypatch, capsys, stage,
+                                                                               pair):
+    build(world, STAGED)
+    status, lines = staged_search(world, monkeypatch, capsys, Staged(),
+                                  *staged_records(world, *STAGED_PAIRS[pair], stage))
+    assert status == 0
+    result = assert_search_folder_valid(world / "search")
+    assert [list(entry) for entry in result["held"]] == [["kind", "classes", "not_shown"]] * (pair == "held")
+    assert (sha256_file(world / "search" / "search.result.json"), text_digest(lines)) == STAGED_BASELINE[
+        "search", stage, pair]
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_search_that_holds_no_kind_does_not_ask_the_engine(world, monkeypatch, capsys, stage):
+    """The records of r0 and r2 name different points: nothing is held, the engine is not asked, and the search
+    writes and prints what it did before the operation."""
+    build(world, STAGED)
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine,
+                                  *staged_records(world, *STAGED_PAIRS["moving"], stage))
+    assert status == 0 and engine.asked == []
+    assert assert_search_folder_valid(world / "search")["held"] == []
+    assert (sha256_file(world / "search" / "search.result.json"), text_digest(lines)) == STAGED_BASELINE[
+        "search", stage, "moving"]
+
+
+def test_a_search_between_two_records_of_one_revision_names_no_held_kind_and_does_not_ask(world, monkeypatch,
+                                                                                         capsys):
+    """Both records name r1 and its points, so their references of ``input_data`` are equal and the kind is held
+    by the rule. No revision lies between them, so there is no effect the search does not show: its result names
+    no held kind, and the engine is not asked."""
+    build(world, STAGED)
+    older = record(world, "r1", Staged(), folder="run-n", label="N")
+    newer = record(world, "r1", Staged(), folder="run-n1", label="N+1")
+    assert prepare(older, newer, StageClasses(), world, None, procedure="search").hold == ["input_data"]
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, older, newer)
+    assert status == 0 and engine.asked == []
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == [] and [state["state"] for state in result["states"]] == [0]
+    assert not [line for line in lines if line.startswith("held:")]
+
+
+@pytest.mark.parametrize("fault", sorted(STAGE_FAULTS))
+def test_a_faulty_answer_of_the_engine_ends_the_search_before_a_state_is_opened(world, monkeypatch, capsys, fault):
+    """The fault ends the search before it reads its target or the walk folder: the target names no quantity of
+    the stage and the walk folder does not exist, and neither is what the command reports."""
+    answer, status, message = STAGE_FAULTS[fault]
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    before = folder_hashes(world)
+    engine = Faulty(answer)
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
+                 "--quantity", "No quantity of the stage", "--walk", str(world / "no-walk")]) == status
+    output = capsys.readouterr()
+    if status == 2:
+        assert output.err.startswith("error: ") and message in output.err and output.out == ""
+    else:
+        assert output.out.startswith("search: rejected") and message in output.out
+    assert engine.asked == ["liability_cashflow"] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+@pytest.mark.parametrize("check", ["history", "resolve"])
+def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys, check):
+    """Records given in the wrong order are refused by the history, the first operation of the engine that
+    ``prepare`` calls on the two releases, and a release the engine cannot resolve by ``resolve``, the last check
+    before the engine is asked. Either way the search is refused as before: the engine, whose answer would be a
+    fault, is not asked, and nothing is written."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    before = folder_hashes(world)
+    fault = STAGE_FAULTS["no-answer"][0]
+    engine, records, diagnostic = {
+        "history": (Faulty(fault), (newer, older), "diagnostic: unrelated_revisions: "),
+        "resolve": (Unresolved(fault), (older, newer),
+                    "diagnostic: unknown_reference: The engine cannot resolve the release of the states."),
+    }[check]
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["search", *map(str, records), "--output", str(world / "search"), "--repositories", str(world)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("search: rejected") and diagnostic in out
+    assert engine.asked == [] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "search").exists()
+
+
+REUSE = pytest.mark.parametrize("reuse", [(), ("--reuse-walk",)], ids=["checked", "reused"])
+
+
+@REUSE
+def test_a_walk_folder_that_names_the_revisions_the_engine_names_is_a_reference(world, monkeypatch, capsys, reuse):
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, StageClasses()).attributed
+    engine = StageClasses()
+    status, lines = staged_search(world, monkeypatch, capsys, engine, older, newer, "--walk", world / "walk", *reuse)
+    assert status == 0 and engine.asked == ["liability_cashflow"] and (engine.opened == 0) == bool(reuse)
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == stored(world / "walk" / "walk.result.json")["held"] == [
+        {**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+    assert HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines
+    assert result["missed"] == []
+
+
+def name_one_revision(result):
+    result["held"][0]["not_shown_for_stage"] = ["r1"]
+
+
+def name_another_revision(result):
+    result["held"][0]["not_shown_for_stage"] = ["r1", "r2"]
+
+
+def hide_one_revision(result):
+    result["held"][0]["not_shown"] = ["r1", "r3"]
+
+
+def hold_nothing(result):
+    result["held"] = []
+
+
+@REUSE
+@pytest.mark.parametrize("edit, engine, message", [
+    (name_one_revision, StageClasses,
+     "The walk names other revisions that change a path the stage uses for the held kind input_data."),
+    (name_another_revision, StageClasses,
+     "The walk names other revisions that change a path the stage uses for the held kind input_data."),
+    (hide_one_revision, StageClasses, "The walk holds other kinds."),
+    (hide_one_revision, Staged, "The walk holds other kinds."),
+    (hold_nothing, StageClasses, "The walk holds other kinds."),
+], ids=["fewer-for-the-stage", "others-for-the-stage", "other-not-shown", "other-not-shown-without-the-operation",
+        "nothing-held"])
+def test_a_walk_folder_whose_held_kinds_differ_is_refused_and_nothing_is_written(world, monkeypatch, capsys, reuse,
+                                                                                 edit, engine, message):
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, StageClasses()).attributed
+    rewrite_walk_result(world / "walk", edit)
+    before = folder_hashes(world)
+    searching = engine()
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: searching)
+    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
+                 "--walk", str(world / "walk"), *reuse]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("search: rejected") and f"diagnostic: walk_mismatch: {message}" in out
+    assert searching.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+
+
+@REUSE
+@pytest.mark.parametrize("walking, searching, named", [(Staged, StageClasses, True), (StageClasses, Staged, False)],
+                         ids=["walk-without-the-operation", "search-without-the-operation"])
+def test_a_member_one_side_alone_carries_is_not_compared(world, monkeypatch, capsys, reuse, walking, searching,
+                                                         named):
+    """A walk written on an engine without the operation is a reference for a search on one with it, and the
+    other way round. The search result carries the member as the engine of the search gives it, or none; the copy
+    of the walk keeps its bytes."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    assert run_walk(world, older, newer, walking()).attributed
+    walked = stored(world / "walk" / "walk.result.json")["held"]
+    assert walked == [{**HELD, "not_shown_for_stage": ["r1", "r3"]} if not named else HELD]
+    status, lines = staged_search(world, monkeypatch, capsys, searching(), older, newer, "--walk", world / "walk",
+                                  *reuse)
+    assert status == 0
+    result = assert_search_folder_valid(world / "search")
+    assert result["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]} if named else HELD]
+    assert (HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines) == named
+    assert (HELD_LINE.format(3) in lines) != named
+    assert (world / "search" / "walk" / "walk.result.json").read_bytes() == (
+        world / "walk" / "walk.result.json").read_bytes()
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4"])
+def test_a_result_of_an_earlier_version_that_holds_the_member_is_not_read(world, version):
+    """The member is one of version 3.5: a walk result and a search result of an earlier version are read
+    without it and give ``schema_violation`` with it, and such a walk folder is no reference."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    with written_under(version):
+        assert run_walk(world, older, newer, Staged()).attributed
+        assert run_search(world, older, newer, Staged()).searched
+    for folder, document in (("walk", "walk_result"), ("search", "search_result")):
+        path = world / folder / f"{folder}.result.json"
+        result = stored(path)
+        assert result["contract_version"] == version and result["held"] == [HELD]
+        assert read_document(path, "localise.schema.json", document) == result
+        result["held"][0]["not_shown_for_stage"] = ["r1", "r3"]
+        (world / f"{folder}.json").write_bytes(document_bytes(result))
+        with pytest.raises(Rejection) as caught:
+            read_document(world / f"{folder}.json", "localise.schema.json", document)
+        assert caught.value.code == "schema_violation"
+    # The walk folder of the earlier version is a reference for a search on the engine that names the revisions.
+    checked = run_search(world, older, newer, StageClasses(), output="checked", walk=world / "walk").result
+    assert checked["contract_version"] == "3.5" and checked["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+    rewrite_walk_result(world / "walk", lambda result: result["held"][0].update(not_shown_for_stage=["r1", "r3"]))
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, StageClasses(), output="refused", walk=world / "walk")
+    assert caught.value.code == "walk_mismatch" and "fails a reader rule" in caught.value.message
+    assert not (world / "refused").exists()
 
 
 class Versioned(WalkStub):

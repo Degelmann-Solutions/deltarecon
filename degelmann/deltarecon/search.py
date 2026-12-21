@@ -2,7 +2,9 @@
 
 A search starts, as the walk does, from the records of two succeeded runs without enabled
 changes, the older one first, and needs no walk. Its checks before the first run are those
-of the walk (:func:`degelmann.deltarecon.walk.prepare`). It runs state 0 and state n and checks them
+of the walk (:func:`degelmann.deltarecon.walk.prepare`), and when it holds a kind it asks the engine,
+as the walk does and before it reads its target or a walk folder, which revisions change a path the
+stage uses (:func:`degelmann.deltarecon.walk.ask_stage_classes`). It runs state 0 and state n and checks them
 against the two recorded results, then halves the history for a target: the quantities
 and periods asked about, by default every coordinate.
 
@@ -28,7 +30,10 @@ and periods asked about, by default every coordinate.
 
 With a walk folder of the same two records the search reads it under the reader rules of a
 walk folder before anything runs, copies it into ``walk/``, recomputes from its state
-exports which steps change the target, and names the contributions it missed. The opt-in
+exports which steps change the target, and names the contributions it missed. The held kinds of
+the walk are those of the search; ``not_shown_for_stage`` of a held kind is compared only when the
+walk result and the search both carry it, and the search result carries it as the present engine
+gives it (:func:`degelmann.deltarecon.walk.held_mismatch`). The opt-in
 switch ``reuse_walk`` takes every state the search needs from that copy instead of running
 it: a reused state is no run, keeps the walk's run id, and is counted in ``runs.reused``.
 
@@ -39,7 +44,16 @@ stays as the walk ran it. The kept comparison of a contribution is then on the t
 side that is a target-only run is referenced as it is, and a full state is replaced by its
 target view, ``<state>.target/``: the response and the export of the state restricted to the
 target, as a target-only run of it would return them, with no run record. It is derived and is
-no run. The compare request carries the tolerance profile restricted to the target quantities.
+no run. The compare request carries the tolerance profile restricted to the target quantities. The writer of a
+target view (:func:`write_target_view`) also serves an isolation.
+
+Under both switches a kept side is the view of a state of the walk. A run response of 1.0 or 2.0 has no member
+``target``, so no view of it is a document of its version: a walk folder with a state that succeeded under one
+of the two is refused with ``unsupported_version`` before a folder is written (:func:`check_reused_views`).
+
+:func:`read_search_folder` applies the reader rules of a search folder and the environment rule to a search
+folder, for an isolation of one of its contributions; it refuses a folder that breaks one with
+``search_mismatch``.
 
 This module knows no engine and no kind of reference, and starts no process.
 """
@@ -51,15 +65,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compare import CheckedRun, align, target_window
-from .documents import (CONTRACT_VERSION, RUN_SCHEMA, Rejection, artifact_reference, copy_files, read_document,
-                        write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference, check_artifact,
+                        copy_files, read_document, sha256_file, write_document, write_new)
 from .export import write_export
 from .protocol import Engine, UsageError
 from .replay import check_response
 from .run import EXPORT_NAME, RECORD_NAME as STATE_RECORD_NAME, RESPONSE_NAME, RunResult, written_values
 from .walk import (LOCALISE_SCHEMA, MANIFEST_NAME, NEWER, OLDER, REQUEST_NAME, RESULT_NAME as WALK_RESULT_NAME,
-                   Prepared, States, WalkFolder, as_checked, compare_in_memory, flags, new_folder, prepare,
-                   read_walk_folder)
+                   Prepared, States, WalkFolder, as_checked, ask_stage_classes, closure, compare_in_memory, flags,
+                   held_mismatch, new_folder, prepare, read_walk_folder, same_environment, same_manifest)
 
 RESULT_NAME = "search.result.json"
 RECORD_NAME = "search.run-record.json"
@@ -70,6 +84,8 @@ REUSE_WALK = "reuse_walk"
 TARGET_ONLY = "target_only"
 # The suffix of the folder of the target view of a full state.
 VIEW_SUFFIX = ".target"
+# The contract versions whose run response has no member ``target``: a view of such a response is no document.
+VIEWLESS_VERSIONS = ("1.0", "2.0")
 # The checked states kept in memory at one time; the others are read again from their exports.
 _CACHED = 4
 
@@ -257,44 +273,13 @@ class _Search(States):
         return differs
 
     def target_view(self, k: int) -> tuple[Path, CheckedRun]:
-        """The target view of the full state ``k``, written once into ``<state>.target/``: its response and
-        export restricted to the target, as a target-only run of the state returns them, in the periods of
-        the time basis. A point without a period in its target window is left out. The view has no run
-        record."""
+        """The target view of the full state ``k``, written once into ``<state>.target/``
+        (:func:`write_target_view`)."""
         if k in self.views:
             return self.views[k]
         run, _ = self.ran[k]
-        response, values = run.response, self.state(k).values
-        quantities = response["quantities"]
-        keep = [i for i, quantity in enumerate(quantities) if quantity["name"] in self.target.quantities]
-        # The window of a point: its periods whose projection period lies in the target periods.
-        basis = response["time_basis"]["id"]
-        rows, ranges = [], []
-        for point in response["model_points"]:
-            first, last = target_window(basis, point["first_period"], point["last_period"], self.target.periods)
-            if first > last:
-                continue
-            identifier = point["model_point_id"]
-            ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
-            rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
-        folder = self.output / f"{self.name(k)}{VIEW_SUFFIX}"
-        folder.mkdir()
-        if "manifest" in response["changes"]:  # the manifest the repeated change set names, beside the view
-            write_new(folder / MANIFEST_NAME, self.manifest_bytes)
-        write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
-        view = {}
-        for member, value in response.items():
-            if member == "quantities":
-                value = [quantities[i] for i in keep]
-            elif member == "model_points":
-                value = ranges
-            elif member == "export":
-                value = {"artifact": artifact_reference(folder, folder / EXPORT_NAME), "data_rows": len(rows)}
-            view[member] = value
-            if member == "selection":
-                view["target"] = self.target.document()
-        write_document(folder / RESPONSE_NAME, view, RUN_SCHEMA)
-        self.views[k] = (folder / RESPONSE_NAME, CheckedRun(view, written_values(rows)))
+        self.views[k] = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", run.response,
+                                          self.state(k).values, self.target, self.manifest_bytes)
         return self.views[k]
 
     def kept_side(self, k: int) -> tuple[tuple[Path, Path | None], CheckedRun]:
@@ -350,11 +335,50 @@ class _Search(States):
         return zero, last
 
 
-def read_walk_state(folder: Path, state: dict, values: bool = False) -> tuple[RunResult, dict]:
-    """A state of a walk result, read from the walk folder ``folder``: its run, with the paths of its
-    response, run record, and export in the folder, and its request. A state that succeeded has the
-    export the walk result names; with ``values`` its export is read and checked into ``run.values``.
-    A state that is not readable raises ``walk_mismatch``."""
+def write_target_view(folder: Path, response: dict, values: dict, target: Target,
+                      manifest: bytes | None) -> tuple[Path, CheckedRun]:
+    """The target view of a full run, written into the new folder ``folder``: its response and export restricted
+    to the target, as a target-only run of the same state returns them, in the periods of the time basis, and
+    beside them ``manifest``, the bytes of the manifest its change set names, under the path it names. A point
+    without a period in its target window is left out. ``values`` are the checked values of the run, by model
+    point and period. The view has no run record. Return the path of its response and its checked values."""
+    quantities = response["quantities"]
+    keep = [i for i, quantity in enumerate(quantities) if quantity["name"] in target.quantities]
+    # The window of a point: its periods whose projection period lies in the target periods.
+    basis = response["time_basis"]["id"]
+    rows, ranges = [], []
+    for point in response["model_points"]:
+        first, last = target_window(basis, point["first_period"], point["last_period"], target.periods)
+        if first > last:
+            continue
+        identifier = point["model_point_id"]
+        ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
+        rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
+    folder.mkdir()
+    if "manifest" in response["changes"]:  # the manifest the repeated change set names, beside the view
+        write_new(folder / response["changes"]["manifest"]["path"], manifest)
+    write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
+    view = {}
+    for member, value in response.items():
+        if member == "quantities":
+            value = [quantities[i] for i in keep]
+        elif member == "model_points":
+            value = ranges
+        elif member == "export":
+            value = {"artifact": artifact_reference(folder, folder / EXPORT_NAME), "data_rows": len(rows)}
+        view[member] = value
+        if member == "selection":
+            view["target"] = target.document()
+    write_document(folder / RESPONSE_NAME, view, RUN_SCHEMA)
+    return folder / RESPONSE_NAME, CheckedRun(view, written_values(rows))
+
+
+def read_walk_state(folder: Path, state: dict, values: bool = False,
+                    code: str = "walk_mismatch") -> tuple[RunResult, dict]:
+    """A state of a walk result or of a search result, read from its folder ``folder``: its run, with the paths of
+    its response, run record, and export in the folder, and its request. A state that succeeded has the
+    export the result names; with ``values`` its export is read and checked into ``run.values``.
+    A state that is not readable raises ``code``, ``walk_mismatch`` unless named."""
     k = state["state"]
     response_path = folder / state["response"]["path"]
     try:
@@ -368,8 +392,28 @@ def read_walk_state(folder: Path, state: dict, values: bool = False) -> tuple[Ru
             if values:
                 run.values = check_response(request, response, response_path.parent)
     except Rejection as rejection:
-        raise Rejection("walk_mismatch", f"State {k} of the walk is not readable: {rejection.message}") from None
+        raise Rejection(code, f"State {k} is not readable: {rejection.message}") from None
     return run, request
+
+
+def check_reused_views(walk: WalkFolder) -> None:
+    """Refuse, with ``unsupported_version``, a walk folder whose states a search under both switches cannot keep.
+
+    Under reuse_walk and target_only every state is taken from the walk, and a state of a contribution is kept by
+    its target view, which repeats the response of the state with its contract version and carries ``target``.
+    A run response of 1.0 or 2.0 admits no such member. The walk folder is refused when a state that succeeded
+    has such a response, whether or not the search would keep a comparison, so that the answer does not depend
+    on the values. ``walk`` has passed the reader rules of a walk folder."""
+    for state in walk.result["states"]:
+        if state["outcome"] != "succeeded":
+            continue
+        response = read_document(walk.folder / state["response"]["path"], RUN_SCHEMA, "run_response")
+        if response["contract_version"] in VIEWLESS_VERSIONS:
+            raise Rejection(
+                "unsupported_version",
+                f"State {state['state']} of the walk ran under contract version {response['contract_version']}, "
+                "whose run response names no target; under the switches reuse_walk and target_only together the "
+                "search keeps a state of the walk by its target view. Either switch alone reads this walk folder.")
 
 
 def walk_changes(walk: WalkFolder, prepared: Prepared, target: Target) -> list[tuple[list[str], list[str]]]:
@@ -419,6 +463,7 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
     if output.exists():
         raise UsageError(f"{output} exists already; a search overwrites no file")
     prepared = prepare(older_record, newer_record, engine, repositories, tolerance, procedure="search")
+    ask_stage_classes(prepared, engine, repositories)
     target = read_target(quantities, periods, prepared)
     if target_only and not target.narrowed:
         raise UsageError("the switch target_only runs the inner states on the target and needs a target "
@@ -429,6 +474,8 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
             raise UsageError(f"no walk folder at {walk}")
         reference = read_walk_folder(walk, prepared)
         changes = walk_changes(reference, prepared, target)
+        if reuse and target_only:
+            check_reused_views(reference)
     older, newer = prepared.older, prepared.newer
     old_release, new_release = prepared.releases
     n = len(prepared.ids)
@@ -475,3 +522,114 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
         outcome = "searched" if zero["outcome"] == last["outcome"] == "reproduced" else "stopped"
         record_path = state.write_record(outcome, result_path, tolerance, further, switches)
     return SearchResult(result, result_path, record_path)
+
+
+# --- reading a search folder -----------------------------------------------------------
+
+
+@dataclass
+class SearchFolder:
+    """A search folder that passed the reader rules of ``localise.md`` and the environment rule."""
+
+    folder: Path
+    result: dict = field(repr=False)
+    record: dict = field(repr=False)
+    files: list[str] = field(repr=False)  # every file the search documents reference, transitively, by relative path
+    target: Target
+
+    @property
+    def switches(self) -> list[str]:
+        return self.result.get("switches", [])
+
+
+def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
+    """A search folder that passes the reader rules of a search folder of ``localise.md``, of the two records of
+    ``prepared``: the same records, manifest, tolerance profile, and held kinds, and for every state the request a
+    search of ``prepared`` would send on the present engine, with the target of the search for an inner state it
+    ran under the switch ``target_only``.
+
+    Raises a :class:`Rejection` with ``search_mismatch``.
+    """
+    def mismatch(message: str) -> Rejection:
+        return Rejection("search_mismatch", message)
+
+    folder = Path(folder).resolve()
+    record_path, result_path = folder / RECORD_NAME, folder / RESULT_NAME
+    if not record_path.is_file() or not result_path.is_file():
+        raise mismatch(f"The folder holds no {RECORD_NAME} or no {RESULT_NAME}.")
+    try:
+        record = read_document(record_path, RECORD_SCHEMA, "run_record")
+        result = read_document(result_path, LOCALISE_SCHEMA, "search_result")
+        for entry in record["inputs"] + record["outputs"]:  # rule 15
+            check_artifact(folder, entry["artifact"])
+    except Rejection as rejection:
+        raise mismatch(f"The search folder fails a reader rule: {rejection.message}") from None
+    if record["procedure"] != {"type": "search"}:
+        raise mismatch("The run record of the folder is not that of a search.")
+    if [entry["artifact"]["path"] for entry in record["outputs"] if entry["role"] == "result"] != [RESULT_NAME]:
+        raise mismatch(f"The run record of the search does not list {RESULT_NAME} as its result.")
+    if not record["stage"] == result["stage"] == prepared.stage:  # rule 16
+        raise mismatch("The search names another stage than the two records.")
+    if record.get("switches") != result.get("switches"):
+        raise mismatch("The run record of the search names other switches than its result.")
+    older, newer = prepared.older, prepared.newer
+    search_id = f"search-{older.request['run_id']}-{newer.request['run_id']}"
+    if result["search_id"] != search_id:
+        raise mismatch(f"The search has the id {result['search_id']}, not {search_id}.")
+    if record["releases"] != list(prepared.releases):  # rule 17
+        raise mismatch("The run record of the search holds other release identities than the two records.")
+    for role, recorded in (("older_record", older), ("newer_record", newer)):
+        copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
+        if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
+            raise mismatch(f"The search was not started from the {role.split('_')[0]} record given.")
+    manifest_path = folder / result["manifest"]["path"]
+    if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
+            or not same_manifest(manifest_path, prepared.manifest)):
+        raise mismatch("The manifest of the search is not the one derived again.")
+    if result["tolerance"] != prepared.profile:
+        raise mismatch("The search has another tolerance profile.")
+    difference = held_mismatch(result["held"], prepared, "search")
+    if difference is not None:
+        raise mismatch(difference)
+
+    ids = prepared.ids
+    n = len(ids)
+    names = [quantity["name"] for quantity in older.response["quantities"]]
+    quantities = result["target"]["quantities"]
+    periods = result["target"].get("periods")
+    if quantities != [name for name in names if name in quantities]:
+        raise mismatch("The target of the search names a quantity the older record does not declare, or not in "
+                       "its order.")
+    span = None if periods is None else (periods["first"], periods["last"])
+    target = Target(tuple(quantities), span, set(quantities) != set(names) or span is not None)
+    numbers = [state["state"] for state in result["states"]]
+    if numbers != sorted(set(numbers)) or not all(0 <= k <= n for k in numbers):
+        raise mismatch(f"The states of the search are not states 0 to {n}, each at most once and in order.")
+    walk_id = result.get("walk", {}).get("walk_id")
+    for state in result["states"]:
+        k = state["state"]
+        reused = state.get("reused", False)
+        run_id = f"{walk_id}-state-{k}" if reused else f"{search_id}-state-{k}"
+        if (state.get("revision") != (ids[k - 1] if k else None) or state["run_id"] != run_id
+                or reused != (Path(state["response"]["path"]).parts[:1] == (WALK_FOLDER,))):
+            raise mismatch(f"State {k} of the search does not name revision {k} of the manifest, its run id, and "
+                           "its folder.")
+    outcomes = {state["state"]: state["outcome"] for state in result["states"]}
+    for end, k in (("zero", 0), ("n", n)):
+        entry = result["ends"][end]
+        if entry["state"] != k or (entry["outcome"] != "not_run" and outcomes.get(k) != "succeeded"):
+            raise mismatch("The ends of the search do not agree with the outcomes of state 0 and state n.")
+    for entry in result["contributions"]:
+        a, b = entry["from_state"], entry["to_state"]
+        if not (a < b and outcomes.get(a) == outcomes.get(b) == "succeeded" and entry["revisions"] == ids[a:b]):
+            raise mismatch(f"The contribution from state {a} to state {b} does not lead from a state that succeeded "
+                           "to a later one and carry the revisions between them.")
+
+    # Same environment: the search ran every state on the request the isolation would send, and an inner state it
+    # ran under the switch target_only on the target of the search.
+    target_only = TARGET_ONLY in result.get("switches", [])
+    reused = {state["state"] for state in result["states"] if state.get("reused")}
+    starts = [RESULT_NAME, RECORD_NAME] + same_environment(
+        folder, result["states"], prepared, "search_mismatch", "search",
+        lambda k: result["target"] if target_only and 0 < k < n and k not in reused else None)
+    return SearchFolder(folder, result, record, closure(folder, starts, "search_mismatch", "search"), target)

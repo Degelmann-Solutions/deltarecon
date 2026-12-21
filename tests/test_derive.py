@@ -9,6 +9,7 @@ command from the records to the manifest, in two processes.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -398,6 +399,12 @@ def read_history(repositories: Path, older: str, newer: str) -> History:
     return ReferenceModel().history(identity(older), identity(newer), repositories)
 
 
+def read_stage_classes(repositories: Path, older: str, newer: str) -> dict:
+    """What the reference engine names through ``stage_classes`` for the history between two revisions."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    return ReferenceModel().stage_classes("liability_cashflow", identity(older), identity(newer), repositories)
+
+
 def revise(clone: Path, message: str, files: dict | None = None) -> str:
     write_files(clone, files or {})
     return commit_message(clone, message.encode("utf-8"))
@@ -457,6 +464,11 @@ def test_history_lists_the_main_line_with_the_classes_of_every_touched_path(repo
     assert [r.id for r in part.revisions] == [expected[2][0], expected[3][0]]
     same = read_history(repositories, expected[2][0], expected[2][0])
     assert same.revisions == () and same.older == same.newer == expected[2][0]
+    # Every touched path of these revisions has other bytes, or stands on one side alone, as an added and a
+    # removed file do: the operation of the stage names the classes of the history, and no revision without one.
+    assert read_stage_classes(repositories, base, expected[-1][0]) == {
+        revision: frozenset(classes) for revision, classes in expected if classes}
+    assert read_stage_classes(repositories, expected[2][0], expected[2][0]) == {}
     assert clone_state(clone) == state
 
 
@@ -471,6 +483,36 @@ def test_a_moved_file_counts_with_its_old_and_its_new_path(repository):
     history = read_history(repositories, base, into)
     assert [(r.id, set(r.classes)) for r in history.revisions] == [
         (out, {"parameter"}), (both, {"data", "code"}), (into, {"parameter"})]
+    # A moved file is removed at its old path and added at its new one: both count for the stage as well.
+    assert read_stage_classes(repositories, base, into) == {
+        out: frozenset({"parameter"}), both: frozenset({"data", "code"}), into: frozenset({"parameter"})}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symbolic link needs a privilege on Windows")
+def test_stage_classes_answers_for_a_revision_that_holds_an_entry_that_is_no_regular_file(repository):
+    """A revision replaces a parameter table by a symbolic link, so its tree holds an entry that is no regular
+    file. ``revision_files`` reads both trees as a run restores them and refuses the revision, and the one after
+    it, whose first parent holds the link. ``stage_classes`` reads the difference of the two trees alone: it
+    answers for both, and names the class of the linked path, whose blob is another one."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    repositories, clone, base = repository
+    table = clone.joinpath(*LAPSE.split("/"))
+    table.unlink()
+    table.symlink_to("mort_table.csv")
+    linked = revise(clone, "Link a table to another one")
+    assert git(clone, "ls-tree", linked, LAPSE).decode("utf-8").startswith("120000 blob ")
+    after = revise(clone, "The portfolio", {POINTS_FILE: "points 2\n"})
+    state = clone_state(clone)
+    assert [(r.id, set(r.classes)) for r in read_history(repositories, base, after).revisions] == [
+        (linked, {"parameter"}), (after, {"data"})]
+    assert read_stage_classes(repositories, base, after) == {
+        linked: frozenset({"parameter"}), after: frozenset({"data"})}
+    for revision in (linked, after):
+        with pytest.raises(Rejection) as caught:
+            ReferenceModel().revision_files("liability_cashflow", revision, repositories)
+        assert caught.value.code == "unknown_reference"
+        assert f"{LAPSE}, which is not a regular file" in caught.value.message
+    assert clone_state(clone) == state
 
 
 def test_a_merge_is_one_change_with_the_classes_of_the_difference_to_its_first_parent(repository):

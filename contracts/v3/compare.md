@@ -19,7 +19,7 @@ or the recorded one. The output is the [compare result](#compare-result), the
 ```json
 {
   "document": "compare_request",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": {
@@ -101,7 +101,7 @@ file, no coverage lists, and no parameter diff.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-unit-mismatch",
   "outcome": "incompatible",
@@ -259,7 +259,7 @@ only.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "outcome": "compared",
@@ -363,7 +363,7 @@ comparison without deviation.
 ```json
 {
   "document": "signature_table",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": { "run_id": "run-n-full", "release_label": "N" },
@@ -454,9 +454,9 @@ A breakdown result breaks one compare result with the outcome `compared` and its
 deviation file down by the attributes of the model points: for each group of
 quantities that deviate for the same model points, which values of which
 attribute these points have, and how many compared model points have such a
-value. It is a document of its own, with the type `breakdown_result`, a type of
-version 3.4. It is derived from the compare result, its deviation file, the two
-run responses the compare request names, and the
+value. It is a document of its own, with the type `breakdown_result`, a type
+since version 3.4. It is derived from the compare result, its deviation file,
+the two run responses the compare request names, and the
 [model point tables](run.md#model-point-tables) of the state of each response,
 and from nothing else: no export is read and nothing runs.
 
@@ -467,7 +467,7 @@ The example is the breakdown of the reference comparison by the attribute
 ```json
 {
   "document": "breakdown_result",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "sha256": { "result": "…", "deviations": "…" },
@@ -540,29 +540,46 @@ The lines of a group:
   table, in the order of the tables. A line whose `points` equals `deviating`
   holds exactly the deviating points.
 - `added` and `removed` hold the lines of the added points among the model
-  points of the right response, and of the removed points among those of the
-  left response, made in the same way; `count` is the number of these points.
+  points of the right response, by the attributes of the right run, and of the
+  removed points among those of the left response, by the attributes of the
+  left run, made in the same way with all model points of that response in the
+  place of the compared points: `points` counts the model points of that
+  response that have such a value, and an attribute that every one of them has
+  such a value of has no line. `count` is the number of these points.
 
 `differing` names the attributes in which the input data of the two runs
-differ: for an attribute both runs have, by table and column name, the number
-of compared model points whose values differ between the two, when there is
-one, as `points`; for an attribute one run has alone, its `side`, `left` or
-`right`. The values of a point are compared as a set: two texts of one decimal
-value of a `number` are the same. The entries stand in the column order of the
-left run, then those of the attributes the right run has alone, in its column
-order.
+differ. In a breakdown result of 3.5 an attribute is its table, its column
+name, and its kind, and a key column is no attribute: a column that is an
+attribute of one kind on one run and of another kind on the other is two
+attributes, one that each run has alone, and a column that is a key column on
+one run only is an attribute of the other run alone. For an attribute both
+runs have, `differing` names, by table and column name, the number of compared
+model points whose values differ between the two, when there is one, as
+`points`; for an attribute one run has alone, its `side`, `left` or `right`.
+So a column that is an attribute of two kinds gives two entries, one with the
+`side` `left` and one with the `side` `right`, and a column that is a key
+column on one run gives one entry, with the `side` of the other run. The
+values of a point are compared as a set: two texts of
+one decimal value of a `number` are the same. The entries stand in the column
+order of the left run, then those of the attributes the right run has alone,
+in its column order. A breakdown result of 3.4 names an attribute by its table
+and column name alone and leaves open how a column whose kind differs between
+the runs is counted.
 
 A breakdown by one attribute names it in `attribute`, an attribute of the left
 run, and gives each group a `detail`: one entry per value that a compared point
-has, with `points`, the number of compared points that have it, `deviating`,
+has, its `value` written as its text (of several texts of one decimal value of
+a `number` among the compared points, the least by code point), with
+`points`, the number of compared points that have it, `deviating`,
 the number of deviating points of the group that have it, and `sums`: per
 quantity of the group the sum of right minus left over the rows of the
 deviation file of the points that have the value, every period, undiscounted.
 The sum is the exact sum rounded once to the nearest binary64 value, ties to
 even, written as text in the writer form of the [number format](README.md#number-format);
 it is absent when it is not a finite number. A point with several rows of a
-further table counts under each of its values. The entries stand by value, as
-the lines order them; the missing value, `null`, stands last.
+further table counts under each of its values. The entries of a `number` stand
+by decimal value, of a `date` by date, and of a `category` by code point; the
+missing value, `null`, stands last.
 
 The breakdown states counts, values, and ranges. It names no cause: that a value
 holds exactly the deviating points is a finding about the data, not an
@@ -570,11 +587,36 @@ explanation of the deviation. It holds no timestamp, so the same compare
 result, deviation file, responses, and tables give the same breakdown.
 
 Schema assertions: all members but `attribute` are present; `contract_version`
-is `3.4`, and no other version; a line of a `category` holds `values` and no
-`range`, a line of a `number` or a `date` no `values`; a line without a value
-or range has `missing` true; `points` is at least 1; an entry of `differing`
+is `3.4` or `3.5`, and no other version; a line of a `category` holds `values`
+and no `range`, a line of a `number` or a `date` no `values`; a line without a
+value or range has `missing` true; `points` is at least 1; an entry of `differing`
 holds `points` or `side`; a group holds `detail` exactly when the result holds
 `attribute`; a sum is in writer form.
+
+To derive a breakdown, a reader reads the run record of the comparison under
+rules 15 to 17 of [run.md](run.md#run-record) and its deviation file under
+rules 8 to 13 above. Reader rules, since 3.5, for what it checks beyond them:
+
+14. The compare result the record lists has the outcome `compared` and the
+    `compare_id` of the compare request the record lists, and the deviation
+    file the record lists is the one the compare result names, by path and byte
+    hash. Otherwise the reader rejects with `result_mismatch`.
+15. Each response the compare request names has the outcome `succeeded` and
+    the `run_id` the compare result names for its side. Otherwise the reader
+    rejects with `response_mismatch`. A response that names another stage than
+    the record is rejected with `stage_mismatch`. The reader checks the left
+    response before the right one. Of each it checks first that its file exists
+    and has the stated hash, see
+    [README.md](README.md#artifact-references-and-byte-hashes), and reads it,
+    then its stage, then its outcome and its `run_id`.
+16. Every model point of a row of the deviation file is one that both responses
+    name in `model_points`. Otherwise the reader rejects with
+    `uncompared_model_point` and names these model points in `model_point_ids`.
+
+The reader applies them in this order: rules 15 and 16 of
+[run.md](run.md#run-record), rule 14, rules 8 to 13, rule 15, rule 17 of
+[run.md](run.md#run-record), and rule 16, which it applies before it reads a
+model point table. When a rule is broken, no breakdown is written.
 
 ## Parameter model
 
@@ -685,9 +727,9 @@ side, reports no deviation.
   under 2.0, 3.0, or 3.1 the two responses may differ in `contract_version` and
   `domain_reference` only: the member `domain_reference` is removed from the
   repeated response and the recorded version is set in it, with its members in
-  their order, before the bytes are compared. For a run recorded under 3.2 or 3.3
-  they may differ in `contract_version` only: the recorded version is set in the
-  repeated response before the bytes are compared.
+  their order, before the bytes are compared. For a run recorded under 3.2, 3.3,
+  or 3.4 they may differ in `contract_version` only: the recorded version is set
+  in the repeated response before the bytes are compared.
 - The repeated run uses the release identity that the run record holds, and
   the enabled changes and the selection of the request that the record lists.
 

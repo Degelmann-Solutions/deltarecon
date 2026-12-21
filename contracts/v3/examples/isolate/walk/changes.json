@@ -1,0 +1,34 @@
+{
+  "document": "change_manifest",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "manifest_id": "history-6a117fc70a8ce6c06897eccdf8497cf2d9b1407f-909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+  "base_release": "N",
+  "history": {
+    "source": "git",
+    "from": "6a117fc70a8ce6c06897eccdf8497cf2d9b1407f",
+    "to": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+    "determines": [
+      "code_state",
+      "input_data",
+      "parameter_set"
+    ],
+    "remainder": []
+  },
+  "changes": [
+    {
+      "id": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+      "class": [
+        "code"
+      ],
+      "description": "Add a fixed charge of 0.6 cent a year to the Bruttobeitrag\n\nA code change: the new reference stueckkosten, 0.006 EUR, is added to the\nlevel Bruttobeitrag per policy and year after the equivalence. The\nBruttobeitrag of every model point moves by at most 0.006 EUR per policy\nmonth, below a tolerance of one cent; the Zahlbeitrag and the\nBeitragsverrechnung move with it.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision",
+        "source": "git",
+        "revision": "909eeec61bb0ff7e89862986f2fad517ce7cca7d"
+      }
+    }
+  ]
+}

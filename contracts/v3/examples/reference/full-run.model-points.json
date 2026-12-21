@@ -1,8 +1,12 @@
 {
   "document": "model_point_tables",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "run_id": "run-n-full",
+  "response": {
+    "path": "full-run.response.json",
+    "sha256": "66cb6ba96a9b3abb9962b9d154afefbe477d3868d0fa208e3414034c368d3d4c"
+  },
   "release": {
     "label": "N",
     "references": [

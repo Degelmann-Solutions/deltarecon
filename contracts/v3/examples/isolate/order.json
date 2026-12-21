@@ -1,0 +1,12 @@
+{
+  "document": "element_order",
+  "contract_version": "3.5",
+  "groups": [
+    [
+      "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+    ],
+    [
+      "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1"
+    ]
+  ]
+}

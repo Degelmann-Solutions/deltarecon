@@ -7,7 +7,8 @@ applies the enabled text patches or elements of a revision there, lists the mode
 projects a selection, maps the model's variables to the quantity names of the domain
 reference, reports failures, and builds the parameter inventory. It also reads the history
 between two revisions (the main line, the log messages, and the classes of the touched
-paths), the files one revision changes, and the model point table of a state. The
+paths), the classes of the paths each of these revisions changes, the files one revision
+changes, and the model point table of a state. The
 clone it reads is never written: no checkout, no worktree, no fetch, and no modelx writer. On the
 computation path ``export`` the one modelx writer it calls, ``mx.export_model``, writes into the
 scratch folder of the run.
@@ -164,6 +165,15 @@ detection: a moved file counts with its old and its new path. References, commit
 and blobs are read from the object store of the clone with dulwich, without replace
 references, and the log message is read from the commit object, so that no configuration
 of the user or the system changes the result.
+
+``stage_classes`` names, for the revisions of that history, the classes of the paths whose
+bytes differ from the first parent. The engine has one stage, and that stage uses every path
+that has a class, so the stage selects nothing. A path whose mode alone changed is touched
+and counts for ``history``; its bytes stay the same, so it does not count here, as
+``revision_files`` leaves it out. A revision that changes the bytes of no path with a class
+is not named. The operation reads the difference of the two trees alone and restores
+nothing, so it does not refuse a commit that holds another entry than a regular file, which
+``revision_files`` refuses.
 """
 from __future__ import annotations
 
@@ -658,6 +668,28 @@ def touched_paths(clone: Path, parent: str, revision: str) -> list[str]:
         paths = {entry.path for change in tree_changes(store, *trees)
                  for entry in (change.old, change.new) if entry is not None and entry.path is not None}
     return sorted(raw.decode("utf-8", "replace") for raw in paths)
+
+
+def changed_classes(clone: Path, parent: str, revision: str) -> frozenset[str]:
+    """The classes of the paths whose bytes differ between a commit and its first parent.
+
+    The difference is read as :func:`touched_paths` reads it, without rename detection. A path both
+    commits hold with the same blob, as after a change of its mode alone, is touched and not counted.
+    No tree is read as a run restores it, so an entry that is no regular file is not refused.
+    """
+    refusal = f"The difference of the commit {revision} to its first parent cannot be read from {clone}."
+    with _reading(clone, refusal) as repository:
+        store = repository.object_store
+        trees = [store[name.encode("ascii")].tree for name in (parent, revision)]
+        # A path whose type changes may come as a deletion and an addition: each side is kept by its path.
+        before, after = {}, {}
+        for change in tree_changes(store, *trees):
+            for blobs, entry in ((before, change.old), (after, change.new)):
+                if entry is not None and entry.path is not None:
+                    blobs[entry.path] = entry.sha
+    changed = (raw.decode("utf-8", "replace") for raw in before.keys() | after.keys()
+               if before.get(raw) != after.get(raw))
+    return frozenset(path_class(path) for path in changed) - {None}
 
 
 def log_messages(clone: Path, revisions: list[str]) -> list[str]:
@@ -1216,6 +1248,19 @@ class ReferenceModel:
             classes = {path_class(path) for path in touched_paths(clone, parent, revision)} - {None}
             revisions.append(Revision(revision, message, frozenset(classes)))
         return History(SOURCE, old, new, tuple(revisions))
+
+    def stage_classes(self, stage: str, older: dict, newer: dict, repositories: Path) -> dict[str, frozenset[str]]:
+        """Per revision of :meth:`history` the classes of the paths whose bytes it changes, see "History".
+
+        The one stage uses every path that has a class, so ``stage`` selects nothing. A revision that changes
+        the bytes of no such path is not named. It refuses what :meth:`history` refuses.
+        """
+        history = self.history(older, newer, repositories)
+        clone = find_clone(repositories)
+        ids = [revision.id for revision in history.revisions]
+        classes = {revision: changed_classes(clone, parent, revision)
+                   for parent, revision in zip([history.older] + ids, ids)}
+        return {revision: changed for revision, changed in classes.items() if changed}
 
     def revision_files(self, stage: str, revision: str, repositories: Path) -> RevisionFiles:
         """The files the commit ``revision`` names changes against its first parent.

@@ -22,7 +22,13 @@ Before anything runs:
   states. For each moving kind the engine's identity of the base revision must name what
   the older record names, and its identity of the last revision what the newer record
   names; otherwise the walk refuses with ``reference_mismatch``;
-- the engine resolves the release every state is requested on.
+- the engine resolves the release every state is requested on;
+- when a kind is held and the engine offers the optional operation ``stage_classes``, the engine
+  names, per revision, the classes of the changed paths it uses for the stage
+  (:func:`ask_stage_classes`): each held kind of the result then names, in ``not_shown_for_stage``,
+  the revisions of ``not_shown`` that change a path of its classes the stage uses. An answer that
+  is faulty is a fault of the engine, a :class:`~degelmann.deltarecon.protocol.UsageError`, and no
+  refusal.
 
 A refusal raises a :class:`~degelmann.deltarecon.documents.Rejection` and writes nothing. The output
 folder must not exist; a walk that is interrupted leaves no folder behind. It receives:
@@ -44,13 +50,16 @@ to even. Where ``fsum`` overflows on the way, the walk adds the values as intege
 The checks before the first run, the folder setup, the run of a state, the checks of the
 ends, and the comparisons kept are shared with the search of ``degelmann/deltarecon/search.py``
 (:func:`prepare`, :class:`States`), as is the reader of a walk folder
-(:func:`read_walk_folder`), which applies the reader rules of a walk folder.
+(:func:`read_walk_folder`), which applies the reader rules of a walk folder. The environment rule
+(:func:`same_environment`) and the copy of everything a folder references (:func:`closure`) also serve the
+reader of a search folder of ``degelmann/deltarecon/search.py``, which an isolation applies.
 """
 from __future__ import annotations
 
 import json
 import math
 import shutil
+from collections.abc import Mapping, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,6 +82,10 @@ TOLERANCE_NAME = "tolerance.json"
 RESULT_NAME = "walk.result.json"
 RECORD_NAME = "walk.run-record.json"
 OLDER, NEWER = "older", "newer"
+# The optional operation of an engine that a walk and a search ask when they hold a kind, and the member of a
+# held entry that its answer gives.
+STAGE_CLASSES = "stage_classes"
+NOT_SHOWN_FOR_STAGE = "not_shown_for_stage"
 # Every finite binary64 value is an integer multiple of 2**-1074.
 _SHIFT = 1074
 
@@ -197,6 +210,9 @@ class Prepared:
     hold: list[str]
     base: dict
     holdable: dict = field(repr=False)
+    # Per revision the classes of the changed paths the engine uses for the stage, once a walk or a search asked
+    # the engine (:func:`ask_stage_classes`); ``None`` when the engine was not asked.
+    stage_classes: dict | None = field(default=None, repr=False)
 
     @property
     def stage(self) -> str:
@@ -211,12 +227,21 @@ class Prepared:
         return self.older.record["releases"][0], self.newer.record["releases"][0]
 
     def held(self) -> list[dict]:
-        """Per held kind: its classes and the revisions whose effect on it is not shown."""
+        """Per held kind: its classes and the revisions whose effect on it is not shown; once the engine named
+        the classes each revision changes for the stage, also those of these revisions that change a path of the
+        kind's classes the stage uses, in history order."""
         classes = {change["id"]: change["class"] for change in self.manifest["changes"]}
         ids = self.ids
-        return [{"kind": kind, "classes": [name for name in CLASS_ORDER if name in self.holdable[kind]],
-                 "not_shown": [i for i in ids if set(classes[i]) & set(self.holdable[kind])]}
-                for kind in self.hold if ids]
+        entries = []
+        for kind in self.hold if ids else ():
+            carried = set(self.holdable[kind])
+            entry = {"kind": kind, "classes": [name for name in CLASS_ORDER if name in carried],
+                     "not_shown": [i for i in ids if set(classes[i]) & carried]}
+            if self.stage_classes is not None:
+                entry[NOT_SHOWN_FOR_STAGE] = [i for i in entry["not_shown"]
+                                              if self.stage_classes.get(i, frozenset()) & carried]
+            entries.append(entry)
+        return entries
 
 
 def prepare(older_record: Path | str, newer_record: Path | str, engine: Engine, repositories: Path,
@@ -257,6 +282,75 @@ def prepare(older_record: Path | str, newer_record: Path | str, engine: Engine, 
                                 f"{side} record names.")
     engine.resolve(stage, base, repositories)
     return Prepared(older, newer, profile, manifest, hold, base, dict(holdable))
+
+
+def checked_stage_classes(answer, manifest: dict, stage: str) -> dict[str, frozenset[str]]:
+    """The answer of ``stage_classes`` once it passed its checks: a mapping from revisions of ``manifest`` to
+    sets of classes, each class one that ``history`` gives for the revision. Anything else is a fault of the
+    engine and raises a :class:`UsageError`."""
+    given = {change["id"]: set(change["class"]) for change in manifest["changes"]}
+    fault = f"the engine gives a faulty answer of {STAGE_CLASSES} for the stage {stage}: "
+    form = fault + "it is no mapping from revisions to sets of classes"
+    if not isinstance(answer, Mapping):
+        raise UsageError(form)
+    checked = {}
+    for revision, classes in answer.items():
+        if not isinstance(revision, str) or not isinstance(classes, Set):
+            raise UsageError(form)
+        if revision not in given:
+            raise UsageError(fault + f"it names the revision {revision}, which the history between the two "
+                             "records does not hold")
+        further = sorted(str(name) for name in classes if name not in given[revision])
+        if further:
+            raise UsageError(fault + f"for the revision {revision} it names {', '.join(further)}, which is no "
+                             "class of the paths the revision touches")
+        checked[revision] = frozenset(classes)
+    return checked
+
+
+def ask_stage_classes(prepared: Prepared, engine: Engine, repositories: Path) -> None:
+    """Ask the engine which classes of changed paths it uses for the stage, per revision, and keep the checked
+    answer on ``prepared``, so that :meth:`Prepared.held` names per held kind the revisions that change a path
+    the stage uses. The engine is asked once, with the two recorded release identities as ``history`` is, and
+    only when it offers the optional operation ``stage_classes`` and a kind is held.
+
+    A walk and a search call it after the checks before the first run and before they read a target or a walk
+    folder, run a state, or create their folder. :func:`prepare` does not ask: an isolation shares it and
+    needs no answer. A :class:`Rejection` and a :class:`UsageError` of the engine pass, as those of ``history``
+    do. Any other exception, raised by the operation or by its answer while it is read, and an answer that
+    fails :func:`checked_stage_classes` are faults of the engine and raise a :class:`UsageError`."""
+    operation = getattr(engine, STAGE_CLASSES, None)
+    if not callable(operation) or not prepared.held():
+        return
+    stage = prepared.stage
+    try:  # the answer is read here as well: a mapping or a set of the engine may fail when it is iterated
+        prepared.stage_classes = checked_stage_classes(operation(stage, *prepared.releases, repositories),
+                                                       prepared.manifest, stage)
+    except (Rejection, UsageError):
+        raise
+    except Exception as error:  # noqa: BLE001  (the engine's fault ends the command)
+        lines = str(error).strip().splitlines()
+        raise UsageError(f"the engine cannot name the classes of the changed paths it uses for the stage {stage}: "
+                         f"{type(error).__name__}" + (f": {lines[-1].strip()}" if lines else "")) from None
+
+
+def held_mismatch(stored: list[dict], prepared: Prepared, procedure: str = "walk") -> str | None:
+    """What the held entries of a stored walk or search result differ in from those of ``prepared``, as the
+    message of the refusal, or ``None`` when they agree. The entries pair by position and agree in ``kind``,
+    ``classes``, and ``not_shown``; ``not_shown_for_stage`` is compared only when both entries carry it. A
+    stored entry carries it when the engine of its walk or search offered ``stage_classes``, an entry of
+    ``prepared`` when the present engine was asked: an isolation asks no engine and so compares the three
+    members alone."""
+    present = prepared.held()
+    if len(stored) != len(present) or any(one[member] != other[member] for one, other in zip(stored, present)
+                                           for member in ("kind", "classes", "not_shown")):
+        return f"The {procedure} holds other kinds."
+    for one, other in zip(stored, present):
+        if (NOT_SHOWN_FOR_STAGE in one and NOT_SHOWN_FOR_STAGE in other
+                and one[NOT_SHOWN_FOR_STAGE] != other[NOT_SHOWN_FOR_STAGE]):
+            return (f"The {procedure} names other revisions that change a path the stage uses for the held kind "
+                    f"{one['kind']}.")
+    return None
 
 
 def state_request(prepared: Prepared, k: int) -> tuple[dict, list[str], list[str] | None, dict]:
@@ -558,6 +652,7 @@ def walk(older_record: Path | str, newer_record: Path | str, output: Path | str,
     if output.exists():
         raise UsageError(f"{output} exists already; a walk overwrites no file")
     prepared = prepare(older_record, newer_record, engine, repositories, tolerance)
+    ask_stage_classes(prepared, engine, repositories)
     older, newer = prepared.older, prepared.newer
     old_release, new_release = prepared.releases
 
@@ -598,8 +693,8 @@ class WalkFolder:
     files: list[str] = field(repr=False)  # every file the walk documents reference, transitively, by relative path
 
 
-def _mismatch(message: str) -> Rejection:
-    return Rejection("walk_mismatch", message)
+def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
+    return Rejection(code, message)
 
 
 def _artifact_nodes(node, found: list[dict]) -> list[dict]:
@@ -617,9 +712,11 @@ def _artifact_nodes(node, found: list[dict]) -> list[dict]:
     return found
 
 
-def _closure(folder: Path, starts: list[str]) -> list[str]:
+def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk") -> list[str]:
     """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash. By relative path."""
+    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
+    missing, not readable, outside the folder, or of another hash is refused with ``code``; ``procedure``
+    names the folder in the message."""
     seen: dict[str, None] = {}
     pending = list(starts)
     while pending:
@@ -628,22 +725,25 @@ def _closure(folder: Path, starts: list[str]) -> list[str]:
             continue
         path = folder / relative
         if not path.is_file():
-            raise _mismatch(f"The walk folder holds no file {relative}.")
+            raise _mismatch(f"The {procedure} folder holds no file {relative}.", code)
         seen[relative] = None
         try:
             document = parse_document(path.read_bytes())
         except Rejection as rejection:
             if path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
                 continue
-            raise _mismatch(f"The file {relative} of the walk folder is not readable: {rejection.message}") from None
+            raise _mismatch(f"The file {relative} of the {procedure} folder is not readable: {rejection.message}",
+                            code) from None
         for reference in _artifact_nodes(document, []):
             target = (path.parent / reference["path"]).resolve()
             try:
                 inner = target.relative_to(folder).as_posix()
             except ValueError:
-                raise _mismatch(f"The file {relative} references a file outside the walk folder.") from None
+                raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.",
+                                code) from None
             if not target.is_file() or sha256_file(target) != reference["sha256"]:
-                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.")
+                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.",
+                                code)
             pending.append(inner)
     return sorted(seen)
 
@@ -663,8 +763,8 @@ def same_manifest(path: Path, manifest: dict) -> bool:
 
 def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
     """A walk folder that passes the reader rules of ``localise.md`` and is a reference for a
-    search of ``prepared``: the same records, manifest, tolerance profile, and held kinds, and
-    for every state the request the search would send on the present engine.
+    search of ``prepared``: the same records, manifest, tolerance profile, and held kinds
+    (:func:`held_mismatch`), and for every state the request the search would send on the present engine.
 
     Raises a :class:`Rejection` with ``walk_not_attributed`` or ``walk_mismatch``.
     """
@@ -699,15 +799,16 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
     for role, recorded in (("older_record", older), ("newer_record", newer)):
         copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
-            raise _mismatch(f"The walk was not started from the {role.split('_')[0]} record of the search.")
+            raise _mismatch(f"The walk was not started from the {role.split('_')[0]} record given.")
     manifest_path = folder / result["manifest"]["path"]
     if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
         raise _mismatch("The manifest of the walk is not the one derived again.")
     if result["tolerance"] != prepared.profile:
         raise _mismatch("The walk has another tolerance profile.")
-    if result["held"] != prepared.held():
-        raise _mismatch("The walk holds other kinds.")
+    difference = held_mismatch(result["held"], prepared)
+    if difference is not None:
+        raise _mismatch(difference)
 
     ids = prepared.ids
     n = len(ids)
@@ -727,36 +828,52 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
         raise _mismatch("The steps of the walk do not lead from each state that ran to the next one.")
 
     # Same environment: the walk ran every state on the request the search would send.
-    starts = [RESULT_NAME, RECORD_NAME]
-    for state in result["states"]:
+    starts = [RESULT_NAME, RECORD_NAME] + same_environment(folder, result["states"], prepared)
+    return WalkFolder(folder, result, record, closure(folder, starts))
+
+
+def same_environment(folder: Path, states: list[dict], prepared: Prepared, code: str = "walk_mismatch",
+                     procedure: str = "walk", target=lambda k: None) -> list[str]:
+    """The environment rule of ``localise.md`` for the states of a walk or a search folder: every state ran on
+    the request a walk or a search of ``prepared`` would send on the present engine, its request names the target
+    ``target(k)`` or none, and the response of a state that succeeded names the domain reference of the two
+    records. Return the request and the run record of every state, by relative path. A state that breaks the
+    rule is refused with ``code``; ``procedure`` names the folder in the message."""
+    names = []
+    for state in states:
         k = state["state"]
         state_folder = Path(state["response"]["path"]).parent.as_posix()
-        names = [f"{state_folder}/{REQUEST_NAME}", f"{state_folder}/run-record.json"]
-        starts += names
+        request_name, record_name = f"{state_folder}/{REQUEST_NAME}", f"{state_folder}/run-record.json"
+        names += [request_name, record_name]
         try:
-            request = read_document(folder / names[0], RUN_SCHEMA, "run_request")
-            state_record = read_document(folder / names[1], RECORD_SCHEMA, "run_record")
+            request = read_document(folder / request_name, RUN_SCHEMA, "run_request")
+            state_record = read_document(folder / record_name, RECORD_SCHEMA, "run_record")
         except (OSError, Rejection):
-            raise _mismatch(f"The folder of state {k} holds no readable request or run record.") from None
-        if "target" in request:  # a walk runs every state in full
-            raise _mismatch(f"The request of state {k} of the walk names a target; a walk runs no target-only state.")
+            raise _mismatch(f"The folder of state {k} holds no readable request or run record.", code) from None
+        if request.get("target") != target(k):
+            if target(k) is None and procedure == "walk":  # a walk runs every state in full
+                raise _mismatch(f"The request of state {k} of the walk names a target; a walk runs no target-only "
+                                "state.", code)
+            raise _mismatch(f"The request of state {k} of the {procedure} names another target than the "
+                            f"{procedure} runs it on.", code)
         if state["outcome"] == "succeeded":  # its response names the domain reference of the two records
             try:
                 response = read_document(folder / state["response"]["path"], RUN_SCHEMA, "run_response")
             except (OSError, Rejection):
-                raise _mismatch(f"The folder of state {k} holds no readable response.") from None
+                raise _mismatch(f"The folder of state {k} holds no readable response.", code) from None
             if domain_reference(response) != domain_reference(prepared.older.response):
-                raise _mismatch(f"The response of state {k} of the walk names another domain reference than "
-                                "the two records.")
+                raise _mismatch(f"The response of state {k} of the {procedure} names another domain reference than "
+                                "the two records.", code)
         release, enabled, hold, selection = state_request(prepared, k)
         changes = request.get("changes", {})
         if (request.get("release") != release or changes.get("enabled") != enabled
                 or changes.get("hold") != hold or request.get("selection") != selection
                 or state_record.get("releases") != [release]):
-            raise _mismatch(f"State {k} of the walk ran on another request or another engine than the search "
-                            "would use.")
+            raise _mismatch(f"State {k} of the {procedure} ran on another request or another engine than the "
+                            "present engine would run.", code)
         if "manifest" in changes:  # the enabled revisions are those of the manifest derived again
             state_manifest = (folder / state_folder / changes["manifest"]["path"]).resolve()
             if not state_manifest.is_file() or not same_manifest(state_manifest, prepared.manifest):
-                raise _mismatch(f"State {k} of the walk ran on another manifest than the one derived again.")
-    return WalkFolder(folder, result, record, _closure(folder, starts))
+                raise _mismatch(f"State {k} of the {procedure} ran on another manifest than the one derived again.",
+                                code)
+    return names

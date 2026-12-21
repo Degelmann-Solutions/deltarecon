@@ -1,0 +1,141 @@
+{
+  "document": "isolation_result",
+  "contract_version": "3.5",
+  "stage": "liability_cashflow",
+  "isolation_id": "isolate-walk-run-n-run-n1-1",
+  "walk": {
+    "walk_id": "walk-run-n-run-n1",
+    "result": {
+      "path": "walk/walk.result.json",
+      "sha256": "c18f043d94e666979f69c7aafe171a9568df827c50aafe6769a6d870f17b1bcc"
+    }
+  },
+  "step": {
+    "from_state": 0,
+    "to_state": 1,
+    "revision": "909eeec61bb0ff7e89862986f2fad517ce7cca7d",
+    "compare": {
+      "result": {
+        "path": "walk/step-01.compare.result.json",
+        "sha256": "44adcc02443d9c2b23463f190834bd5a3993bac65f670e129d1040be78348802"
+      },
+      "deviations": {
+        "path": "walk/step-01.compare.deviations.csv",
+        "sha256": "2f3a8ea0f5dde4b3ffcd497ab6fe3f45270f3b5f11eb345f21a6575b35359c3b"
+      }
+    }
+  },
+  "tolerance": {
+    "per_quantity": {}
+  },
+  "target": {
+    "quantities": [
+      "Anzahl Verträge",
+      "Bruttobeitrag",
+      "Zahlbeitrag",
+      "Beitragsverrechnung",
+      "garantierte Todesfallleistung",
+      "garantierter Rückkaufswert",
+      "garantierte Erlebensfallleistung",
+      "Kosten 2. Ordnung ohne Provisionen",
+      "Provisionen",
+      "Netto-Cashflow"
+    ]
+  },
+  "manifest": {
+    "path": "elements.json",
+    "sha256": "459fa67c24afc58583be2e6cb9240661c000b84b50b0a2402fc64536fceb5f80"
+  },
+  "held": [],
+  "elements": [
+    "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+    "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+  ],
+  "levels": [
+    {
+      "units": [
+        [
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+        ]
+      ]
+    },
+    {
+      "units": [
+        [
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+        ]
+      ]
+    },
+    {
+      "units": [
+        [
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1"
+        ],
+        [
+          "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+        ]
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "run": 1,
+      "run_id": "isolate-walk-run-n-run-n1-1-run-1",
+      "elements": [
+        "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1"
+      ],
+      "outcome": "failed",
+      "reproduces": false,
+      "response": {
+        "path": "run-001/response.json",
+        "sha256": "94b6039c3a79dd95c701f73832e76d9bb2cf3255978bb68019b9481c2ce923c4"
+      }
+    },
+    {
+      "run": 2,
+      "run_id": "isolate-walk-run-n-run-n1-1-run-2",
+      "elements": [
+        "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+      ],
+      "outcome": "succeeded",
+      "reproduces": false,
+      "response": {
+        "path": "run-002/response.json",
+        "sha256": "816c64bedc4d15828606e2199c4e93c3a0bbcf30df1c58dabbc0f7f2fa29ce61"
+      },
+      "compare": {
+        "result": {
+          "path": "run-002.compare.result.json",
+          "sha256": "0fa165f19e74a02a851f3ba7b97ac26c050f37d1667965ab1350f20e7c65b73f"
+        },
+        "deviations": {
+          "path": "run-002.compare.deviations.csv",
+          "sha256": "2f3a8ea0f5dde4b3ffcd497ab6fe3f45270f3b5f11eb345f21a6575b35359c3b"
+        }
+      }
+    }
+  ],
+  "selected": [
+    "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+    "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+  ],
+  "without": [
+    {
+      "element": "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+      "reproduces": false,
+      "run": 2
+    },
+    {
+      "element": "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2",
+      "reproduces": false,
+      "run": 1
+    }
+  ],
+  "counts": {
+    "succeeded": 1,
+    "does_not_apply": 0,
+    "fails_in_core": 1
+  }
+}

@@ -14,7 +14,7 @@ Schemas: [schemas/run.schema.json](schemas/run.schema.json) and
 ```json
 {
   "document": "run_request",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "run_id": "run-n-subset-changes",
   "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
@@ -43,7 +43,7 @@ are is the engine's declaration in the response, see rule 7. A request with
 `target` asks for the target alone, see [Target-only run](#target-only-run).
 
 Schema assertions: all members above but `changes.hold` and `target` are
-present; `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, or `3.4`;
+present; `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, `3.4`, or `3.5`;
 the references are not empty; the enabled ids are distinct; the manifest is
 present when a change is enabled; `changes.hold`, when present, names at least
 one kind and no kind twice; `target`, when present, names at least one quantity
@@ -157,7 +157,7 @@ A response with the outcome `succeeded`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-subset-changes",
@@ -268,7 +268,7 @@ If the engine cannot calculate a selected model point, the run has failed:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-failed-run",
@@ -298,7 +298,7 @@ request names, the run ends with the outcome `error`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-full",
@@ -340,7 +340,7 @@ If the engine does not accept a request, it answers with the outcome `rejected`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-unknown-model-point",
@@ -371,7 +371,7 @@ envelope for every deterministic procedure, not only for a stage run:
 ```json
 {
   "document": "run_record",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "record_id": "record-6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
   "procedure": { "type": "run" },
@@ -390,12 +390,12 @@ envelope for every deterministic procedure, not only for a stage run:
 | Member | Meaning |
 |---|---|
 | `record_id` | The identifier of this execution of the procedure: `record-` followed by a random UUID of version 4 in lower-case hexadecimal, as in the example. The writer generates it anew for every execution of every procedure and never repeats it. |
-| `procedure.type` | The procedure that ran. Version 3 registers `run`, `compare`, `walk`, and `search`, see [localise.md](localise.md#run-record-of-a-walk) and [localise.md](localise.md#run-record-of-a-search). Other procedures use their own type name. |
+| `procedure.type` | The procedure that ran. Version 3 registers `run`, `compare`, `walk`, and `search`, see [localise.md](localise.md#run-record-of-a-walk) and [localise.md](localise.md#run-record-of-a-search), and since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation). Other procedures use their own type name. |
 | `switches` | Optional: the opt-in switches that were on for the procedure, by name and in name order; absent when none was on. Version 3 registers `reuse_walk` and `target_only` of the search, see [localise.md](localise.md#reuse-of-the-walks-states) and [localise.md](localise.md#target-only-inner-states). |
 | `outcome` | The outcome the procedure reported. |
 | `recorded_at` | Optional time of recording, in UTC. It is information only and is never compared. |
 | `inputs` | The documents handed to the procedure, each with a role and a byte hash. |
-| `releases` | The release identities the caller supplied, unchanged. A run has one; a comparison has the left and the right one, in this order; a walk and a search the older and the newer one. |
+| `releases` | The release identities the caller supplied, unchanged. A run has one; a comparison has the left and the right one, in this order; a walk, a search, and an isolation the older and the newer one. |
 | `parameters` | The parameter inventory of the run, see [compare.md](compare.md#parameter-model). It is empty for a procedure that evaluates no model, for a rejected run, and for a run with the outcome `error` whose engine could not read the inventory. |
 | `outputs` | The documents and exports the procedure produced, each with a role and a byte hash. |
 
@@ -407,6 +407,7 @@ Registered roles:
 | `compare` | `request` | `result`, and `deviations` and `signature_table` when the outcome is `compared` |
 | `walk` | `older_record` and `newer_record`, and `tolerance` when a file names the tolerance profile | `change_manifest`, `result`, and one `compare_result` per comparison the walk kept |
 | `search` | `older_record` and `newer_record`, `tolerance` when a file names the tolerance profile, and `walk_result`, the copied walk result, when the search is checked against a walk | `change_manifest`, `result`, and one `compare_result` per comparison the search kept |
+| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result, and `element_order`, the copied order file, when one is given | `change_manifest`, the manifest of the elements, `result`, one `compare_result` per comparison the isolation kept, and `wall_times`, the wall times of its subset runs |
 
 Rules:
 
@@ -455,15 +456,16 @@ every type applied and the held kinds taken from the release. The model point
 tables of that state are the tables in which it holds what it knows about its
 model points, such as a contract record, a location, or an account, as the
 engine reads them. An engine may give them; no engine is required to, and a run
-neither writes nor reads them. The document `model_point_tables`, a type of
+neither writes nor reads them. The document `model_point_tables`, a type since
 version 3.4, lists them for one run:
 
 ```json
 {
   "document": "model_point_tables",
-  "contract_version": "3.4",
+  "contract_version": "3.5",
   "stage": "liability_cashflow",
   "run_id": "run-n-full",
+  "response": { "path": "response.json", "sha256": "…" },
   "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
   "changes": { "enabled": [] },
   "tables": [
@@ -479,18 +481,27 @@ version 3.4, lists them for one run:
       "columns": [ { "name": "model_point_id", "kind": "key" }, { "name": "rider", "kind": "key" }, { "name": "start_date", "kind": "date" } ],
       "links": ["model_point_id"]
     }
+  ],
+  "left_out": [
+    { "table": "riders", "row": 3, "rules": [22] }
   ]
 }
 ```
 
 | Member | Meaning |
 |---|---|
-| `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder of the response, as there; it is no artifact of this document. |
+| `stage`, `run_id`, `release`, `changes` | Those of the run response, unchanged. They name the state. An artifact reference they hold is relative to the folder in which the run stored its response, as there, also when `response` names a copy of the response in another folder; it is no artifact of this document. |
+| `response` | Optional, since 3.5: the run response, by artifact reference with its byte hash, relative to the folder of this document. It names the response or a copy of it, byte for byte, which a writer may store beside the document. The artifact references the response itself holds, such as those of its release, its export, and the manifest of its `changes`, stay relative to the folder in which the run stored the response and do not resolve beside a copy. A document of 3.4 does not hold it. |
 | `tables` | The tables, the first one first. |
 | `name` | The name of a table: a lower-case identifier, unique within the document. |
 | `data` | The CSV file of the table, by artifact reference with its byte hash. |
 | `columns` | The columns of the file, in its order, each with its name and kind. |
 | `links` | The key columns by which the rows of a further table belong to the model points. Empty for the first table. |
+| `left_out` | Optional, since 3.5: the rows the writer left out of the files, one entry per row, in the order of `tables`, then by `row`. It holds at least one entry: a document whose writer left out no row does not hold the member. A document of 3.4 does not hold it. |
+| `table` | In an entry of `left_out`: the `name` of the table the row is a row of. |
+| `row` | In an entry of `left_out`: the number of the row among the rows the engine gives for that table, counted from 1. The rows left out count, the header does not, so it is not the number of a line of the file. |
+| `rules` | In an entry of `left_out`: the numbers of the reader rules below that the row breaks, `[21]`, `[22]`, or `[21, 22]`. |
+| `model_point_id` | In an entry of `left_out`, only for a row of the first table that holds a model point id: that id, as the engine gives it. It is any text that is not empty, also one that cannot name a model point of a run, such as one with a control character. |
 
 A column has one of four kinds:
 
@@ -510,8 +521,10 @@ exception: a field may be empty. An empty field is the missing value, which is
 a value of its own. The header is the column names, in the order of
 `columns`; each further line is one row with one field per column. Every value
 is text as it stands in the source the engine reads. Where the source holds a
-placeholder of an absent value, the engine gives the missing value. The rows
-stand in the order of the source.
+placeholder of an absent value, the engine gives the missing value. The
+columns stand in the order of the source, in the first table with the model
+point id column first; the rows stand in the order of the source, without those
+the writer leaves out.
 
 - The first column of the first table is a key column that holds the model
   point id. Each id stands in one row, and every model point of the run's
@@ -523,14 +536,39 @@ stand in the order of the source.
   belongs to none. A model point may have several rows of a further table, or
   none.
 
-Schema assertions: all members above are present; `contract_version` is
-`3.4`, and no other version; `tables` holds at least one table, and a table at
-least one column; a name is a lower-case identifier; a kind is one of the
-four; `links` names no column twice.
+The rows of the run's points are the rows of the first table whose id is a model
+point of the run's response, and the rows of a further table that belong to such
+a model point. Every other row lies outside the run's points: a row of a model
+point the run does not hold, such as one a subset run left out, and a row that
+belongs to no model point. Since 3.5 a writer leaves out the rows outside the
+run's points that break reader rule 21 or 22 below:
+
+- every row of a model point id that the first table holds more than once;
+- a row of the first table without a model point id;
+- a row of any table with a value of a `number` or a `date` column that rule 22
+  does not admit.
+
+It names each of them in `left_out` and writes every other row as the engine
+gives it. A row of a further table that breaks neither rule is written also when
+the row of the first table it belongs to is left out; it then belongs to no
+model point of the document, unless another row of the first table, one that is
+written, holds the same values in the columns of `links`. A row of the run's
+points is never left out: when one breaks rule 21 or 22, or a model point of the
+run's response has no row of the first table, the writer writes no document.
+
+Schema assertions: all members above but `response`, `left_out`, and the
+`model_point_id` of an entry of `left_out` are present; `contract_version` is
+`3.4` or `3.5`, and no other version; a document of 3.4 holds neither `response`
+nor `left_out`; `tables` holds at least one table, and a table at least one
+column; a name is a lower-case identifier; a kind is one of the four; `links`
+names no column twice; `left_out` holds at least one entry, whose `table` is a
+lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
+of the three lists above, and which has no further member.
 
 Reader rules:
 
-18. Every `data` file exists and has the stated hash, see
+18. Every `data` file, and the file `response` names when the document holds
+    it, exists and has the stated hash, see
     [README.md](README.md#artifact-references-and-byte-hashes).
 19. No two tables have the same name, and no table names a column twice. The
     first table names no link, and its first column is a key column. A further
@@ -540,15 +578,37 @@ Reader rules:
     header is the names of `columns` in their order, and every row has one
     field per column.
 21. The first column of the first table holds no missing value and no id twice.
-    Read together with the response of the run, it holds every model point id
-    of the response.
+    Read together with the response of the run, the one `response` names when
+    the document holds it, it holds every model point id of the response.
 22. Every value of a `number` column is the missing value or a number under the
     reader grammar of the number format, and every value of a `date` column is
     the missing value or a calendar date `YYYY-MM-DD`.
+23. Since 3.5: when the document holds `response`, the response it names is a
+    run response of the `stage` of the document with the outcome `succeeded`,
+    and its `run_id`, `release`, and `changes` are those of the document.
 
-A reader rejects a document that breaks rule 18 with `artifact_missing` or
-`artifact_hash_mismatch`, and one that breaks rules 19 to 22 with
+A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21
+reads the response. It rejects a document that breaks rule 18 with
+`artifact_missing` or `artifact_hash_mismatch`; one that breaks rule 23 with
+`stage_mismatch` when the response names another stage, which it checks first,
+and otherwise with `response_mismatch`; and one that breaks rules 19 to 22 with
 `invalid_model_point_table`. A writer writes the document only when its tables
-pass them. The document holds no time and no generated identifier, so the same
-state gives the same files. A [breakdown result](compare.md#breakdown-result)
-reads the tables of the states of two compared runs.
+pass them, and it takes `response` and the members the document repeats from
+one response, so that rule 23 holds. No command of the tool reads a document of
+model point tables, so none applies rules 18 to 23 to one or gives
+`invalid_model_point_table`: before it writes the document, the tool applies
+rules 19 and 20 to the whole tables an engine gives and rules 21 and 22 to the
+rows of the run's points, and it leaves out the other rows that break rule 21 or
+22. A [breakdown](compare.md#breakdown-result) asks the engine for
+the tables of each compared state, checks them in the same way against the
+response of that state, and reads them without the rows it leaves out; its
+result does not name these rows. No reader rule checks `left_out` beyond its
+schema: a reader does not see the rows the engine gave, so it cannot tell
+whether the list is complete. The accepted example
+[model-points-left-out/](examples/model-points-left-out/) holds `left_out`. The
+rejected example
+[negative/invalid-model-point-table/](examples/negative/invalid-model-point-table/)
+breaks rule 19. The document holds no time and no generated identifier, so the
+same response and the same state give the same files. A
+[breakdown result](compare.md#breakdown-result) reads the tables of the states
+of two compared runs.

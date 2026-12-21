@@ -415,6 +415,78 @@
       ]
     },
     {
+      "id": "walk-held",
+      "expected": "accept",
+      "matrix_rows": [
+        "walk"
+      ],
+      "rules": [
+        "localise.md#held-and-moving-kinds",
+        "localise.md#before-the-first-run",
+        "localise.md#walk-result",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "A walk on the stage liability_cashflow over four revisions of a history, whose two recorded results name the same input data: the walk holds input_data, so every state after state 0 names it in changes.hold and runs on the input data of the older release. Revisions 1 to 3 touch a path of the class data, the class that carries the held kind, and not_shown names the three. The engine names, per revision, the classes of the changed paths it uses for the stage: revisions 1 and 3 change data this stage uses, revision 2 changes data that another stage alone uses, so not_shown_for_stage names revisions 1 and 3, in history order. The steps of the three revisions contribute nothing, since the input is held, and have no comparison. Revision 4 changes code and raises the rate: its step contributes to Netto-Cashflow, and its compare result names the parameter. State 0 reproduces the older and state 4 the newer recorded result. The tool wrote the walk on a test engine whose model points are synthetic; the responses name the domain reference, as documents of 3.5 do. The walk result references the manifest, the responses and exports of the states, and the compare result with its deviation file, and no run record. Documents of version 3.5.",
+      "documents": [
+        {
+          "path": "walk-held/walk.result.json",
+          "schema": "localise.schema.json"
+        },
+        {
+          "path": "walk-held/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-00/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-01/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-01/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-02/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-02/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-03/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-03/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/state-04/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "walk-held/state-04/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "walk-held/step-04.compare.result.json",
+          "schema": "compare.schema.json"
+        }
+      ],
+      "exports": [
+        "walk-held/state-00/results.csv",
+        "walk-held/state-01/results.csv",
+        "walk-held/state-02/results.csv",
+        "walk-held/state-03/results.csv",
+        "walk-held/state-04/results.csv",
+        "walk-held/step-04.compare.deviations.csv"
+      ]
+    },
+    {
       "id": "search-result",
       "expected": "accept",
       "matrix_rows": [
@@ -543,6 +615,101 @@
       ]
     },
     {
+      "id": "isolation-result",
+      "expected": "accept",
+      "matrix_rows": [
+        "isolate"
+      ],
+      "rules": [
+        "localise.md#isolation",
+        "localise.md#delta-debugging",
+        "localise.md#isolation-result",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "An isolation of one revision of a demonstration history, computed on two synthetic model points: the revision adds a fixed charge to the premium in two elements of one file, the first reading the name the second defines. The walk of walk/, copied into isolate/walk/, has one step, which carries the revision and contributes. Both elements change the token of the name, so they share an identifier: the levels of the files and of the identifier groups hold one unit each and run nothing. Then the elements are searched with ddmin from the full set, which is the state after and does not run: the first element alone fails in the core, with the outcome failed, and the second alone succeeds and does not reproduce the state after, as its kept comparison shows. Both are selected, and without either the rest does not reproduce. Two subsets run; the empty set is the state before and does not run either. The result names every element and subset by element id, references the copied walk result, the comparison of the step in the copy, the manifest of the elements, the response of every subset run, and the comparison of the run that succeeded, and holds no time and no run record. A document of version 3.5.",
+      "documents": [
+        {
+          "path": "isolate/isolate.result.json",
+          "schema": "localise.schema.json"
+        },
+        {
+          "path": "isolate/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-001/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-001/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/run-002.compare.result.json",
+          "schema": "compare.schema.json"
+        },
+        {
+          "path": "isolate/run-002/elements.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/run-002/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-00/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-01/changes.json",
+          "schema": "changes.schema.json"
+        },
+        {
+          "path": "isolate/walk/state-01/response.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "isolate/walk/step-01.compare.result.json",
+          "schema": "compare.schema.json"
+        },
+        {
+          "path": "isolate/walk/walk.result.json",
+          "schema": "localise.schema.json"
+        }
+      ],
+      "exports": [
+        "isolate/run-002.compare.deviations.csv",
+        "isolate/run-002/results.csv",
+        "isolate/walk/state-00/results.csv",
+        "isolate/walk/state-01/results.csv",
+        "isolate/walk/step-01.compare.deviations.csv"
+      ]
+    },
+    {
+      "id": "element-order",
+      "expected": "accept",
+      "matrix_rows": [
+        "isolate"
+      ],
+      "rules": [
+        "localise.md#element-order",
+        "localise.md#delta-debugging",
+        "localise.md#before-the-first-subset-run"
+      ],
+      "shows": "An order file of the two elements of the example of an isolation, each a group of its own, in the reverse of manifest order. Given to that isolation, its search would run over these two groups in this order and then over the elements; every id names an element of the revision, once. The file gives groups and an order and no judgement. A document of version 3.5; it stands for itself, and the isolation result of the example, made without an order file, does not reference it.",
+      "documents": [
+        {
+          "path": "isolate/order.json",
+          "schema": "localise.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
       "id": "model-point-tables",
       "expected": "accept",
       "matrix_rows": [
@@ -553,7 +720,7 @@
         "README.md#csv-profile",
         "README.md#number-format"
       ],
-      "shows": "The model point tables of the full run of release N: one table, whose first column holds the model point id as a key, with the kind of every column. The release and the change set are those of the response; the file of the table holds the values as they stand in the release. A document of version 3.4.",
+      "shows": "The model point tables of the full run of release N: one table, whose first column holds the model point id as a key, with the kind of every column. The release and the change set are those of the response, which the member response names, full-run.response.json with its byte hash; the file of the table holds the values as they stand in the release. A document of version 3.5.",
       "documents": [
         {
           "path": "reference/full-run.model-points.json",
@@ -570,6 +737,31 @@
       ]
     },
     {
+      "id": "model-points-left-out",
+      "expected": "accept",
+      "matrix_rows": [
+        "model-point-tables"
+      ],
+      "rules": [
+        "run.md#model-point-tables",
+        "README.md#csv-profile",
+        "README.md#number-format",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "The model point tables of a subset run of MP-0001 and MP-0002, on a release named by opaque references alone. The engine gives seven rows of model_points and three of riders; the writer leaves out the five that belong to no model point of the run and break reader rule 21 or 22, and left_out names them by table, row number, and rules: the two rows of the repeated id MP-0003, the second of which also has an unreadable issue_age, a row without an id, which is named without one, the row of MP-0004 with an unreadable issue_age, and its rider with a start_date that is no calendar date. The row of MP-0005, which the run does not hold, breaks no rule and is written, and so is the rider of MP-0003. The tables pass reader rules 18 to 22. A document of version 3.5.",
+      "documents": [
+        {
+          "path": "model-points-left-out/model-points.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": [],
+      "tables": [
+        "model-points-left-out/model_points.csv",
+        "model-points-left-out/riders.csv"
+      ]
+    },
+    {
       "id": "breakdown-result",
       "expected": "accept",
       "matrix_rows": [
@@ -580,7 +772,7 @@
         "run.md#model-point-tables",
         "README.md#deterministic-ordering"
       ],
-      "shows": "The breakdown of the reference comparison by the attribute sex. Two model points are compared, MP-0002 also with periods on one side only; MP-0003 is removed. MP-0001 deviates in four quantities, which form one group; each of its values holds it alone among the two compared points. The detail sums right minus left per value of sex; the removed point is broken down over the three points of the full run. A document of version 3.4.",
+      "shows": "The breakdown of the reference comparison by the attribute sex. Two model points are compared, MP-0002 also with periods on one side only; MP-0003 is removed. MP-0001 deviates in four quantities, which form one group; each of its values holds it alone among the two compared points. The detail sums right minus left per value of sex; the removed point is broken down over the three points of the full run. A document of version 3.5.",
       "documents": [
         {
           "path": "reference/compare.breakdown.json",
@@ -601,6 +793,26 @@
       "tables": [
         "reference/full-run.model_points.csv"
       ]
+    },
+    {
+      "id": "element-manifest",
+      "expected": "accept",
+      "matrix_rows": [
+        "revision-elements"
+      ],
+      "rules": [
+        "changes.md#revision-element-profile",
+        "changes.md#change-entry",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "The elements of the second revision of reference/changes.derived.json, which adds the parameter claim_expense and reads the claim expense per death from it: a change manifest on the state before the revision with one element per hunk, each realised as a revision_element that names the revision, the path, and the lines before and after it, and holds no line of the file. The elements stand in the order of their paths; each has the one class of its path, parameter or code, and names no prerequisite, so any set of them may be enabled. The description names the path and the lines and quotes no line and no log message. A document of version 3.5, whose schema closes the shape of the type.",
+      "documents": [
+        {
+          "path": "reference/changes.elements.json",
+          "schema": "changes.schema.json"
+        }
+      ],
+      "exports": []
     },
     {
       "id": "empty-selection",
@@ -1257,6 +1469,30 @@
       ],
       "exports": [
         "negative/deviation-duplicate-coordinate/compare.deviations.csv"
+      ]
+    },
+    {
+      "id": "invalid-model-point-table",
+      "expected": "reject",
+      "level": "semantic",
+      "diagnostic": "invalid_model_point_table",
+      "matrix_rows": [
+        "model-point-tables"
+      ],
+      "rules": [
+        "run.md#model-point-tables"
+      ],
+      "shows": "A document of model point tables of a release named by opaque references alone. Its further table riders names no link to the first table, which breaks reader rule 19: a reader cannot tell which model point a rider belongs to. The document passes its schema, which allows an empty list of links, and every file has its stated hash; a reader rejects it with invalid_model_point_table. No command of the tool reads such a document.",
+      "documents": [
+        {
+          "path": "negative/invalid-model-point-table/model-points.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": [],
+      "tables": [
+        "negative/invalid-model-point-table/model_points.csv",
+        "negative/invalid-model-point-table/riders.csv"
       ]
     }
   ]

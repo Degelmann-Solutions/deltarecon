@@ -35,6 +35,9 @@ enables any subset of it whose prerequisites are enabled.
   no log message, no timestamp, and no path of the machine. The same revision and label give the
   same bytes.
 - Before it is written, all elements together must give the files after the revision, byte for byte.
+
+:func:`element_manifest` builds the manifest without writing it; ``elements`` writes it, and an isolation
+(``degelmann/deltarecon/isolate.py``) searches it.
 """
 from __future__ import annotations
 
@@ -213,6 +216,33 @@ def build_element_manifest(files: RevisionFiles, stage: str, base_release: str) 
     }
 
 
+def splitter(engine: Engine):
+    """The engine's operation ``revision_files``. Raises :class:`UsageError` when the engine does not offer it
+    or does not declare the realisation type ``revision_element``."""
+    revision_files = getattr(engine, "revision_files", None)
+    if revision_files is None or REVISION_ELEMENT not in engine.realisations:
+        raise UsageError("the engine does not split a revision into elements: it does not offer the operation "
+                         f"revision_files or does not declare the realisation type {REVISION_ELEMENT}")
+    return revision_files
+
+
+def element_manifest(engine: Engine, stage: str, label: str, revision: str,
+                     repositories: Path) -> tuple[dict, RevisionFiles]:
+    """The manifest of the elements of the revision ``revision`` names, of the stage ``stage``, on the state
+    before the revision under the label ``label``, and the files the engine read for it. Nothing is written.
+
+    Raises :class:`UsageError` when the engine does not split a revision, when the revision yields no element
+    or one no manifest can hold, and when the manifest would violate its schema.
+    """
+    files = splitter(engine)(stage, revision, repositories)
+    manifest = build_element_manifest(files, stage, label)
+    errors = schema_errors(manifest, CHANGES_SCHEMA)
+    if errors:
+        raise UsageError(f"the manifest would violate its schema at {errors[0]}")
+    changes_contract.check_manifest_rules(manifest)
+    return manifest, files
+
+
 def derive_elements(engine: Engine, output: Path | str, *, stage: str | None, label: str, revision: str,
                     repositories: Path | str | None = None) -> ElementsResult:
     """Split the revision ``revision`` names into its elements and write their manifest to ``output``.
@@ -221,16 +251,8 @@ def derive_elements(engine: Engine, output: Path | str, *, stage: str | None, la
     Without ``stage`` the manifest is of the engine's only stage.
     """
     output = _new_manifest(output)
-    revision_files = getattr(engine, "revision_files", None)
-    if revision_files is None or REVISION_ELEMENT not in engine.realisations:
-        raise UsageError("the engine does not split a revision into elements: it does not offer the operation "
-                         f"revision_files or does not declare the realisation type {REVISION_ELEMENT}")
+    splitter(engine)
     stage = request_stage(stage, engine.stages)
-    files = revision_files(stage, revision, engine.repositories_folder(repositories))
-    manifest = build_element_manifest(files, stage, label)
-    errors = schema_errors(manifest, CHANGES_SCHEMA)
-    if errors:
-        raise UsageError(f"the manifest would violate its schema at {errors[0]}")
-    changes_contract.check_manifest_rules(manifest)
+    manifest, files = element_manifest(engine, stage, label, revision, engine.repositories_folder(repositories))
     write_document(output, manifest, CHANGES_SCHEMA)
     return ElementsResult(output, manifest, files)

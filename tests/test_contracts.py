@@ -9,9 +9,14 @@ documents.
 """
 from __future__ import annotations
 
+import ast
+import csv
+import dataclasses
 import hashlib
+import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -23,14 +28,17 @@ from hatchling.builders.wheel import WheelBuilder
 from jsonschema import Draft202012Validator
 
 from degelmann.deltarecon import documents
+from degelmann.deltarecon.attributes import check_tables
 from degelmann.deltarecon.documents import load_schemas, strict_json_text, validator
 from degelmann.deltarecon.export import (INTEGER, READER_INTEGER, export_errors, export_rows,
                                is_profile_number, is_readable_number)
+from degelmann.deltarecon.protocol import ModelPointTable, TableColumn, UsageError
 
-from conftest import EXACT, EXAMPLES, artifacts, deviates, rounded
+from conftest import EXACT, EXAMPLES, artifacts, broken_table_rules, deviates, rounded
 
 ROOT = Path(__file__).resolve().parent.parent
 PACK = ROOT / "contracts" / "v3"
+PACKAGE = ROOT / "degelmann" / "deltarecon"
 # The published packs of the earlier versions the tool reads, by version.
 EARLIER_PACKS = {"1.0": ROOT / "contracts" / "v1", "2.0": ROOT / "contracts" / "v2"}
 SCHEMAS = PACK / "schemas"
@@ -42,7 +50,7 @@ MATRIX_ROWS = {
     "model-point-failure", "incompatible-compare", "coverage-difference",
     "tolerance-boundary", "parameter-diff", "change-combination", "signature-table",
     "derived-manifest", "engine-error", "non-finite-difference", "deviation-file", "walk", "search",
-    "model-point-tables", "breakdown",
+    "model-point-tables", "revision-elements", "breakdown", "isolate",
 }
 # Rows whose behaviour is a rejection, and the outcome an example of the row must have.
 EXPECTED_BY_ROW = {
@@ -157,8 +165,8 @@ def test_schema_references_resolve_locally():
 
 def test_schema_objects_are_closed():
     """Every object shape forbids unknown members, except the extensible realisation: its types
-    ``text_patch`` and ``revision``, and in a document of 3.4 ``revision_element``, have closed shapes of
-    their own, and every other type an engine declares stays open. The two document types of 3.4 are
+    ``text_patch`` and ``revision``, and in a document of 3.4 or 3.5 ``revision_element``, have closed shapes
+    of their own, and every other type an engine declares stays open. The two document types of 3.4 are
     closed throughout.
 
     A map from name to a closed shape, such as per_quantity, counts as closed.
@@ -452,6 +460,177 @@ def test_the_walk_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(result))
 
 
+def walk_held_example() -> dict:
+    return json.loads((EXAMPLES / "walk-held" / "walk.result.json").read_text("utf-8"))
+
+
+def test_the_example_of_a_walk_that_holds_a_kind_names_the_revisions_of_the_stage():
+    """The example ``walk-held``: a walk result of 3.5 whose one held kind names more revisions in ``not_shown``
+    than in ``not_shown_for_stage``, both in history order; every state after state 0 holds the kind; the steps of
+    the revisions not shown contribute nothing, and a later step contributes. Its documents name no engine and no
+    language (``tests/test_walk.py`` writes the folder again and compares it byte for byte)."""
+    folder = EXAMPLES / "walk-held"
+    result = walk_held_example()
+    assert result["contract_version"] == "3.5" and not list(validator("localise.schema.json").iter_errors(result))
+    ids = [change["id"] for change in strict_json(folder / "changes.json")["changes"]]
+    classes = {change["id"]: change["class"] for change in strict_json(folder / "changes.json")["changes"]}
+    (held,) = result["held"]
+    assert list(held) == ["kind", "classes", "not_shown", "not_shown_for_stage"]
+    assert held["not_shown"] == [i for i in ids if set(classes[i]) & set(held["classes"])]
+    named = held["not_shown_for_stage"]
+    assert named and len(named) < len(held["not_shown"]) and named == [i for i in held["not_shown"] if i in named]
+    for state in result["states"]:
+        response = strict_json(folder / state["response"]["path"])
+        assert response["changes"].get("hold", []) == ([held["kind"]] if state["state"] else [])
+    quiet = [step for step in result["steps"] if set(step["revisions"]) & set(held["not_shown"])]
+    assert quiet and not any(c["contributes"] for step in quiet for c in step["contributions"])
+    assert any(c["contributes"] for step in result["steps"] for c in step["contributions"])
+    assert result["ends"]["zero"]["outcome"] == result["ends"]["n"]["outcome"] == "reproduced"
+    for path in folder.rglob("*"):
+        if path.is_file():
+            assert not re.search("modelx|python|pandas|stub|engine", path.read_text("utf-8"), re.IGNORECASE), path
+
+
+HELD_FOR_STAGE = {"kind": "input_data", "classes": ["data"], "not_shown": ["a", "b"], "not_shown_for_stage": ["a"]}
+
+
+@pytest.mark.parametrize("build", [walk_example, lambda: search_example()], ids=["walk", "search"])
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+def test_a_held_kind_names_the_revisions_of_the_stage_in_a_document_of_3_5_alone(build, version):
+    """``not_shown_for_stage`` is an optional member of a held entry of a walk result and of a search result of
+    3.5, also when it is empty; a result of an earlier version does not hold it, and reads without it."""
+    result = {**build(), "contract_version": version}
+    plain = {name: value for name, value in HELD_FOR_STAGE.items() if name != "not_shown_for_stage"}
+    assert not list(validator("localise.schema.json").iter_errors({**result, "held": [plain]}))
+    for named in (["a"], [], ["a", "b"]):
+        errors = list(validator("localise.schema.json").iter_errors(
+            {**result, "held": [{**plain, "not_shown_for_stage": named}]}))
+        assert (not errors) == (version == "3.5"), (named, errors[:1])
+
+
+@pytest.mark.parametrize("build", [walk_example, lambda: search_example()], ids=["walk", "search"])
+@pytest.mark.parametrize("member", [["a", "a"], "a", [1], None, [""]],
+                         ids=["twice", "no-list", "no-identifier", "null", "empty-identifier"])
+def test_the_revisions_of_the_stage_are_a_list_of_identifiers_each_once(build, member):
+    result = {**build(), "contract_version": "3.5", "held": [{**HELD_FOR_STAGE, "not_shown_for_stage": member}]}
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_an_isolation_result_holds_no_revisions_of_a_stage():
+    """The held entries of an isolation result name elements; the member of the walk and the search result is
+    none of theirs."""
+    result = isolation_example()
+    assert not list(validator("localise.schema.json").iter_errors(result))
+    result["held"] = [{"kind": "input_data", "classes": ["data"], "elements": [], "not_shown_for_stage": []}]
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
+    """REQ-20 to 24, 27, 28: localise.md states that ``not_shown`` is read from the history alone, describes the
+    member in the member table of the walk result with its presence and its order, when the engine is asked and
+    that a faulty answer is a fault of the call, that a search compares the member only where both sides carry it,
+    and that an isolation compares neither; README.md lists each of these under "Changes from 3.4" and names the
+    member in the matrix rows, the ordering, the row of ``walk_mismatch``, the capability map, and the examples."""
+    localise = (PACK / "localise.md").read_text("utf-8")
+    flat = " ".join(localise.split())
+    kinds = " ".join(localise.split("\n### Held and moving kinds\n")[1].split("\n### ")[0].split())
+    assert ("These revisions are read from the history alone: every revision that touches a path of these classes, "
+            "whether or not the stage uses that path.") in kinds
+    assert ("The walk result names every held kind with the revisions of the classes that carry it, see [Walk "
+            "result](#walk-result).") in kinds
+    assert ("see [Before the first run](#before-the-first-run). Between two results of one revision no revision "
+            "lies, and the walk result then names no held kind.") in kinds
+    before = " ".join(localise.split("\n### Before the first run\n")[1].split("\n### ")[0].split())
+    for named in ("Since 3.5: a walk that holds a kind, on an engine that names per revision the classes of the "
+                  "changed paths it uses for the stage, asks the engine for them once, for the two recorded release "
+                  "identities, after these checks and before a state runs or anything is written.",
+                  "A search asks in the same way, before it reads its target or a walk folder.",
+                  "A walk and a search that hold no kind do not ask.",
+                  "A walk and a search between two results of one revision do not ask either: no revision lies "
+                  "between the two, so the result names no held kind, also where both results name the same "
+                  "references of a kind the engine can hold.",
+                  "The answer names revisions of the manifest only, and for each of them classes of its `class` in the "
+                  "manifest only.",
+                  "a path whose bytes stay the same, as after a change of its mode alone, counts as unchanged",
+                  "are faults of the call, not diagnostics: nothing runs and nothing is written"):
+        assert named in before, named
+    result = localise.split("\n## Walk result\n")[1].split("\n## ")[0]
+    (held,) = [line for line in result.splitlines() if line.startswith("| `held` |")]
+    assert "whether or not the stage uses that path" in held
+    (member,) = [line for line in result.splitlines() if line.startswith("| `not_shown_for_stage` |")]
+    for named in ("Since 3.5, in an entry of `held`, after `not_shown`", "the revisions of `not_shown` that change a "
+                  "path of the entry's `classes` the engine uses for the stage", "The member is present exactly when "
+                  "the engine names them, also when it is empty, and absent on every other engine.",
+                  "A document of an earlier version does not hold it."):
+        assert named in member, named
+    assert "`not_shown`, `not_shown_for_stage`, and `unattributed` in history order" in " ".join(result.split())
+    assert ("apart from `not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5` only"
+            ) in " ".join(result.split())
+    check = " ".join(localise.split("\n### Check against a walk\n")[1].split("\n### ")[0].split())
+    for named in ("The walk holds the same kinds as the search when the entries of `held` agree, one by one, in "
+                  "`kind`, `classes`, and `not_shown`.",
+                  "`not_shown_for_stage` is compared as well, but only for an entry that carries it on both sides",
+                  "otherwise `walk_mismatch`",
+                  "The search result carries the member as the present engine gives it, or not at all, whatever the "
+                  "walk result holds"):
+        assert named in check, named
+    subset = " ".join(localise.split("\n### Before the first subset run\n")[1].split("\n### ")[0].split())
+    assert ("The isolation does not ask the engine which revisions change a path the stage uses: of a held kind it "
+            "compares `kind`, `classes`, and `not_shown` alone") in subset.split(" 2. ")[1].split(" 3. ")[0]
+    reader = " ".join(localise.split("\n### Reader rules of a search folder\n")[1].split("\n### ")[0].split())
+    assert "the held kinds of the two records, compared in `kind`, `classes`, and `not_shown` alone" in reader
+    assert "`held` with `not_shown_for_stage` where the engine of the search names" in flat
+    search_result = " ".join(localise.split("\n## Search result\n")[1].split("\n## ")[0].split())
+    assert ("`switches` optional; an entry of `held` may hold `not_shown_for_stage` in a document of `3.5` only; "
+            "under `reuse_walk`") in search_result
+
+    text = (PACK / "README.md").read_text("utf-8")
+    section = " ".join(text.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    for named in ("adds the optional member `not_shown_for_stage` of a held kind of a walk result and of a search "
+                  "result", "are read from the history alone", "`not_shown` keeps its content",
+                  "Between two results of one revision a walk result and a search result name no held kind, see "
+                  "[localise.md](localise.md#held-and-moving-kinds): no revision lies between the two. 3.4 said "
+                  "\"the walk result names every held kind\" without a condition, which a walk between two results "
+                  "of one revision contradicts where the references of a kind the engine can hold are present and "
+                  "equal in both. The tool of 3.4 already wrote `held` empty there, so every result it wrote keeps "
+                  "its content.",
+                  "The optional member `not_shown_for_stage` of an entry of `held` of a walk result and of a search "
+                  "result, after `not_shown`", "The member is present exactly when the engine names them, also when "
+                  "it is empty", "Neither do those of a walk and a search between two results of one revision, "
+                  "which name no held kind.", "When the engine is asked for these classes",
+                  "A walk and a search between two results of one revision do not ask: no revision lies between the "
+                  "two, and the result names no held kind.", "No diagnostic code is added",
+                  "The held kinds of a search checked against a walk", "An isolation does not ask the engine for "
+                  "these classes", "An example of the member, [walk-held/](examples/walk-held/)",
+                  "The order of `not_shown` and `not_shown_for_stage`: in history order",
+                  "the optional member `not_shown_for_stage` of the definition `held`, which a `walk_result` and a "
+                  "`search_result` admit in a document of `3.5` alone",
+                  "and the example of a walk that holds a kind, which carry `3.5`"):
+        assert named in section, named
+    row = text.split("| `walk` |")[1].split("\n")[0]
+    assert ("the walk result names it with the revisions whose effect on it is not shown and, where the engine names "
+            "per revision the classes of the changed paths it uses for the stage, with those among them that change "
+            "such a path of the kind's classes. Between two results of one revision the walk result names no held "
+            "kind. Different selections give") in row
+    assert "names the held kinds as a walk result does" in text.split("| `search` |")[1].split("\n")[0]
+    ordering = " ".join(text.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
+    assert ("the held kinds by name, the revisions of `not_shown` and of `not_shown_for_stage` of each in history "
+            "order") in ordering
+    assert ("for a held kind other revisions in `not_shown_for_stage` than the search where both name them"
+            ) in text.split("| `walk_mismatch` |")[1].split("\n")[0]
+    assert "`walk-held`" in text.split("| Walk |")[1].split("\n")[0]
+    assert "| [examples/walk-held/](examples/walk-held/) |" in text
+    held_case = case("walk-held")
+    assert held_case["expected"] == "accept" and held_case["matrix_rows"] == ["walk"]
+    assert "localise.md#before-the-first-run" in held_case["rules"]
+    # The schema: the member is optional in the closed definition, and each result admits it under 3.5 alone.
+    definitions = load_schemas()["localise.schema.json"]["$defs"]
+    assert definitions["held"]["additionalProperties"] is False
+    assert "not_shown_for_stage" in definitions["held"]["properties"]
+    assert "not_shown_for_stage" not in definitions["held"]["required"]
+    assert "not_shown_for_stage" not in json.dumps(definitions["isolation_result"])
+
+
 def search_example() -> dict:
     return json.loads((EXAMPLES / "search" / "search.result.json").read_text("utf-8"))
 
@@ -531,6 +710,181 @@ def test_the_search_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(walk))
 
 
+def isolation_example() -> dict:
+    return json.loads((EXAMPLES / "isolate" / "isolate.result.json").read_text("utf-8"))
+
+
+def test_the_isolation_example_names_every_run_and_a_1_minimal_set():
+    """The example of an isolation: its walk copy carries the revision in one step that contributes; every run is a
+    subset of the elements other than the empty and the full one, each once, enabled by its response from a byte
+    copy of the manifest of the elements; a run has a comparison exactly when it succeeded; and the selected set
+    without each of its elements is a subset that ran and does not reproduce."""
+    folder = EXAMPLES / "isolate"
+    result = isolation_example()
+    walk = json.loads((folder / result["walk"]["result"]["path"]).read_text("utf-8"))
+    assert result["walk"]["walk_id"] == walk["walk_id"] and result["isolation_id"] == f"isolate-{walk['walk_id']}-1"
+    [step] = [step for step in walk["steps"] if result["step"]["revision"] in step["revisions"]]
+    assert step["revisions"] == [result["step"]["revision"]] and any(c["contributes"] for c in step["contributions"])
+    assert result["step"]["compare"]["result"]["path"] == f"walk/{step['compare']['result']['path']}"
+    manifest = json.loads((folder / result["manifest"]["path"]).read_text("utf-8"))
+    assert "history" not in manifest and manifest["base_release"] == walk["older"]["release_label"]
+    assert result["elements"] == [change["id"] for change in manifest["changes"]] and result["held"] == []
+    sets = [frozenset(run["elements"]) for run in result["runs"]]
+    assert len(set(sets)) == len(sets) and frozenset() not in sets and frozenset(result["elements"]) not in sets
+    for number, run in enumerate(result["runs"], start=1):
+        assert run["run"] == number and run["run_id"] == f"{result['isolation_id']}-run-{number}"
+        response = json.loads((folder / run["response"]["path"]).read_text("utf-8"))
+        assert response["outcome"] == run["outcome"] and response["changes"]["enabled"] == run["elements"]
+        copy = folder / Path(run["response"]["path"]).parent / response["changes"]["manifest"]["path"]
+        assert copy.read_bytes() == (folder / result["manifest"]["path"]).read_bytes()
+        assert ("compare" in run) == (run["outcome"] == "succeeded")
+    assert [run["outcome"] for run in result["runs"]] == ["failed", "succeeded"]
+    assert result["counts"] == {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}
+    assert result["selected"] == result["elements"]
+    # The two elements of one file change one token: one file, one group, then the elements.
+    assert result["levels"] == [{"units": [result["elements"]]}] * 2 + [{"units": [[e] for e in result["elements"]]}]
+    by_set = {frozenset(run["elements"]): run for run in result["runs"]}
+    for entry in result["without"]:
+        rest = by_set[frozenset(result["selected"]) - {entry["element"]}]
+        assert entry["run"] == rest["run"] and entry["reproduces"] is rest["reproduces"] is False
+    text = (folder / "isolate.result.json").read_text("utf-8")
+    assert "run-record" not in text and "recorded_at" not in text and "seconds" not in text
+
+
+@pytest.mark.parametrize("edit", ["another-version", "compare-of-a-failed-run", "succeeded-without-compare",
+                                  "failed-run-that-reproduces", "empty-selection", "element-twice", "empty-unit",
+                                  "no-walk", "walk-and-search", "unknown-member"])
+def test_the_isolation_result_schema_states_its_assertions(edit):
+    result = isolation_example()
+    failed, succeeded = result["runs"]
+    if edit == "another-version":
+        result["contract_version"] = "3.4"
+    elif edit == "compare-of-a-failed-run":
+        failed["compare"] = succeeded["compare"]
+    elif edit == "succeeded-without-compare":
+        del succeeded["compare"]
+    elif edit == "failed-run-that-reproduces":
+        failed["reproduces"] = True
+    elif edit == "empty-selection":
+        result["selected"] = []
+    elif edit == "element-twice":
+        result["elements"].append(result["elements"][0])
+    elif edit == "empty-unit":
+        result["levels"][0]["units"].append([])
+    elif edit == "no-walk":
+        del result["walk"]
+    elif edit == "walk-and-search":  # a result names the walk or the search it started from, and not both
+        result["search"] = {"search_id": "search-run-n-run-n1", "result": result["walk"]["result"]}
+    else:
+        result["seconds"] = 1.5
+    assert list(validator("localise.schema.json").iter_errors(result))
+
+
+def test_the_order_example_names_each_element_of_the_isolation_example_once():
+    order = json.loads((EXAMPLES / "isolate" / "order.json").read_text("utf-8"))
+    named = [element for group in order["groups"] for element in group]
+    assert sorted(named) == sorted(isolation_example()["elements"]) and len(named) == len(set(named))
+    assert named == isolation_example()["elements"][::-1]
+
+
+@pytest.mark.parametrize("edit", ["no-group", "empty-group", "another-version", "unknown-member", "not-a-list"])
+def test_the_element_order_schema_states_its_assertions(edit):
+    order = json.loads((EXAMPLES / "isolate" / "order.json").read_text("utf-8"))
+    assert not list(validator("localise.schema.json").iter_errors(order))
+    if edit == "no-group":
+        order["groups"] = []
+    elif edit == "empty-group":
+        order["groups"].append([])
+    elif edit == "another-version":
+        order["contract_version"] = "3.4"
+    elif edit == "unknown-member":
+        order["weights"] = [1, 2]
+    else:
+        order["groups"] = order["groups"][0][0]
+    assert list(validator("localise.schema.json").iter_errors(order))
+    # An id twice is no fault of the schema: an isolation refuses it with invalid_order.
+    twice = {**order, "groups": [["a", "a"]], "contract_version": "3.5"}
+    twice.pop("weights", None)
+    assert not list(validator("localise.schema.json").iter_errors(twice))
+
+
+def test_the_contract_states_the_isolation_and_its_codes():
+    text = " ".join((PACK / "localise.md").read_text("utf-8").split())
+    for named in ("## Isolation", "## Isolation result", "## Run record of an isolation", "### Delta debugging",
+                  "`revision_not_carried`", "`several_revisions`", "`no_deviation`", "**does not apply**",
+                  "**fails in the core**", "1-minimal", "names nothing in `changes.hold`", "`run_id,seconds`"):
+        assert named in text, named
+    readme = (PACK / "README.md").read_text("utf-8")
+    section = " ".join(readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    for code in ("revision_not_carried", "several_revisions", "no_deviation"):
+        assert f"| `{code}` |" in readme and f"`{code}`" in section, code
+    for named in ("The [isolation](localise.md#isolation)", "The document type `isolation_result`",
+                  "The procedure type `isolate`", "`wall_times`", "The example [isolate/](examples/isolate/)"):
+        assert named in section, named
+    for named in ("### Reader rules of a search folder", "`search_mismatch`", "`run-<n>.target/`", "## Element order",
+                  "`invalid_order`", "With an order file there are two levels",
+                  "names the target of the search as `target`, and no other request names a target"):
+        assert " ".join(named.split()) in text, named
+    assert "| `search_mismatch` |" in readme and "`search_mismatch`" in section
+    assert "| `invalid_order` |" in readme and "The document type `element_order`" in section
+    run_text = (PACK / "run.md").read_text("utf-8")
+    assert ("| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result, and "
+            "`element_order`, the copied order file, when one is given |") in run_text
+    assert "since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation)" in run_text
+    # What the result references, the files that hold a time, and the faults of the call when the revision is split.
+    for named in ("The isolation result references the copied walk or search result, the manifest of the elements, "
+                  "with an order file its copy `order.json`, the comparison of the step or the contribution in the "
+                  "copy, the response of every subset run, and the comparison of every subset run that succeeded.",
+                  "It is the only file of the isolation that holds a time, apart from the run records of the folder "
+                  "with their `recorded_at`; the isolation result holds none.",
+                  "An engine that does not split a revision is a fault of the call, and so are a revision that "
+                  "yields no element under the profile and an isolation in which every element of the revision is "
+                  "of the classes of held kinds",
+                  "Known limit: a state before or after that is an inner state the search ran itself under the "
+                  "switch `target_only` is a target-only run."):
+        assert named in text, named
+    # The overview: the folders of earlier versions, the diagnostics of earlier versions, and the known limit.
+    flat_readme = " ".join(readme.split())
+    for named in ("A walk folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is a reference for a search, and "
+                  "is read by an isolation, when it passes the reader rules of a walk folder",
+                  "A search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is read by an isolation in the "
+                  "same way when it passes the reader rules of a search folder",
+                  "a comparison, a replay, a walk, a search, a regression, and an isolation refuse it with "
+                  "`unsupported_stage`, before a state runs"):
+        assert named in flat_readme.split("### Changes from 3.4")[0], named
+    for named in ("The diagnostics of earlier versions that an isolation gives as well: it applies the checks "
+                  "[before the first run](localise.md#before-the-first-run) to the copies of the two recorded runs "
+                  "in the folder, with their diagnostics, see rule 1 of "
+                  "[localise.md](localise.md#before-the-first-subset-run).",
+                  "The rows of `target_only_record` and `domain_reference_mismatch` under "
+                  "[Diagnostics](#diagnostics) name the isolation, and so does the [reader rule for documents of "
+                  "earlier versions](#version-compatibility) for `unsupported_stage`.",
+                  "An isolation is so refused with `target_only_record` when a copy is the record of a target-only "
+                  "run, with `domain_reference_mismatch` when a copy names another domain reference than the engine "
+                  "declares for its stage, with `unsupported_stage` when the response of a copy names no domain "
+                  "reference, and with the diagnostics of the walk for selections, references, and the derivation.",
+                  "An isolation reads a walk folder and a search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, "
+                  "or 3.4", "The order of an isolation result: the searched elements in the order of the units of "
+                  "the first level, then those left out in manifest order; the levels in the order of the search; "
+                  "the held kinds by name; the runs in the order they ran; the elements of a run, the selected "
+                  "set, and `without` in manifest order, see [Deterministic ordering](#deterministic-ordering).",
+                  "Known limit, see [localise.md](localise.md#judgement-of-a-subset)",
+                  "with the two values of `document` that name them and the definitions `element_ids` and "
+                  "`isolation_run`, which an `isolation_result` uses"):
+        assert named in section, named
+    limit = ("Where the state before or after the revision is a target-only run of the search, a subset may fail "
+             "where that state computed nothing; such a failure of the full subset, which does not run, is not "
+             "seen, and the isolation may then select every element.")
+    assert limit in readme.split("| `isolate` |")[1].split("\n")[0] and limit[0].lower() + limit[1:] in section
+    for code in ("target_only_record", "domain_reference_mismatch"):
+        assert "an isolation reads a folder whose copy of a record is such a record" in readme.split(
+            f"| `{code}` |")[1].split("\n")[0], code
+    schema = load_schemas()["localise.schema.json"]
+    assert schema["properties"]["document"]["enum"][2:] == ["isolation_result", "element_order"]
+    assert {"element_ids", "isolation_run"} <= set(schema["$defs"])
+    assert "#/$defs/element_ids" not in json.dumps(schema["$defs"]["element_order"])
+
+
 def test_localise_contract_is_no_stage_contract_and_names_its_findings():
     text = (PACK / "localise.md").read_text("utf-8")
     assert "It is no stage contract. No engine implements it" in text
@@ -592,7 +946,6 @@ def test_readme_states_the_changes_from_3_3():
                   "names no cause", "a minor version narrows nothing", "`invalid_model_point_table`",
                   "an empty field", "Nothing else changes", "`contract_version` only"):
         assert named in section, named
-    assert "The contract version is the string `3.4`" in readme
     assert "| `invalid_model_point_table` |" in readme
     for row in ("model-point-tables", "breakdown"):
         assert f"| `{row}` |" in readme
@@ -601,14 +954,130 @@ def test_readme_states_the_changes_from_3_3():
     assert "\n## Breakdown result\n" in (PACK / "compare.md").read_text("utf-8")
 
 
-def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4():
-    """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.4."""
+def test_readme_states_the_changes_from_3_4():
+    """Contract 3.5: the version, the two types of 3.4 and the closed element shape under 3.4 and 3.5, the
+    replay of a 3.4 record, and the examples."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    assert readme.index("### Changes from 3.4") < readme.index("### Changes from 3.3")
+    section = readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0]
+    for named in ("Version 3.5 is a minor version", "`3.5`", "`model_point_tables` and `breakdown_result` accept "
+                  "`3.4` and `3.5`", "`revision_element`", "change manifest of 3.4 and of 3.5",
+                  "`contract_version` only", "`unsupported_version`"):
+        assert " ".join(named.split()) in " ".join(section.split()), named
+    assert "The contract version is the string `3.5`" in readme
+    # The reader rules of a breakdown, each with a code of its own.
+    breakdown_text = (PACK / "compare.md").read_text("utf-8").split("\n## Breakdown result\n")[1].split("\n## ")[0]
+    for number, code in ((14, "result_mismatch"), (15, "response_mismatch"), (16, "uncompared_model_point")):
+        assert f"`{code}`" in section and f"| `{code}` |" in readme, code
+        rule = breakdown_text.split(f"\n{number}. ")[1].split(f"\n{number + 1}. ")[0]
+        assert f"`{code}`" in rule, code
+    assert "`stage_mismatch`" in breakdown_text.split("\n15. ")[1].split("\n16. ")[0]
+    # An attribute of differing by its kind (C13), and the detail and the added and removed lines (C10).
+    flat = " ".join(breakdown_text.split())
+    for named in ("In a breakdown result of 3.5 an attribute is its table, its column name, and its kind",
+                  "a column that is an attribute of two kinds gives two entries, one with the `side` `left` and one "
+                  "with the `side` `right`, and a column that is a key column on one run gives one entry, with the "
+                  "`side` of the other run", "A breakdown result of 3.4 names an attribute by its table and column name alone",
+                  "of several texts of one decimal value of a `number` among the compared points, the least by code "
+                  "point", "The entries of a `number` stand by decimal value, of a `date` by date, and of a "
+                  "`category` by code point", "with all model points of that response in the place of the compared "
+                  "points"):
+        assert named in flat, named
+    assert "`differing` of a [breakdown result]" in section and "which 3.4 left open" in " ".join(section.split())
+    # The member response (C3), the order of the columns (C4), and the exception listed under 3.3 (C5).
+    flat_section, flat_readme = " ".join(section.split()), " ".join(readme.split())
+    run_text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    for named in ("The optional member `response` of a document of model point tables",
+                  "in the first table the model point id column first", "lists the exception of `release` and "
+                  "`changes` of a document of model point tables"):
+        assert named in flat_section, named
+    # The order of the reader rules, which two contracts state since 3.5, and the version of a target view.
+    assert ("and then the reader rules in the numbered order of the contract, unless the contract states another "
+            "order for them, as [run.md](run.md#model-point-tables) does for rule 23 and "
+            "[compare.md](compare.md#breakdown-result) for the rules of a breakdown."
+            ) in " ".join(readme.split("\n## Diagnostics\n")[1].split())
+    assert "A reader applies rule 23 after rule 18 and before rules 19 to 22" in run_text
+    assert ("The reader applies them in this order: rules 15 and 16 of [run.md](run.md#run-record), rule 14, rules 8 "
+            "to 13, rule 15, rule 17 of [run.md](run.md#run-record), and rule 16") in flat
+    assert ("carries `3.5`, but for a [target view](localise.md#target-only-inner-states): it repeats the members of "
+            "the response of its state, `contract_version` among them, so the view of a state whose response "
+            "carries 3.0, 3.1, 3.2, 3.3, or 3.4, one that a search reuses from a walk folder or that an isolation "
+            "takes from a search folder, carries that version."
+            ) in " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.4")[0].split())
+    for named in ("The order of the reader rules, see [Diagnostics](#diagnostics): the numbered order of the "
+                  "contract, unless the contract states another order for them. 3.4 said the numbered order alone, "
+                  "and none of its contracts stated another one. Since 3.5 two do: "
+                  "[run.md](run.md#model-point-tables) applies rule 23 after rule 18 and before rules 19 to 22, "
+                  "and [compare.md](compare.md#breakdown-result) states the order of the rules of a breakdown, "
+                  "rule 14 before rules 8 to 13.",
+                  "The contract version of a target view, see [Version compatibility](#version-compatibility): a "
+                  "view repeats the `contract_version` of the response of its state, so the view of a state whose "
+                  "response carries 3.0, 3.1, 3.2, 3.3, or 3.4 carries that version and not `3.5`. 3.4 said that "
+                  "every document its writer writes carries `3.4`, which the view of a state that a search reuses "
+                  "from a walk folder written under 3.0, 3.1, 3.2, or 3.3 contradicts. The tool of 3.4 already "
+                  "wrote that view under the version of the response; the view an isolation writes of a state it "
+                  "takes from a search folder is the same case, new with 3.5."):
+        assert named in flat_section, named
+    earlier = " ".join(readme.split("### Changes from 3.3")[1].split("### Changes from 3.2")[0].split())
+    assert "an exception to the rule that a path is relative to the folder of the document that carries it" in earlier
+    assert ("In a model point tables document: the tables, the first one first; in the first table the model point "
+            "id column first, then its other columns in the order of its source") in flat_readme
+    assert "the one `response` names when the document holds it, it holds every model point id" in run_text
+    assert "| `response` | Optional, since 3.5: the run response" in run_text
+    # The member left_out and the rows the writer leaves out (CAP-4 of entry 3, see LEFT_OUT_EXAMPLE below).
+    for named in ("The optional member `left_out` of a document of model point tables, and the rows its writer leaves "
+                  "out", "a row that belongs to no model point of the run's response is not written when it breaks "
+                  "reader rule 21 or 22", "An example of the member `left_out`", "The order of the entries of "
+                  "`left_out`", "the optional members `response` and `left_out` of `model_point_tables`, which a "
+                  "document of 3.4 does not hold", "the breakdown result has no member for them"):
+        assert named in flat_section, named
+
+
+def test_the_order_of_the_elements_compares_paths_by_code_point():
+    """Contract 3.5: the elements of a revision stand by the path of their file, the whole paths compared by Unicode
+    code point without normalization or case folding, a deleted file that blocks an added one and comes after it
+    directly before the added file, which 3.4 left open; Deterministic ordering names a manifest of elements, the
+    behaviour matrix row states the order, and the case and the capability of the elements cite it
+    (``tests/test_elements.py`` pins the order the tool writes)."""
+    text = (PACK / "README.md").read_text("utf-8")
+    readme = " ".join(text.split())
+    changes = " ".join((PACK / "changes.md").read_text("utf-8").split())
+    assert ("The elements stand in the order of their files by path, the whole paths, `/` included, compared by "
+            "Unicode code point as the engine gives them, without normalization or case folding, and the elements of "
+            "one file in the order of their lines. A deleted file whose path blocks an added one, the file `x` and the "
+            "file `x/y`, stands before it: when its path comes after that of the added file, it stands directly before "
+            "the added file, several such by path.") in changes
+    ordering = readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0]
+    assert ("In a manifest of the elements of a revision, whose order is its application order: the elements by the "
+            "path of their file, the whole paths compared by Unicode code point, without normalization or case "
+            "folding; a deleted file whose path blocks an added one and comes after it stands directly before the "
+            "added file, several such by path; the elements of one file by their lines.") in ordering
+    section = readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0]
+    for named in ("The order of the elements of a revision", "3.4 left both open", "The tool of 3.4 already wrote "
+                  "this order", "No reader rule checks the order beyond rule 4"):
+        assert named in section, named
+    row = text.split("| `revision-elements` |")[1].split("\n")[0]
+    assert ("the elements stand in the order of their paths, compared by Unicode code point, a deleted file that "
+            "blocks an added one before it, then of their lines") in row
+    assert "README.md#deterministic-ordering" in case("element-manifest")["rules"]
+    capability = text.split("| Elements of a revision |")[1].split("\n")[0]
+    assert "[Deterministic ordering](#deterministic-ordering)" in capability
+
+
+def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
+    """The examples are 3.0 documents and stay valid; the documents of the two types of 3.4 carry 3.5, as the
+    tool writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open, and every
+    document of the example of an isolation, which the tool computed under 3.5 with its reference model, the engine
+    version set to a neutral value while it ran, and of the example of a walk that holds a kind, which the tool
+    wrote under 3.5 on a test engine (contracts/v3/README.md, Examples)."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
-        if document.get("document") in ("model_point_tables", "breakdown_result"):
-            assert document["contract_version"] == "3.4", path
+        if document.get("document") in ("model_point_tables", "breakdown_result") \
+                or path == EXAMPLES / "reference" / "changes.elements.json" \
+                or path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held"):
+            assert document["contract_version"] == "3.5", path
         elif "contract_version" in document:
             assert document["contract_version"] == "3.0", path
 
@@ -619,6 +1088,20 @@ def tables_example() -> dict:
 
 def breakdown_example() -> dict:
     return json.loads((EXAMPLES / "reference" / "compare.breakdown.json").read_text("utf-8"))
+
+
+# The tests of the member ``left_out`` cite the capability (CAP) and the requirements (REQ) of entry 3 of the
+# initiative search-within-a-revision, "Read the model point tables of the run's points only".
+LEFT_OUT_EXAMPLE = EXAMPLES / "model-points-left-out" / "model-points.json"
+
+
+def left_out_example(**members) -> dict:
+    """The example of the member ``left_out``, with the members of its first entry set, or removed for ``None``."""
+    document = json.loads(LEFT_OUT_EXAMPLE.read_text("utf-8"))
+    entry = document["left_out"][0]
+    entry.update(members)
+    document["left_out"][0] = {name: value for name, value in entry.items() if value is not None}
+    return document
 
 
 def first_table(document: dict, **members) -> dict:
@@ -632,7 +1115,14 @@ def first_table(document: dict, **members) -> dict:
 
 TABLES_SHAPES = {
     "example": (lambda: tables_example(), True),
+    "without-response": (lambda: {k: v for k, v in tables_example().items() if k != "response"}, True),
+    # C3: only a document of 3.5 may name the response.
+    "under-3.4": (lambda: {**{k: v for k, v in tables_example().items() if k != "response"},
+                           "contract_version": "3.4"}, True),
+    "under-3.4-with-response": (lambda: {**tables_example(), "contract_version": "3.4"}, False),
+    "a-response-without-hash": (lambda: {**tables_example(), "response": {"path": "full-run.response.json"}}, False),
     "under-3.3": (lambda: {**tables_example(), "contract_version": "3.3"}, False),
+    "under-3.6": (lambda: {**tables_example(), "contract_version": "3.6"}, False),
     "without-tables": (lambda: {**tables_example(), "tables": []}, False),
     "without-links": (lambda: first_table(tables_example(), links=None), False),
     "a-link-twice": (lambda: first_table(tables_example(), links=["model_point_id", "model_point_id"]), False),
@@ -642,6 +1132,30 @@ TABLES_SHAPES = {
     "without-columns": (lambda: first_table(tables_example(), columns=[]), False),
     "a-further-member": (lambda: first_table(tables_example(), rows=3), False),
     "a-domain-reference": (lambda: {**tables_example(), "domain_reference": {"id": "x", "version": "1"}}, False),
+    # CAP-4: only a document of 3.5 may name the rows left out; the example holds no response, which 3.4 bars by
+    # itself.
+    "left-out": (lambda: left_out_example(), True),
+    "left-out-and-response": (lambda: {**tables_example(), "left_out": left_out_example()["left_out"]}, True),
+    "left-out-under-3.4": (lambda: {**left_out_example(), "contract_version": "3.4"}, False),
+    "left-out-removed-under-3.4": (lambda: {**{k: v for k, v in left_out_example().items() if k != "left_out"},
+                                            "contract_version": "3.4"}, True),
+    "left-out-without-a-row": (lambda: {**left_out_example(), "left_out": []}, False),
+    "left-out-without-table": (lambda: left_out_example(table=None), False),
+    "left-out-of-no-table-name": (lambda: left_out_example(table="Model_points"), False),
+    "left-out-without-number": (lambda: left_out_example(row=None), False),
+    "left-out-row-0": (lambda: left_out_example(row=0), False),
+    "left-out-row-as-text": (lambda: left_out_example(row="3"), False),
+    "left-out-without-rules": (lambda: left_out_example(rules=None), False),
+    "left-out-for-no-rule": (lambda: left_out_example(rules=[]), False),
+    "left-out-for-rule-22": (lambda: left_out_example(rules=[22]), True),
+    "left-out-for-both-rules": (lambda: left_out_example(rules=[21, 22]), True),
+    "left-out-for-both-rules-backwards": (lambda: left_out_example(rules=[22, 21]), False),
+    "left-out-for-a-rule-twice": (lambda: left_out_example(rules=[21, 21]), False),
+    "left-out-for-rule-20": (lambda: left_out_example(rules=[20]), False),
+    "left-out-without-id": (lambda: left_out_example(model_point_id=None), True),
+    "left-out-with-an-empty-id": (lambda: left_out_example(model_point_id=""), False),
+    "left-out-with-a-control-character": (lambda: left_out_example(model_point_id="9\x079"), True),
+    "left-out-with-a-further-member": (lambda: left_out_example(value="1,5"), False),
 }
 
 
@@ -650,6 +1164,21 @@ def test_model_point_tables_schema(name):
     build, valid = TABLES_SHAPES[name]
     errors = list(validator("run.schema.json").iter_errors(build()))
     assert (not errors) == valid, errors[:1]
+
+
+def test_a_document_of_3_4_with_rows_left_out_is_rejected_as_a_schema_violation(tmp_path):
+    """REQ-16: a reader gives ``schema_violation`` for a document of 3.4 that holds ``left_out`` and no ``response``,
+    which 3.4 bars by itself, and reads the same document without the member."""
+    document = {**left_out_example(), "contract_version": "3.4"}
+    assert "response" not in document
+    path = tmp_path / "model-points.json"
+    path.write_text(json.dumps(document), "utf-8")
+    with pytest.raises(documents.Rejection) as rejected:
+        documents.read_document(path, "run.schema.json", "model_point_tables")
+    assert rejected.value.code == "schema_violation"
+    del document["left_out"]
+    path.write_text(json.dumps(document), "utf-8")
+    assert documents.read_document(path, "run.schema.json", "model_point_tables") == document
 
 
 def first_line(document: dict, **members) -> dict:
@@ -672,7 +1201,9 @@ def without_attribute(document: dict) -> dict:
 BREAKDOWN_SHAPES = {
     "example": (lambda: breakdown_example(), True),
     "without-attribute": (lambda: without_attribute(breakdown_example()), True),
+    "under-3.4": (lambda: {**breakdown_example(), "contract_version": "3.4"}, True),
     "under-3.3": (lambda: {**breakdown_example(), "contract_version": "3.3"}, False),
+    "under-3.6": (lambda: {**breakdown_example(), "contract_version": "3.6"}, False),
     "attribute-without-detail": (lambda: {**without_attribute(breakdown_example()),
                                           "attribute": breakdown_example()["attribute"]}, False),
     "detail-without-attribute": (lambda: {k: v for k, v in breakdown_example().items() if k != "attribute"}, False),
@@ -722,20 +1253,396 @@ ELEMENT = {"type": "revision_element", "source": "git", "revision": "0123456789a
     ({**ELEMENT, "old": {"start": 1}}, False),
     ({**ELEMENT, "source": "Git"}, False),
 ])
-def test_the_element_is_closed_in_a_manifest_of_3_4_and_open_before(realisation, closed_valid):
-    """Contract 3.4 closes the type revision_element; a manifest of 3.0 to 3.3 keeps the open form of a type the
-    engine declares, so a minor version narrows nothing."""
+def test_the_element_is_closed_in_a_manifest_of_3_4_or_3_5_and_open_before(realisation, closed_valid):
+    """Contract 3.4 closes the type revision_element, and 3.5 keeps it closed; a manifest of 3.0 to 3.3 keeps the
+    open form of a type the engine declares, so a minor version narrows nothing."""
     manifest = first_change(authored_manifest(), realisation=dict(realisation), **{"class": "code"})
     for version in ("3.0", "3.3"):
         assert not list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": version}))
-    errors = list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": "3.4"}))
-    assert (not errors) == closed_valid, errors[:1]
+    for version in ("3.4", "3.5"):
+        errors = list(validator("changes.schema.json").iter_errors({**manifest, "contract_version": version}))
+        assert (not errors) == closed_valid, (version, errors[:1])
 
 
 def test_the_examples_name_no_domain_reference():
-    """The examples are 3.0 documents: none carries the member of 3.2."""
+    """The examples are 3.0 documents: none carries the member of 3.2, apart from the responses of the example of
+    an isolation, which the tool computed under 3.5 with its reference model, and of the example of a walk that
+    holds a kind, which the tool wrote under 3.5 on a test engine: every one of these responses names it."""
     for path in EXAMPLES.rglob("*.json"):
-        assert "domain_reference" not in path.read_text("utf-8"), path
+        named = "domain_reference" in path.read_text("utf-8")
+        if path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held"):
+            assert named == (strict_json(path)["document"] == "run_response"), path
+        else:
+            assert not named, path
+
+
+def tables_of(path: Path) -> tuple[ModelPointTable, ...]:
+    """The model point tables a document of the pack names, read from their files as an engine gives them."""
+    document = strict_json(path)
+    tables = []
+    for table in document["tables"]:
+        rows = list(csv.reader(io.StringIO((path.parent / table["data"]["path"]).read_text("utf-8"), newline="")))
+        assert rows[0] == [column["name"] for column in table["columns"]], table["name"]
+        tables.append(ModelPointTable(table["name"],
+                                      tuple(TableColumn(column["name"], column["kind"]) for column in table["columns"]),
+                                      tuple(tuple(row) for row in rows[1:]), tuple(table["links"])))
+    return tuple(tables)
+
+
+def test_the_rejected_model_point_tables_break_the_rule_their_case_names():
+    """C2: the rejected example of ``invalid_model_point_table`` breaks reader rule 19, a further table without a
+    link; the tool's check of the tables an engine gives refuses it for that reason, and the same tables with the
+    link pass. The document itself passes its schema, which allows an empty list of links."""
+    example = case("invalid-model-point-table")
+    assert (example["expected"], example["level"], example["diagnostic"]) == (
+        "reject", "semantic", "invalid_model_point_table")
+    assert example["rules"] == ["run.md#model-point-tables"] and "rule 19" in example["shows"]
+    (document,) = example["documents"]
+    path = EXAMPLES / document["path"]
+    first, further = tables_of(path)
+    ids = [row[0] for row in first.rows]
+    with pytest.raises(UsageError, match="names no link to the first table"):
+        check_tables((first, further), ids, strict_json(path)["run_id"])
+    check_tables((first, dataclasses.replace(further, links=("model_point_id",))), ids, strict_json(path)["run_id"])
+    text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    assert ("No command of the tool reads a document of model point tables, so none applies rules 18 to 23 to one "
+            "or gives `invalid_model_point_table`") in text
+
+
+def test_the_example_of_rows_left_out_names_each_and_holds_none_of_them():
+    """REQ-24: the accepted example of ``left_out``, written by hand. Its tables pass reader rules 18 to 22 with the
+    two model points of its run; the entries stand by table and number and show rule 21, rule 22, both, a row of the
+    first table without an id, and a row of a further table; no id they name is an id of the file."""
+    example = case("model-points-left-out")
+    assert example["expected"] == "accept" and example["matrix_rows"] == ["model-point-tables"]
+    assert "run.md#model-point-tables" in example["rules"] and "A document of version 3.5." in example["shows"]
+    assert [entry["path"] for entry in example["documents"]] == ["model-points-left-out/model-points.json"]
+    document = strict_json(LEFT_OUT_EXAMPLE)
+    assert broken_table_rules(LEFT_OUT_EXAMPLE, ["MP-0001", "MP-0002"]) == set()
+    entries = document["left_out"]
+    names = [table["name"] for table in document["tables"]]
+    places = [(names.index(entry["table"]), entry["row"]) for entry in entries]
+    assert places == sorted(set(places))
+    assert {tuple(entry["rules"]) for entry in entries} == {(21,), (22,), (21, 22)}
+    assert all("model_point_id" not in entry for entry in entries if entry["table"] != names[0])
+    assert any("model_point_id" not in entry for entry in entries if entry["table"] == names[0])
+    first, further = tables_of(LEFT_OUT_EXAMPLE)
+    held = {row[0] for row in first.rows}
+    assert not held & {entry.get("model_point_id") for entry in entries}
+    # A point the run does not hold whose row breaks no rule is written, and so is a rider of a point left out.
+    assert "MP-0005" in held and {row[0] for row in further.rows} - held == {"MP-0003"}
+
+
+def test_the_pack_states_the_refusal_of_both_switches_on_a_walk_folder_of_1_0_or_2_0():
+    """A search under reuse_walk and target_only keeps a state of the walk by its target view, and a run response
+    of 1.0 or 2.0 admits no member target: the pack names the refusal in the section of the switch, under
+    the compatibility of versions, in the list of changes, and in the row of the code."""
+    localise, readme = (PACK / "localise.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
+    switch = " ".join(localise.split("\n### Target-only inner states\n")[1].split("\n### ")[0].split())
+    assert ("The switch may be combined with `reuse_walk`. Under both switches a walk folder that holds a state that "
+            "succeeded with a response of 1.0 or 2.0 is refused with `unsupported_version`, once the "
+            "[check against a walk](#check-against-a-walk) has accepted the folder and before a state is taken "
+            "from it; a refused search writes nothing. The search would take every state it needs from the walk "
+            "and keep a state of a "
+            "contribution by its target view, see below, which carries `target`; a run response of 1.0 or 2.0 has "
+            "no such member, so no view of it is a document of its version. The refusal does not depend on whether "
+            "the search would keep a comparison. With one of the two switches alone such a walk folder is read as "
+            "any other.") in switch
+    compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.4")[0].split())
+    assert ("A search under both switches, `reuse_walk` and `target_only`, refuses a walk folder with a state that "
+            "succeeded under 1.0 or 2.0 with `unsupported_version`, see "
+            "[localise.md](localise.md#target-only-inner-states); with one of the two switches alone it reads the "
+            "folder.") in compatibility
+    changes = " ".join(readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    assert ("- A search under both switches, `reuse_walk` and `target_only`, refuses a walk folder with a state that "
+            "succeeded under 1.0 or 2.0 with `unsupported_version`, see "
+            "[localise.md](localise.md#target-only-inner-states) and the row of the code under "
+            "[Diagnostics](#diagnostics): the target view of such a state would be a run response of 1.0 or 2.0 with "
+            "the member `target`, which these versions do not admit. 3.4 named no such case. The tool of 3.4 ended "
+            "such a search with an error that is no diagnostic when it kept the comparison of a contribution, and "
+            "wrote a search result when it kept none; a search of 3.5 is refused in both cases. - ") in changes
+    assert readme.split("| `unsupported_version` |")[1].split("\n")[0] == (
+        " The contract version is not one the reader implements, or a replay is asked for a run record of version "
+        "1.0, or a search under both switches, `reuse_walk` and `target_only`, is given a walk folder with a state "
+        "that succeeded under 1.0 or 2.0. |")
+    # The fact the refusal rests on: the closed run response of 1.0 and of 2.0 has no member target, that of 3.x has.
+    for folder, admits in (("v1", False), ("v2", False), ("v3", True)):
+        schema = json.loads((ROOT / "contracts" / folder / "schemas" / "run.schema.json").read_text("utf-8"))
+        succeeded = schema["$defs"]["run_response_succeeded"]
+        assert succeeded["additionalProperties"] is False and ("target" in succeeded["properties"]) is admits, folder
+
+
+def test_the_pack_states_the_rows_the_writer_leaves_out():
+    """REQ-21 to 23, 25: run.md states which rows the writer leaves out, that it names them, and each part of the
+    member; the behaviour matrix, the ordering, and the capability map name it; no reader rule does."""
+    section = (PACK / "run.md").read_text("utf-8").split("\n## Model point tables\n")[1]
+    flat = " ".join(section.split())
+    for named in ("The rows of the run's points are the rows of the first table whose id is a model point of the run's "
+                  "response, and the rows of a further table that belong to such a model point.",
+                  "Since 3.5 a writer leaves out the rows outside the run's points that break reader rule 21 or 22 "
+                  "below: - every row of a model point id that the first table holds more than once; - a row of the "
+                  "first table without a model point id; - a row of any table with a value of a `number` or a `date` "
+                  "column that rule 22 does not admit. It names each of them in `left_out` and writes every other row "
+                  "as the engine gives it.",
+                  "A row of a further table that breaks neither rule is written also when the row of the first table "
+                  "it belongs to is left out; it then belongs to no model point of the document, unless another row "
+                  "of the first table, one that is written, holds the same values in the columns of `links`.",
+                  "A row of the run's points is never left out",
+                  "a document of 3.4 holds neither `response` nor `left_out`",
+                  "rules 21 and 22 to the rows of the run's points, and it leaves out the other rows that break rule "
+                  "21 or 22", "its result does not name these rows", "No reader rule checks `left_out` beyond its "
+                  "schema"):
+        assert named in flat, named
+    rows = [line for line in section.splitlines() if line.startswith("| `")]
+    definition = load_schemas()["run.schema.json"]["$defs"]["left_out_row"]
+    for member in ("left_out", *definition["properties"]):
+        (row,) = [line for line in rows if line.startswith(f"| `{member}` |")]
+        assert member == "left_out" or "In an entry of `left_out`" in row, member
+    rules = flat.split("Reader rules: 18. ")[1].split(" A reader applies rule 23 ")[0]
+    assert "left_out" not in rules
+    readme = (PACK / "README.md").read_text("utf-8")
+    matrix = readme.split("| `model-point-tables` |")[1].split("\n")[0]
+    for named in ("The writer leaves out every row that belongs to no model point of the run and breaks reader rule 21 "
+                  "or 22: each row of an id that the first table repeats, a row of the first table without an id, and "
+                  "a row with a number or a date that is none.", "names each row left out in `left_out`"):
+        assert named in matrix, named
+    ordering = " ".join(readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
+    assert "the entries of `left_out` in the order of the tables, then by `row`" in ordering
+    capability = readme.split("| Model point tables |")[1].split("\n")[0]
+    assert "`model-points-left-out`" in capability
+
+
+@pytest.mark.parametrize("rule, name, old, new", [
+    (18, "riders.csv", "R-1", "R-9"),
+    (20, "riders.csv", "MP-0001,R-1,2026-01-01\n", "MP-0001,R-1\n"),
+    (20, "riders.csv", "rider,", "cover,"),
+    (21, "model_points.csv", "MP-0005,29,F\n", "MP-0005,29,F\nMP-0005,30,F\n"),
+    (21, "model_points.csv", "MP-0005,29,F\n", ",29,F\n"),
+    (21, "model_points.csv", "MP-0002,42,F\n", ""),
+    (22, "model_points.csv", "MP-0005,29,F\n", 'MP-0005,"1,5",F\n'),
+    (22, "riders.csv", "2025-07-01", "2025-02-30"),
+])
+def test_the_reader_of_the_tests_finds_each_broken_rule(tmp_path, rule, name, old, new):
+    """``conftest.broken_table_rules`` finds each of rules 18 to 22 on a copy of an example with that rule broken: the
+    tests that read the tool's documents with it would see a row that should have been left out."""
+    folder = tmp_path / "copy"
+    shutil.copytree(LEFT_OUT_EXAMPLE.parent, folder)
+    path, table = folder / "model-points.json", folder / name
+    content = table.read_text("utf-8")
+    assert content.count(old) == 1
+    table.write_text(content.replace(old, new), "utf-8")
+    if rule != 18:  # the document names the changed file
+        document = json.loads(path.read_text("utf-8"))
+        (entry,) = [entry for entry in document["tables"] if entry["data"]["path"] == name]
+        entry["data"]["sha256"] = hashlib.sha256(table.read_bytes()).hexdigest()
+        path.write_text(json.dumps(document), "utf-8")
+    assert broken_table_rules(path, ["MP-0001", "MP-0002"]) == {rule}
+    negative = EXAMPLES / "negative" / "invalid-model-point-table" / "model-points.json"
+    assert broken_table_rules(negative, ["MP-0001", "MP-0002", "MP-0003"]) == {19}
+
+
+def test_the_response_of_the_model_point_tables_is_the_run_they_repeat():
+    """Reader rule 23 of run.md, since 3.5: the response that ``response`` names has the ``stage`` of the document,
+    otherwise ``stage_mismatch``, checked first, and the outcome ``succeeded`` and the ``run_id``, ``release``, and
+    ``changes`` of the document, otherwise ``response_mismatch``; a reader applies it after rule 18 and before rules
+    19 to 22. No command of the tool applies it. Every example that holds ``response`` keeps it."""
+    run_text = " ".join((PACK / "run.md").read_text("utf-8").split())
+    rule = run_text.split(" 23. ")[1].split(" A reader applies rule 23 ")[0]
+    for named in ("`response`", "of the `stage` of the document with the outcome `succeeded`",
+                  "its `run_id`, `release`, and `changes` are those of the document"):
+        assert named in rule, named
+    assert ("A reader applies rule 23 after rule 18 and before rules 19 to 22, since rule 21 reads the response. "
+            "It rejects a document that breaks rule 18 with `artifact_missing` or `artifact_hash_mismatch`; one that "
+            "breaks rule 23 with `stage_mismatch` when the response names another stage, which it checks first, and "
+            "otherwise with `response_mismatch`") in run_text
+    readme = (PACK / "README.md").read_text("utf-8")
+    row = readme.split("| `response_mismatch` |")[1].split("\n")[0]
+    assert ("by rule 23 of [run.md](run.md#model-point-tables), which no command of the tool applies, a document of "
+            "model point tables names in `response` a response") in row
+    assert "`stage`" not in row.split("rule 23")[1]
+    matrix = readme.split("| `model-point-tables` |")[1].split("\n")[0]
+    assert "another stage than the document gives `stage_mismatch`" in matrix and "`response_mismatch`" in matrix
+    held = []
+    for example in cases():
+        for listed in example["documents"]:
+            path = EXAMPLES / listed["path"]
+            try:
+                document = json.loads(path.read_text("utf-8"))
+            except ValueError:  # a case whose file is no JSON holds no model point tables
+                continue
+            if not isinstance(document, dict) or document.get("document") != "model_point_tables" \
+                    or "response" not in document:
+                continue
+            document = strict_json(path)
+            response = strict_json(path.parent / document["response"]["path"])
+            assert response["document"] == "run_response" and response["outcome"] == "succeeded", path
+            for member in ("stage", "run_id", "release", "changes"):
+                assert response[member] == document[member], (path, member)
+            held.append(listed["path"])
+    assert set(held) == {"reference/full-run.model-points.json"}
+
+
+def test_the_element_example_is_a_manifest_of_the_elements_of_one_revision():
+    """C8: the example of the revision-element profile splits the second revision of the derived example into one
+    element per hunk, in the order of their paths, each with the class of its path, an id of the revision, the
+    path, and its number, and a description that names the path and the lines and quotes no line."""
+    manifest = strict_json(EXAMPLES / "reference" / "changes.elements.json")
+    revision = derived_manifest()["changes"][1]
+    before = derived_manifest()["changes"][0]["id"]
+    assert manifest["contract_version"] == "3.5" and "history" not in manifest
+    assert manifest["manifest_id"] == f"elements-{before}-{revision['id']}"
+    changes = manifest["changes"]
+    assert [change["realisation"]["path"] for change in changes] == sorted(change["realisation"]["path"]
+                                                                          for change in changes)
+    assert sorted(change["class"] for change in changes) == sorted(revision["class"])
+    for change in changes:
+        realisation = change["realisation"]
+        assert realisation["type"] == "revision_element" and realisation["revision"] == revision["id"]
+        assert change["id"] == f"{revision['id']}:{realisation['path']}:1"
+        assert change["description"].startswith(f"{realisation['path']}: lines ")
+        assert change["prerequisites"] == change["conflicts"] == []
+    assert not list(validator("changes.schema.json").iter_errors(manifest))
+    # The closed shape of 3.5 refuses a further member of an element.
+    changes[0]["realisation"]["note"] = "x"
+    assert list(validator("changes.schema.json").iter_errors(manifest))
+
+
+# --- the consistency of the pack ----------------------------------------------------
+#
+# Each check is a function of a pack folder and, for the codes, the folder of the package, so that it runs on the
+# published pack, where it finds nothing, and on a copy with one item injected, where it finds that item.
+
+
+def index_cases(pack: Path) -> list[dict]:
+    return json.loads((pack / "examples" / "index.json").read_text("utf-8"))["cases"]
+
+
+def diagnostic_codes(pack: Path) -> list[str]:
+    """The codes of the table of the section Diagnostics of the pack's README."""
+    table = (pack / "README.md").read_text("utf-8").split("\n## Diagnostics\n")[1].split("\n## ")[0]
+    return re.findall(r"^\| `([a-z][a-z0-9_]*)` \|", table, re.MULTILINE)
+
+
+def given_codes(package: Path) -> set[str]:
+    """Every text constant of every module below ``package``, the engines included."""
+    found = set()
+    for path in sorted(package.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"), filename=str(path))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.add(node.value)
+    return found
+
+
+def unbacked_codes(pack: Path, package: Path) -> list[str]:
+    """The diagnostic codes that no module of the package gives and no case that is not accepted names."""
+    shown = {example.get("diagnostic") for example in index_cases(pack) if example["expected"] != "accept"}
+    given = given_codes(package)
+    return [code for code in diagnostic_codes(pack) if code not in given and code not in shown]
+
+
+def document_types(pack: Path) -> list[str]:
+    """The ``const`` and ``enum`` values of every member ``document`` of the schemas of the pack."""
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            member = (node.get("properties") or {}).get("document") if isinstance(node.get("properties"), dict) \
+                else None
+            if isinstance(member, dict):
+                found.extend([member["const"]] if "const" in member else member.get("enum", []))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for path in sorted((pack / "schemas").glob("*.schema.json")):
+        walk(json.loads(path.read_text("utf-8")))
+    return list(dict.fromkeys(found))
+
+
+def types_without_example(pack: Path) -> list[str]:
+    """The document types of the schemas of which no case lists a document."""
+    shown = set()
+    for example in index_cases(pack):
+        for document in example["documents"]:
+            try:
+                value = json.loads((pack / "examples" / document["path"]).read_text("utf-8"))
+            except ValueError:  # a case whose file is no JSON shows no type
+                continue
+            if isinstance(value, dict):
+                shown.add(value.get("document"))
+    return [name for name in document_types(pack) if name not in shown]
+
+
+def profiles_without_example(pack: Path) -> list[str]:
+    """The realisation profiles of the changes contract, its headings ``## ... profile``, whose section no case
+    cites in its rules."""
+    text = (pack / "changes.md").read_text("utf-8")
+    cited = {rule.partition("#")[2] for example in index_cases(pack) for rule in example["rules"]
+             if rule.startswith("changes.md#")}
+    return [heading for heading in re.findall(r"^## (.+ profile)$", text, re.MULTILINE)
+            if not anchors(f"## {heading}") <= cited]
+
+
+def test_every_code_type_and_profile_of_the_pack_is_backed():
+    """Every diagnostic code has a module of the package that gives it or a case that is not accepted, every
+    document type of the schemas a listed document, and every realisation profile a case that cites it."""
+    assert len(diagnostic_codes(PACK)) >= 40 and "invalid_model_point_table" in diagnostic_codes(PACK)
+    assert unbacked_codes(PACK, PACKAGE) == []
+    assert set(document_types(PACK)) == {
+        "run_request", "run_response", "model_point_tables", "change_manifest", "compare_request", "compare_result",
+        "signature_table", "breakdown_result", "walk_result", "search_result", "isolation_result", "element_order",
+        "run_record"}
+    assert types_without_example(PACK) == []
+    assert len(re.findall(r"^## (.+ profile)$", (PACK / "changes.md").read_text("utf-8"), re.MULTILINE)) == 3
+    assert profiles_without_example(PACK) == []
+
+
+def pack_copy(tmp_path: Path) -> Path:
+    copy = tmp_path / "v3"
+    shutil.copytree(PACK, copy)
+    return copy
+
+
+def test_the_pack_test_finds_a_code_without_reader_or_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    readme = pack / "README.md"
+    row = "| `walk_mismatch` |"
+    text = readme.read_text("utf-8")
+    end = text.index("\n", text.index(row))
+    readme.write_text(text[:end] + "\n| `invented_code` | No module gives it and no case names it. |" + text[end:],
+                      "utf-8")
+    assert unbacked_codes(pack, PACKAGE) == ["invented_code"]
+    # The rejected example is what backs invalid_model_point_table: without its case the code is found.
+    index = pack / "examples" / "index.json"
+    data = json.loads(index.read_text("utf-8"))
+    data["cases"] = [example for example in data["cases"] if example["id"] != "invalid-model-point-table"]
+    index.write_text(json.dumps(data), "utf-8")
+    assert unbacked_codes(pack, PACKAGE) == ["invalid_model_point_table", "invented_code"]
+
+
+def test_the_pack_test_finds_a_document_type_without_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    schema = pack / "schemas" / "compare.schema.json"
+    data = json.loads(schema.read_text("utf-8"))
+    data["$defs"]["invented_result"] = {"type": "object", "additionalProperties": False,
+                                        "properties": {"document": {"const": "invented_result"}}}
+    schema.write_text(json.dumps(data), "utf-8")
+    assert types_without_example(pack) == ["invented_result"]
+
+
+def test_the_pack_test_finds_a_profile_without_example(tmp_path):
+    pack = pack_copy(tmp_path)
+    changes = pack / "changes.md"
+    changes.write_text(changes.read_text("utf-8") + "\n## Invented profile\n\nA profile no case shows.\n", "utf-8")
+    assert profiles_without_example(pack) == ["Invented profile"]
+    # The element example is what shows the revision-element profile: without its case the profile is found.
+    index = pack / "examples" / "index.json"
+    data = json.loads(index.read_text("utf-8"))
+    data["cases"] = [example for example in data["cases"] if example["id"] != "element-manifest"]
+    index.write_text(json.dumps(data), "utf-8")
+    assert profiles_without_example(pack) == ["Revision-element profile", "Invented profile"]
 
 
 # --- index --------------------------------------------------------------------------
@@ -805,9 +1712,10 @@ def test_readme_capability_map_names_existing_cases_and_sections():
     rows = [line for line in table.splitlines() if line.startswith("| ") and "---" not in line][1:]
     assert [row.split("|")[1].strip() for row in rows] == [
         "Stage identity", "Subset runs", "Per-model-point export", "Parameter diff", "Signature table",
-        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown"]
-    assert f"{['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][len(rows)]} " \
-        "capabilities must be" in readme
+        "Derived manifest", "Walk", "Search", "Model point tables", "Breakdown", "Elements of a revision", "Isolation"]
+    numbers = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven',
+               'Twelve']
+    assert f"{numbers[len(rows)]} capabilities must be" in readme
     sections = {name: anchors((PACK / name).read_text("utf-8")) for name in TEXT_FILES}
     for row in rows:
         _, _, specified, examples, _ = row.split("|")
@@ -879,12 +1787,12 @@ def test_each_version_has_its_own_schemas():
         for other in versions:
             if other != version:
                 assert list(validator("run.schema.json", other).iter_errors(request)), (version, other)
-    # Versions 3.1 to 3.4 are minor versions of the pack of 3.0: its schemas read all five, the earlier
+    # Versions 3.1 to 3.5 are minor versions of the pack of 3.0: its schemas read all six, the earlier
     # packs none.
-    for minor in ("3.1", "3.2", "3.3", "3.4"):
+    for minor in ("3.1", "3.2", "3.3", "3.4", "3.5"):
         request = {**strict_json(ROOT / "contracts" / "v3" / "examples" / "reference" / "full-run.request.json"),
                    "contract_version": minor}
-        for reader in ("3.0", "3.1", "3.2", "3.3", "3.4"):
+        for reader in ("3.0", "3.1", "3.2", "3.3", "3.4", "3.5"):
             assert not list(validator("run.schema.json", reader).iter_errors(request)), (minor, reader)
         for other in ("1.0", "2.0"):
             assert list(validator("run.schema.json", other).iter_errors(request)), (minor, other)
@@ -989,10 +1897,11 @@ def test_export_numbers_follow_the_csv_profile(case_id):
 
 @pytest.mark.parametrize("case_id", [c["id"] for c in cases() if c["expected"] == "accept"])
 def test_accepted_exports_agree_with_their_responses(case_id):
-    """The valid bundles are internally consistent; this is a check of the examples only."""
+    """The valid bundles are internally consistent; this is a check of the examples only. A response of a run that
+    did not succeed, such as a subset run of the example of an isolation, holds no export."""
     for document in case(case_id)["documents"]:
         response = json.loads((EXAMPLES / document["path"]).read_text("utf-8"))
-        if response.get("document") != "run_response":
+        if response.get("document") != "run_response" or response["outcome"] != "succeeded":
             continue
         path = (EXAMPLES / document["path"]).parent / response["export"]["artifact"]["path"]
         rows = export_rows(path)
@@ -1028,7 +1937,7 @@ def test_every_response_declares_domain_quantities_in_domain_order():
             continue
         for document in example["documents"]:
             response = json.loads((EXAMPLES / document["path"]).read_text("utf-8"))
-            if response.get("document") != "run_response":
+            if response.get("document") != "run_response" or response["outcome"] != "succeeded":
                 continue
             names = [q["name"] for q in response["quantities"]]
             assert names and set(names) <= set(domain), document["path"]
@@ -1152,6 +2061,9 @@ def test_there_is_no_general_tolerance(tolerance):
 
 
 def test_contract_pack_names_no_engine_or_language():
+    """No file of the pack names the engine of the tool or its language by these names. The example of an isolation,
+    computed by the reference model, keeps the paths of the model's files, the log message of its revision, and the
+    message of a failed model point, and names its engine version by a neutral value (contracts/v3/README.md)."""
     files = [p for p in (ROOT / "contracts").rglob("*") if p.is_file()]
     assert len(files) > 50
     for path in files:

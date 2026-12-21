@@ -16,6 +16,7 @@
         --walk runs/walk --output runs/search
     uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
         --label before --output runs/elements.json
+    uv run python -m degelmann.deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate
     uv run python -m degelmann.deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points
     uv run python -m degelmann.deltarecon breakdown runs/regression-n/compare.run-record.json \\
         --output runs/regression-n.breakdown.json
@@ -44,9 +45,9 @@ and the repeated run, and writes ``replay-compare.request.json``,
 compared, and ``replay-record.json``. A recorded run with the outcome ``error`` is
 repeated and its response compared byte for byte, apart from ``contract_version`` and
 ``domain_reference`` for a run recorded under 2.0, 3.0, or 3.1 and apart from ``contract_version`` for
-one recorded under 3.2 or 3.3; nothing else is compared. The record must name one of the present engine
+one recorded under 3.2, 3.3, or 3.4; nothing else is compared. The record must name one of the present engine
 versions, and the replay repeats the run on the computation path it names. A run record written under
-contract version 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is replayed; one written
+contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, or 3.5 is replayed; one written
 under 1.0 is rejected with ``unsupported_version``.
 
 ``compare`` compares the two runs a compare request names and writes
@@ -76,13 +77,25 @@ older revision to the newer one on the selection of both records into the new fo
 ``--output``, checks state 0 against the older and the last state against the newer
 record, and writes ``walk.result.json``: per revision and quantity whether the revision
 contributes, the exact sum of the differences and of their absolute values, and the
-signature row. It prints one line per step and every finding. Records of different
+signature row. It prints one line per step and every finding. A kind of reference the engine
+can hold and that both records name alike is held at the older release for every state: the result
+names it with ``not_shown``, the revisions that touch a path of its classes, and the command prints
+``held: <kind>; the effect on it of <n> revisions is not shown`` (``1 revision``). Where the engine offers the
+optional operation ``stage_classes``, the command asks it once, before the first run, which
+revisions change a path the stage uses; each held kind then names in ``not_shown_for_stage`` the
+revisions of ``not_shown`` that change such a path of its classes, also when there is none, and
+its line ends with ``; <m> of them change a path the stage uses`` (``1 of them changes``). An
+answer that names a revision outside the history, a class the history does not give for a
+revision, or that has another form, and an engine that fails while it answers, are usage errors:
+nothing runs and nothing is written. Records of different
 selections, references that do not fit the history, and the refusals of ``derive`` are
 rejected with their diagnostic code, and nothing is written.
 
 ``search`` reads the same two records and makes the same checks as ``walk``, but runs only
 the states it needs: state 0 and the last state, checked against the two records, and then
-the states that halve the history for a target into the new folder ``--output``. The target
+the states that halve the history for a target into the new folder ``--output``. It holds the
+kinds a walk holds, names and prints them as ``walk`` does, and asks an engine that offers
+``stage_classes`` in the same way, before it reads its target or a walk folder. The target
 is every coordinate, or the quantities ``--quantity NAME`` (repeatable) names in the periods
 ``--periods FIRST-LAST`` (inclusive, counted from the valuation date); a list that names every
 quantity, without periods, is every coordinate. It writes ``search.result.json``: the contributions per
@@ -92,10 +105,15 @@ With ``--walk FOLDER``, a walk folder of the same two records, it copies the wal
 ``walk/`` and names the contributions it missed. A search does not see contributions that
 cancel within one interval. A walk that does not attribute every revision or does not fit the
 search is refused with ``walk_not_attributed`` or ``walk_mismatch``, also a walk folder one of whose
-states names a target, and nothing is written;
+states names a target, and one that names, in ``not_shown_for_stage`` of a held kind, other
+revisions than the search does, and nothing is written; a walk folder written without that member,
+or read on an engine that does not offer ``stage_classes``, fits when the held kinds agree in their
+other members, and the search result names the member as the present engine gives it;
 an unknown quantity or an empty period range is a usage error. ``--reuse-walk`` (with ``--walk``
 only) takes every state the search needs from the copied walk instead of running it, with the
 same findings; a reused state is no run, and the result and the run record name the switch.
+Together with ``--target-only`` it refuses a walk folder with a state that succeeded under contract
+version 1.0 or 2.0 with ``unsupported_version``, since no target view of such a state is a document.
 ``--target-only`` (only with a narrowed target: ``--quantity`` for a proper subset of the
 quantities, or ``--periods``) runs every inner state the search runs
 itself on the target alone, without the model checks; state 0 and the last state stay full runs.
@@ -119,11 +137,52 @@ rejected with ``unknown_reference``; a revision that yields no element, a path w
 character, an added file that takes the place of a path left out, and an engine that does not
 offer the split are usage errors; nothing is written then.
 
+``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
+``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
+1-minimal set of its elements that alone reproduces the step of the walk or the contribution of the search that
+carries it. The elements are those ``elements`` cuts; ``ddmin`` searches them over the files, then over the
+groups of the elements of one file that share an identifier, then over the elements. ``--order FILE`` names an
+order file, a document ``element_order`` of groups of element ids: ``ddmin`` then searches its groups, in its
+order, the elements it does not name each a group of its own after them, and then the elements; the file is
+copied as ``order.json``. An order file that breaks the JSON profile, its version, or its schema is rejected with
+its diagnostic, one that names an id that is no element of the revision, or one id twice, with
+``invalid_order``. Each subset is a full run of the state before the revision on the selection and the
+computation path of the folder's states, judged against the state after under the folder's tolerance profile,
+on every coordinate of a walk or on the target of a search. The states before and after are taken from the
+folder; a kind the folder holds is taken from the older record, and the elements of its classes are left out and
+named. It writes into the new folder ``--output`` a copy of the folder in ``walk/`` or ``search/``,
+``elements.json``, ``run-<n>/`` per subset run, the comparison of every subset run that succeeded with the state
+after (under the switch ``target_only`` of a search on the target, a full run through its target view
+``run-<n>.target/`` or ``<state>.target/``), ``wall-times.csv``, ``isolate.result.json``, and
+``isolate.run-record.json``. It prints a summary line with the number of selected and of all elements and the
+number of subset runs, then the walk or search id with the step or contribution and its revision, the number of
+searched elements, the held kinds with the ids of the elements left out, the number of units of each level, each
+run with its number of elements, its outcome, and whether it reproduces, the selected ids, the counts of the
+runs, and the path of the result; neither what it prints nor the isolation result holds a line of a file or a
+token the grouping read. The copies of the two records in the folder are refused as ``walk`` refuses its
+records. A walk folder that does not fit is refused with ``walk_mismatch`` or ``walk_not_attributed``, a search
+folder with ``search_mismatch``, a revision no step or contribution carries with ``revision_not_carried`` (a
+revision inside an interval of a search whose ends agree on the target or that the search did not resolve and
+every revision of a search that stopped among them), also a name that is no revision of the manifest, one carried
+with others with ``several_revisions``, and a step that contributes to nothing with ``no_deviation``. A folder
+that is neither a walk nor a search folder, an empty ``--revision``, a prefix of several revisions, an isolation
+in which every element of the revision is of the classes of held kinds, a missing order file, and an engine that
+does not split a revision are usage errors. Nothing is written then.
+
 ``model-points`` reads the record of a succeeded run and writes the model point tables of the state
 the run read (the release, the enabled changes of every type, and the held kinds) into the new folder
-``--output``: one CSV file per table, ``<table>.csv``, and ``model-points.json``, which names each
-table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
+``--output``: one CSV file per table, ``<table>.csv``, a copy of the run's response under the name its
+record gives it, and ``model-points.json``, which names the copy with its SHA-256 in ``response``, and
+each table, its file with its SHA-256, its columns with the kind the engine declares (``category``,
 ``number``, ``date``, or ``key``), and the key columns by which a further table links to the first.
+A row that belongs to no model point of the run is left out when it breaks reader rule 21 or 22 of
+``contracts/v3/run.md``: every row of an id that the first table repeats, a row of the first table
+without an id, and a row with a number or a date that is none. The document names each such row in
+``left_out`` by its table, its number among the rows the engine gives, counted from 1, the rules it
+breaks, and the model point id of a row of the first table that has one; it has no such member when no
+row is left out. The command prints per table the number of rows written and, when rows of it are left
+out, their number.
+A response named ``model-points.json`` or as the file of a table is a usage error.
 A value is text as it stands in the source, and an empty field is a missing value. The tables come
 from the optional engine operation ``model_point_tables``; no model point is projected, and the
 release of any engine version is read. The same record gives the same bytes.
@@ -135,26 +194,37 @@ group of quantities that deviate for the same model points, the attributes of th
 number of compared model points that have a value of the deviating ones (a category value, or a value
 in the range of a number or a date, or no value when a deviating point has none), the fewest first;
 an attribute every compared point has such a value of is left out. It also names the attributes whose
-value differs between the two sides, and breaks the added and the removed model points down over the
-points of the newer and the older side. ``--attribute NAME`` adds, per group and per value of that
-attribute, the compared points, the deviating ones, and per quantity the sum of right minus left over
-the deviation file. It prints the breakdown and states counts, values, and ranges only. The same
+value differs between the two sides, where a column that is an attribute of two kinds on the two
+sides counts as an attribute that each side has alone and so gives two entries, and a column that is
+a key column on one side only is an attribute of the other side alone and gives one entry; and it
+breaks the added and the removed model points down over the points of the newer and the older side.
+``--attribute NAME`` adds, per group and per value of that attribute, the compared points, the
+deviating ones, and per quantity the sum of right minus left over the deviation file. It prints the
+breakdown and states counts, values, and ranges only. From the tables of each side it leaves out the
+rows that ``model-points`` leaves out for the run of that side, and it prints after the breakdown one
+line with their number per side that has such rows; the breakdown result does not name them. The same
 comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (such as a table name
-that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link that
-is no text, a column without a declared kind, a first column that is not a key, a model point id of
-the run missing from the first table or held twice, a link column the first table lacks, a number or
-date that is not one), the record of another procedure, a comparison without the outcome
-``compared``, a request or a compare result that does not sit beside the record of the comparison,
-and an attribute that the older side does not have, that is a key column, or that two tables have
-and that is given without its table are usage errors; a record or a document that breaks a reader
-rule is rejected with its diagnostic, among them a compare record whose release identities are not
-those of the two compared responses, left and right in this order (``request_mismatch``), and a
-listed document of another stage, the signature table included (``stage_mismatch``). Nothing is
-written then.
+that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link
+that is no text, a column without a declared kind, a first column that is not a key, a model point
+id of the run missing from the first table or held twice, a link column the first table lacks, a
+number or date that is not one in a row of a model point of the run), the record of another
+procedure or a compare record whose own outcome is not ``compared``, a request or a compare result
+that does not sit beside the record of the comparison, and an attribute that the older side does not
+have, that is a key column, or that two tables have and that is given without its table are usage
+errors; a record or a document that breaks a reader rule is rejected with its diagnostic, among them
+a response the request names that is missing or altered (``artifact_missing``,
+``artifact_hash_mismatch``), a compare record whose release identities are not those of the two
+compared responses, left and right in this order (``request_mismatch``), a listed document or a
+response of another stage, the signature table included (``stage_mismatch``), a compare result
+without the outcome ``compared`` or with another compare id than the request, or a deviation file
+other than the result names (``result_mismatch``), a response that is not the succeeded run the
+result names for its side (``response_mismatch``), and a deviating model point that not both
+responses name (``uncompared_model_point``), found before the engine is asked for a table. Nothing
+is written then.
 
-``run``, ``replay``, ``regression``, ``walk``, and ``search`` project the model points of each
+``run``, ``replay``, ``regression``, ``walk``, ``search``, and ``isolate`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
 computes with single-threaded BLAS. The count changes no byte of any document and is not
@@ -180,7 +250,7 @@ with ``de`` or ``German``, else English. It exits with 0 when every step has its
 1 when one has another (the demo prints the output of that step and stops), 2 when the folder
 exists already, and 130 when it is interrupted.
 
-``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, ``elements``,
+``request``, ``run``, ``replay``, ``regression``, ``derive``, ``walk``, ``search``, ``elements``, ``isolate``,
 ``model-points``, and ``breakdown`` load the engine class ``--engine MODULE:CLASS`` names, else the one the environment
 variable ``DELTARECON_ENGINE`` names, else
 ``degelmann.deltarecon.engines.reference_model:ReferenceModel``, the reference model.
@@ -197,7 +267,8 @@ protocol or abstract class, a class that cannot be called with the worker count,
 that is not a folder are usage errors. ``compare`` and ``quickstart`` take no such option, and
 ``compare`` loads no engine. ``quickstart`` always computes with the reference model: it runs each
 command with ``--engine`` and the reference model, which it does not show. ``replay``,
-``regression``, ``walk``, and ``search`` refuse, before anything runs, a record whose response names
+``regression``, ``walk``, ``search``, and ``isolate`` (for the copies of the two records in its folder) refuse,
+before anything runs, a record whose response names
 another domain reference than the engine declares for its stage with ``domain_reference_mismatch``,
 and a record written before contract version 3.2, whose response names no domain reference, of a
 stage other than ``liability_cashflow`` with ``unsupported_stage``. ``compare`` takes the stage, the
@@ -223,20 +294,24 @@ directory; neither the option nor the variable moves them.
 Exit status: 0 for a succeeded run, a reproduced replay, a comparison or a regression run
 without deviation, a written request, a written manifest, written model point tables, a written
 breakdown, or a walk that attributes every
-revision, also with findings of intermediate states, or a search whose two ends ran and are
-reproduced, also with missed contributions; 1 for a failed or rejected
+revision, also with findings of intermediate states, a search whose two ends ran and are
+reproduced, also with missed contributions, or an isolation that selects a set; 1 for a failed or rejected
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
 comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
 manifest that cannot be derived, a revision without a state before it, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
-search that is refused or stops, a request or a split of a stage the engine does not declare,
+search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
+that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
 cannot start, for example because an output exists already, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a revision yields
-no element, the history of the clone is cut off, or the engine does not give model point tables or
-gives faulty ones.
+no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
+of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
+exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
+model point tables or gives faulty ones, or the engine gives a faulty answer of ``stage_classes`` to a walk or a
+search that holds a kind.
 """
 from __future__ import annotations
 
@@ -244,6 +319,7 @@ import argparse
 import inspect
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 from . import quickstart
@@ -252,8 +328,9 @@ from .documents import Rejection
 from .compare import CompareResult, compare
 from .derive import derive, derive_elements
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
+from .isolate import isolate
 from .search import TARGET_ONLY, search
-from .walk import walk
+from .walk import NOT_SHOWN_FOR_STAGE, walk
 from .regression import read_regression_input, regression
 from .protocol import UsageError
 from .replay import replay
@@ -533,10 +610,13 @@ def command_model_points(args) -> int:
         return 1
     document = result.document
     tables = document["tables"]
+    left_out = Counter(entry["table"] for entry in document.get("left_out", ()))
     say(f"model-points: {len(tables)} table{'' if len(tables) == 1 else 's'} of the run {document['run_id']}")
     for table in tables:
+        name = table["name"]
+        left = f", {left_out[name]} left out" if left_out[name] else ""
         links = f", linked by {', '.join(table['links'])}" if table["links"] else ""
-        say(f"  {table['name']}: {result.rows[table['name']]} rows, {len(table['columns'])} columns{links}")
+        say(f"  {name}: {result.rows[name]} rows{left}, {len(table['columns'])} columns{links}")
     print(f"model point tables: {os.path.relpath(result.document_path)}")
     return 0
 
@@ -552,12 +632,27 @@ def command_breakdown(args) -> int:
         return 1
     for line in render(result.document, result.name):
         say(line)
+    for side, count in result.left_out.items():
+        if count:
+            say(f"model point tables of the {side} side: {count} row{'' if count == 1 else 's'} left out")
     print(f"breakdown: {os.path.relpath(result.path)}")
     return 0
 
 
 def _number(value) -> str:
     return "not finite" if value is None else f"{value:.12g}"
+
+
+def held_line(held: dict) -> str:
+    """The line of a held kind of a walk or a search result, which counts one revision in the singular; where the
+    engine named the revisions that change a path the stage uses, the line ends with their count."""
+    hidden = len(held["not_shown"])
+    counted = "1 revision" if hidden == 1 else f"{hidden} revisions"
+    line = f"held: {held['kind']}; the effect on it of {counted} is not shown"
+    if NOT_SHOWN_FOR_STAGE in held:
+        count = len(held[NOT_SHOWN_FOR_STAGE])
+        line += f"; {count} of them {'changes' if count == 1 else 'change'} a path the stage uses"
+    return line
 
 
 def command_walk(args) -> int:
@@ -575,7 +670,7 @@ def command_walk(args) -> int:
     say(f"state {ends['zero']['state']} against the older record: {ends['zero']['outcome'].replace('_', ' ')}")
     say(f"state {ends['n']['state']} against the newer record: {ends['n']['outcome'].replace('_', ' ')}")
     for held in result["held"]:
-        say(f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown")
+        say(held_line(held))
     kinds = [entry["kind"] for entry in result["remainder"]]
     say(f"remainder: {', '.join(kinds) if kinds else 'none'}")
     for step in result["steps"]:
@@ -634,7 +729,7 @@ def command_search(args) -> int:
         else:
             say("inner states: none run on the target")
     for held in result["held"]:
-        say(f"held: {held['kind']}; the effect on it of {len(held['not_shown'])} revisions is not shown")
+        say(held_line(held))
     say(f"intervals judged: {len(result['intervals'])}")
     for entry in result["contributions"]:
         say(f"contribution from state {entry['from_state']} to {entry['to_state']}: {', '.join(entry['revisions'])}")
@@ -655,6 +750,49 @@ def command_search(args) -> int:
             say(f"  missed: {entry['revision']} {entry['quantity']}")
     say(f"search result: {os.path.relpath(done.result_path)}")
     return 0 if done.searched else 1
+
+
+OUTCOME_WORDS = {"succeeded": "succeeded", "rejected": "does not apply", "failed": "fails in the core",
+                 "error": "fails in the core"}
+
+
+def command_isolate(args) -> int:
+    try:
+        done = isolate(Path(args.folder), args.revision, Path(args.output), state_engine(args), args.repositories,
+                       Path(args.order) if args.order is not None else None)
+    except Rejection as rejection:  # refused before the first run; nothing is written
+        print("isolate: rejected")
+        print_diagnostic(rejection.diagnostic())
+        return 1
+    result = done.result
+    step = result["step"]
+    # Ids only: an element id names its revision, its path, and its number, and no line of a file.
+    say(f"isolate: {len(result['selected'])} of {len(result['elements'])} elements selected; "
+        f"{len(result['runs'])} subsets run")
+    procedure, part = ("walk", "step") if "walk" in result else ("search", "contribution")
+    say(f"{procedure} {result[procedure][f'{procedure}_id']}, {part} from state {step['from_state']} to state "
+        f"{step['to_state']}: {step['revision']}")
+    left_out = sum(len(entry["elements"]) for entry in result["held"])
+    say(f"elements: {len(result['elements']) - left_out} searched")
+    for entry in result["held"]:
+        say(f"held: {entry['kind']}; {len(entry['elements'])} elements left out")
+        for element in entry["elements"]:
+            say(f"  {element}")
+    for number, level in enumerate(result["levels"], start=1):
+        count = len(level["units"])
+        say(f"level {number}: {count} unit{'' if count == 1 else 's'}")
+    for entry in result["runs"]:
+        count = len(entry["elements"])
+        say(f"run {entry['run']}: {count} element{'' if count == 1 else 's'}, {OUTCOME_WORDS[entry['outcome']]}, "
+            f"{'reproduces' if entry['reproduces'] else 'does not reproduce'}")
+    say("selected:")
+    for element in result["selected"]:
+        say(f"  {element}")
+    counts = result["counts"]
+    say(f"runs: {counts['succeeded']} succeeded, {counts['does_not_apply']} do not apply, "
+        f"{counts['fails_in_core']} fail in the core")
+    say(f"isolation result: {os.path.relpath(done.result_path)}")
+    return 0
 
 
 def command_quickstart(args) -> int:
@@ -770,6 +908,19 @@ def main(argv: list[str] | None = None) -> int:
                              "needs a narrowed target: --quantity for a proper subset of the quantities, or --periods")
     halver.set_defaults(handler=command_search)
 
+    isolator = commands.add_parser("isolate", help="search one revision of a walk step or a search contribution for "
+                                                   "a 1-minimal set of its elements that reproduces it")
+    isolator.add_argument("folder", help="a walk folder or a search folder")
+    isolator.add_argument("--revision", required=True, metavar="REVISION",
+                          help="the revision, by its full identifier or a prefix that names one revision of the "
+                               "manifest of the folder")
+    isolator.add_argument("--order", metavar="FILE",
+                          help="an order file, a document element_order: groups of the elements of the revision by "
+                               "id, which the search takes as its first level in their order; without it the files, "
+                               "then the groups of the elements of one file that share an identifier")
+    isolator.add_argument("--output", required=True, help="the folder to write; it must not exist")
+    isolator.set_defaults(handler=command_isolate)
+
     guided = commands.add_parser("quickstart", help="the guided quick start: run and explain the quick start "
                                                     "step by step")
     guided.add_argument("--no-pause", action="store_true", help="do not wait for Enter before each step")
@@ -782,12 +933,12 @@ def main(argv: list[str] | None = None) -> int:
                              help="tolerance profile, JSON in the form of the tolerance member of a "
                                   "compare request; without it the comparison is exact")
 
-    for command in (run, again, regress, stepper, halver):
+    for command in (run, again, regress, stepper, halver, isolator):
         command.add_argument("--workers", type=worker_option, metavar="N",
                              help="the number of worker processes that project the model points of a "
                                   f"state (default: {WORKERS_VARIABLE}, else one per processor)")
 
-    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, isolator):
         command.add_argument("--engine", metavar="MODULE:CLASS",
                              help="the engine class to load (default: the one "
                                   f"{ENGINE_VARIABLE} names, else the reference model)")
@@ -804,7 +955,8 @@ def main(argv: list[str] | None = None) -> int:
                                   "release names: export, through the modelx export of the model (default), "
                                   "or modelx, through modelx itself; a run never falls back to the other")
 
-    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, guided):
+    for command in (request, run, again, regress, history, splitter, tabler, breaker, stepper, halver, isolator,
+                    guided):
         command.add_argument("--repositories", metavar="DIR",
                              help="folder that holds what the engine restores a release from; for the "
                                   "reference model, the folder that holds the clone of the reference model "

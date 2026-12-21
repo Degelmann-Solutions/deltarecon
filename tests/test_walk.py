@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from degelmann.deltarecon.__main__ import main
+from degelmann.deltarecon.__main__ import held_line, main
 from degelmann.deltarecon.derive import derive
 from degelmann.deltarecon.documents import (RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes, read_document,
                                   schema_errors, sha256_file)
@@ -27,10 +27,13 @@ from degelmann.deltarecon.run import History, UsageError, run_request
 from degelmann.deltarecon.search import search
 from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 
-from conftest import (LAPSE_TABLE, MODEL_CODE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE,
-                      START, ROOT, StubEngine, TwoStages, WalkStub, build, change, cli, clone_state, commit,
-                      export_coordinates, folder_hashes, git, patch_text, projection_periods, record,
-                      revision_manifest, stored, stub_request, throwaway, with_manifest, write_files, written_under)
+from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, LAPSE_TABLE, MODEL_CODE, PARAMS,
+                      PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+                      STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved,
+                      WalkStub, build, change, cli, clone_state, commit, export_coordinates, folder_hashes, git,
+                      newest_first, patch_text, projection_periods, record, revision_manifest, set_back, staged_records,
+                      stored, stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
+                      written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
 
@@ -761,6 +764,172 @@ def test_a_held_kind_is_passed_to_the_engine_and_repeated_by_the_response(world)
     assert [p["model_point_id"] for p in result.response["model_points"]] == ["MP-A", "MP-B", "MP-C", "MP-D"]
 
 
+# --- the revisions a held kind hides for the stage -----------------------------------
+
+
+def staged_walk(world: Path, monkeypatch, capsys, engine, older: str, newer: str, stage: str):
+    """The command ``walk`` between the records of two folders of STAGED on ``stage``: its exit status and the
+    lines it prints without the last, which names the result by its path."""
+    build(world, STAGED)
+    return through_main(monkeypatch, capsys, engine, "walk", *staged_records(world, older, newer, stage),
+                        "--output", world / "walk", "--repositories", world)
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world, monkeypatch, capsys, stage):
+    """Both records name the points of r0, so the walk holds the input data. r1 changes the data of the first
+    stage, r2 that of the second, r3 that of both: ``not_shown`` names the three on either stage, the new member
+    those of the stage. Apart from the member and the end of its line the walk writes and prints what it did
+    before the operation."""
+    engine = StageClasses()
+    status, lines = staged_walk(world, monkeypatch, capsys, engine, "r0", "r4", stage)
+    assert status == 0 and engine.asked == [stage]
+    result = assert_walk_folder_valid(world / "walk")
+    assert result["contract_version"] == "3.5"
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"],
+                               "not_shown_for_stage": FOR_EACH_STAGE[stage]}]
+    assert list(result["held"][0]) == ["kind", "classes", "not_shown", "not_shown_for_stage"]
+    assert HELD_LINE.format(3) + "; 2 of them change a path the stage uses" in lines
+    digest, printed = STAGED_BASELINE["walk", stage, "held"]
+    assert set_back(world / "walk" / "walk.result.json") == digest
+    assert text_digest([FOR_STAGE.sub("", line) for line in lines]) == printed
+
+
+def test_the_member_is_in_history_order_when_the_engine_answers_in_another_order(world, monkeypatch, capsys):
+    """The engine names r4, r3, and r1, the newest first. The answer is valid, and the member names r1 before r3,
+    as the history does."""
+    given = []
+    engine = Faulty(newest_first(given))
+    status, _ = staged_walk(world, monkeypatch, capsys, engine, "r0", "r4", "liability_cashflow")
+    assert status == 0 and given == [["r4", "r3", "r1"]]
+    assert assert_walk_folder_valid(world / "walk")["held"] == [
+        {"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"],
+         "not_shown_for_stage": ["r1", "r3"]}]
+
+
+@pytest.mark.parametrize("stage, named, ending", [
+    ("liability_cashflow", [], "0 of them change a path the stage uses"),
+    ("other_stage", ["r2"], "1 of them changes a path the stage uses")], ids=["none", "one"])
+def test_the_member_is_written_when_it_is_empty_and_its_line_counts_one_revision(world, monkeypatch, capsys, stage,
+                                                                                 named, ending):
+    """The records of r1 and r2 name the same points. r2, the one revision between them, changes data the second
+    stage alone uses."""
+    engine = StageClasses()
+    status, lines = staged_walk(world, monkeypatch, capsys, engine, "r1", "r2", stage)
+    assert status == 0 and engine.asked == [stage]
+    result = assert_walk_folder_valid(world / "walk")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r2"],
+                               "not_shown_for_stage": named}]
+    assert f"{HELD_LINE_ONE}; {ending}" in lines
+
+
+@pytest.mark.parametrize("hidden, counted", [
+    ([], "0 revisions"), (["r2"], "1 revision"), (["r1", "r2"], "2 revisions")], ids=["none", "one", "two"])
+def test_the_line_of_a_held_kind_counts_one_revision_in_the_singular(hidden, counted):
+    """Without the member the line ends with the count of the revisions whose effect is not shown."""
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": hidden}
+    assert held_line(held) == f"held: input_data; the effect on it of {counted} is not shown"
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+@pytest.mark.parametrize("pair", list(STAGED_PAIRS))
+def test_an_engine_without_the_operation_writes_and_prints_what_it_did_before(world, monkeypatch, capsys, stage,
+                                                                               pair):
+    status, lines = staged_walk(world, monkeypatch, capsys, Staged(), *STAGED_PAIRS[pair], stage)
+    assert status == 0
+    result = assert_walk_folder_valid(world / "walk")
+    assert [list(entry) for entry in result["held"]] == [["kind", "classes", "not_shown"]] * (pair == "held")
+    assert (sha256_file(world / "walk" / "walk.result.json"), text_digest(lines)) == STAGED_BASELINE["walk", stage,
+                                                                                                    pair]
+
+
+@pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+def test_a_walk_that_holds_no_kind_does_not_ask_the_engine(world, monkeypatch, capsys, stage):
+    """The records of r0 and r2 name different points: nothing is held, the engine is not asked, and the walk
+    writes and prints what it did before the operation."""
+    engine = StageClasses()
+    status, lines = staged_walk(world, monkeypatch, capsys, engine, *STAGED_PAIRS["moving"], stage)
+    assert status == 0 and engine.asked == []
+    assert assert_walk_folder_valid(world / "walk")["held"] == []
+    assert (sha256_file(world / "walk" / "walk.result.json"), text_digest(lines)) == STAGED_BASELINE["walk", stage,
+                                                                                                    "moving"]
+
+
+def test_a_walk_between_two_records_of_one_revision_names_no_held_kind_and_does_not_ask(world, monkeypatch, capsys):
+    """Both records name r1 and its points, so their references of ``input_data`` are equal and the kind is held
+    by the rule. No revision lies between them, so there is no effect the walk does not show: its result names no
+    held kind, and the engine is not asked."""
+    build(world, STAGED)
+    older = record(world, "r1", Staged(), folder="run-n", label="N")
+    newer = record(world, "r1", Staged(), folder="run-n1", label="N+1")
+    engine = StageClasses()
+    releases = [stored(path)["releases"][0] for path in (older, newer)]
+    assert held_kinds(*releases, engine.holdable, engine.determines) == ["input_data"]
+    status, lines = through_main(monkeypatch, capsys, engine, "walk", older, newer, "--output", world / "walk",
+                                 "--repositories", world)
+    assert status == 0 and engine.asked == []
+    result = assert_walk_folder_valid(world / "walk")
+    assert result["held"] == [] and [state["state"] for state in result["states"]] == [0]
+    assert not [line for line in lines if line.startswith("held:")]
+
+
+@pytest.mark.parametrize("fault", sorted(STAGE_FAULTS))
+def test_a_faulty_answer_of_the_engine_ends_the_walk_before_a_state_is_opened(world, monkeypatch, capsys, fault):
+    answer, status, message = STAGE_FAULTS[fault]
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    before = folder_hashes(world)
+    engine = Faulty(answer)
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["walk", str(older), str(newer), "--output", str(world / "walk"),
+                 "--repositories", str(world)]) == status
+    output = capsys.readouterr()
+    if status == 2:
+        assert output.err.startswith("error: ") and message in output.err and output.out == ""
+    else:
+        assert output.out.startswith("walk: rejected") and message in output.out
+    assert engine.asked == ["liability_cashflow"] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "walk").exists()
+
+
+@pytest.mark.parametrize("check", ["history", "resolve"])
+def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkeypatch, capsys, check):
+    """Records given in the wrong order are refused by the history, the first operation of the engine that
+    ``prepare`` calls on the two releases, and a release the engine cannot resolve by ``resolve``, the last check
+    before the engine is asked. Either way the walk is refused as before: the engine, whose answer would be a
+    fault, is not asked, and nothing is written."""
+    build(world, STAGED)
+    older, newer = staged_records(world, "r0", "r4")
+    before = folder_hashes(world)
+    fault = STAGE_FAULTS["no-answer"][0]
+    engine, records, diagnostic = {
+        "history": (Faulty(fault), (newer, older), "diagnostic: unrelated_revisions: "),
+        "resolve": (Unresolved(fault), (older, newer),
+                    "diagnostic: unknown_reference: The engine cannot resolve the release of the states."),
+    }[check]
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine)
+    assert main(["walk", *map(str, records), "--output", str(world / "walk"), "--repositories", str(world)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("walk: rejected") and diagnostic in out
+    assert engine.asked == [] and engine.opened == 0
+    assert folder_hashes(world) == before and not (world / "walk").exists()
+
+
+def test_the_example_of_a_walk_that_holds_a_kind_is_what_the_tool_writes(world):
+    """The folder ``walk-held`` of the pack holds, byte for byte, the walk result the tool writes for the first
+    stage of STAGED between r0 and r4 and every file that result references, and nothing else."""
+    written = walk_held(world)
+    folder = EXAMPLES / "walk-held"
+    kept = {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    assert sorted(kept) == sorted(written)
+    for name, data in written.items():
+        assert kept[name] == data, name
+    result = stored(folder / "walk.result.json")
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": ["r1", "r2", "r3"],
+                               "not_shown_for_stage": ["r1", "r3"]}]
+    assert_walk_folder_valid(world / "walk")
+
+
 # --- the reference engine on a throw-away clone -------------------------------------
 
 
@@ -868,13 +1037,73 @@ def test_a_regression_pair_holds_the_input_data_on_the_reference_engine(adapter_
     capsys.readouterr()
     assert cli(monkeypatch, "walk", older, newer, "--repositories", repositories, "--output", tmp / "held") == 0
     out = capsys.readouterr().out
-    assert "held: input_data; the effect on it of 2 revisions is not shown" in out
+    # Revisions 4 and 5 both change the bytes of the model point table, so the stage uses what each changes.
+    assert ("held: input_data; the effect on it of 2 revisions is not shown; 2 of them change a path the stage uses"
+            ) in out.splitlines()
     result = assert_walk_folder_valid(tmp / "held")
-    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": revisions[3:]}]
+    assert result["held"] == [{"kind": "input_data", "classes": ["data"], "not_shown": revisions[3:],
+                               "not_shown_for_stage": revisions[3:]}]
     # With the input data held, the empty model point table of revision 4 is not restored.
     assert [s["outcome"] for s in result["states"]] == ["succeeded", "succeeded", "error", "succeeded", "succeeded",
                                                        "succeeded"]
     assert stored(tmp / "held" / "state-04" / "request.json")["changes"]["hold"] == ["input_data"]
+
+
+def test_the_reference_engine_names_the_revisions_that_change_the_bytes_of_a_held_path(tmp_path, monkeypatch,
+                                                                                         capsys):
+    """A regression pair on a history written here, so the walk and the search hold the input data. The first
+    revision changes the mode of the model point table alone, the second its bytes, the third its mode again and
+    the bytes of a parameter table. Each touches the table, so ``history`` gives each the class ``data`` and
+    ``not_shown`` names the three. The revisions of the stage are those whose bytes of a ``data`` path change:
+    exactly the revisions whose ``revision_files`` hold a file of that class, the second one alone."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    repositories, clone = throwaway(tmp_path)
+    lines = (clone / POINT_TABLE).read_text("utf-8").splitlines(keepends=True)
+    write_files(clone, {POINT_TABLE: "".join(lines[:3])})
+    base = commit(clone, "Keep two model points")
+    (clone / POINT_TABLE).chmod(0o755)
+    mode = commit(clone, "Change the mode of the model point table")
+    assert git(clone, "diff", "--name-only", base, mode).decode("utf-8").split() == [POINT_TABLE]
+    write_files(clone, {POINT_TABLE: "".join(lines[:2])})
+    data = commit(clone, "Keep one model point")
+    lapse = (clone / LAPSE_TABLE).read_text("utf-8")
+    assert "\n1,0.06," in lapse
+    write_files(clone, {LAPSE_TABLE: lapse.replace("\n1,0.06,", "\n1,0.05,")})
+    (clone / POINT_TABLE).chmod(0o644)
+    both = commit(clone, "Lower the lapse rate of policy year 1 and change the mode of the table back")
+    assert sorted(git(clone, "diff", "--name-only", data, both).decode("utf-8").split()) == sorted(
+        [LAPSE_TABLE, POINT_TABLE])
+    folder = tmp_path / "older"
+    assert main(["request", "--revision", base, "--repositories", str(repositories), "--label", "older",
+                 "--run-id", "run-older", "--output", str(folder / "request.json")]) == 0
+    assert main(["run", str(folder / "request.json"), "--repositories", str(repositories)]) == 0
+    older = folder / "run-record.json"
+    assert cli(monkeypatch, "regression", older, "--revision", both, "--repositories", repositories,
+               "--output", tmp_path / "regression") == 1
+    newer = tmp_path / "regression" / "run" / "run-record.json"
+
+    engine = ReferenceModel(1)
+    releases = [stored(path)["releases"][0] for path in (older, newer)]
+    assert [(revision.id, revision.classes) for revision in engine.history(*releases, repositories).revisions] == [
+        (mode, frozenset({"data"})), (data, frozenset({"data"})), (both, frozenset({"data", "parameter"}))]
+    with_data = [revision for revision in (mode, data, both) if any(
+        file.change_class == "data" for file in engine.revision_files("liability_cashflow", revision,
+                                                                      repositories).files)]
+    assert with_data == [data]
+    assert engine.stage_classes("liability_cashflow", *releases, repositories) == {
+        data: frozenset({"data"}), both: frozenset({"parameter"})}
+
+    held = {"kind": "input_data", "classes": ["data"], "not_shown": [mode, data, both],
+            "not_shown_for_stage": with_data}
+    line = "held: input_data; the effect on it of 3 revisions is not shown; 1 of them changes a path the stage uses"
+    capsys.readouterr()
+    assert cli(monkeypatch, "walk", older, newer, "--repositories", repositories, "--output", tmp_path / "walk") == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert assert_walk_folder_valid(tmp_path / "walk")["held"] == [held]
+    assert cli(monkeypatch, "search", older, newer, "--repositories", repositories,
+               "--output", tmp_path / "search", "--walk", tmp_path / "walk") == 0
+    assert line in capsys.readouterr().out.splitlines()
+    assert stored(tmp_path / "search" / "search.result.json")["held"] == [held]
 
 
 def test_records_with_two_different_foreign_input_data_commits_are_refused(adapter_walk, monkeypatch, capsys):

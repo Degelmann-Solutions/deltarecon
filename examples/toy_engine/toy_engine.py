@@ -17,6 +17,9 @@ contract:
 - ``rules.json`` (``{"claims": "plain"|"loaded"}``, an optional ``"comment"``), class ``code``
 
 A revision touches the classes of the files whose bytes differ from the revision before it.
+Both stages read all three files, so these are also the classes of the changed files each stage
+uses: the optional operation ``stage_classes`` gives them per revision, and a walk or a search
+that holds ``input_data`` then names the revisions that change ``points.csv``.
 A release identity names one revision for each kind it holds: ``code_state`` (``rules.json``),
 ``parameter_set`` (``parameters.csv``), and ``input_data`` (``points.csv``), each as
 ``toy:<revision>``, and ``engine_version`` ``toy-engine 1``. A regression mixes them: the state
@@ -163,6 +166,13 @@ class ToyEngine:
                                 != (Path(repositories) / after / name).read_bytes())
             revisions.append(Revision(after, messages[after], classes))
         return History(HISTORY_SOURCE, ids[first], ids[last], tuple(revisions))
+
+    def stage_classes(self, stage, older, newer, repositories):
+        """Per revision of the history the classes of the changed files the stage uses.
+
+        Both stages read all three files of a revision, and ``history`` names the class of a file
+        only when its bytes differ: the answer is the classes ``history`` gives, for either stage."""
+        return {revision.id: revision.classes for revision in self.history(older, newer, repositories).revisions}
 
     # --- release identities ----------------------------------------------------------------
 
