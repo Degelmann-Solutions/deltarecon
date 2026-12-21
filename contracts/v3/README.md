@@ -372,6 +372,12 @@ procedure type, and five diagnostic codes of its own:
   classes, whether or not the stage uses that path. 3.4 said "the revisions of
   these classes" and left open that a revision which changes nothing the stage
   reads is among them. `not_shown` keeps its content.
+- Between two results of one revision a walk result and a search result name
+  no held kind, see [localise.md](localise.md#held-and-moving-kinds): no
+  revision lies between the two, so there is none whose effect on a held input
+  is not shown. 3.4 said "the walk result names every held kind" and left open
+  what it names where the history holds no revision. The tool of 3.4 already
+  wrote `held` empty there, so every result it wrote keeps its content.
 - The optional member `not_shown_for_stage` of an entry of `held` of a walk
   result and of a search result, after `not_shown`: the revisions of `not_shown`
   that change a path of the entry's classes the engine uses for the stage, in

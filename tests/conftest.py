@@ -944,8 +944,8 @@ class Faulty(StageClasses):
 
 
 class Unresolved(Faulty):
-    """:class:`Faulty` whose ``resolve`` refuses the release of the states: the last check of ``prepare`` fails,
-    after which a walk and a search ask the engine."""
+    """:class:`Faulty` whose ``resolve`` refuses the release of the states: the last check of ``prepare``, after
+    which a walk and a search ask the engine, fails."""
 
     def resolve(self, stage, release, repositories):
         raise Rejection("unknown_reference", "The engine cannot resolve the release of the states.")

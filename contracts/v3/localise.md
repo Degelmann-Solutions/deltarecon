@@ -61,7 +61,8 @@ every revision that touches a path of these classes, whether or not the stage
 uses that path. Since 3.5 an engine may name, per revision, the classes of the
 changed paths it uses for the stage; the walk result then also names, per held
 kind, the revisions among them that change such a path of the kind's classes,
-see [Before the first run](#before-the-first-run).
+see [Before the first run](#before-the-first-run). Between two results of one
+revision no revision lies, and the walk result then names no held kind.
 
 Kinds that no revision determines are not attributed. Where they differ between
 the two results they are named as the remainder, as in the derived manifest. An

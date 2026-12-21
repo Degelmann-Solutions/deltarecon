@@ -536,6 +536,10 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
     kinds = " ".join(localise.split("\n### Held and moving kinds\n")[1].split("\n### ")[0].split())
     assert ("These revisions are read from the history alone: every revision that touches a path of these classes, "
             "whether or not the stage uses that path.") in kinds
+    assert ("The walk result names every held kind with the revisions of the classes that carry it, see [Walk "
+            "result](#walk-result).") in kinds
+    assert ("see [Before the first run](#before-the-first-run). Between two results of one revision no revision "
+            "lies, and the walk result then names no held kind.") in kinds
     before = " ".join(localise.split("\n### Before the first run\n")[1].split("\n### ")[0].split())
     for named in ("Since 3.5: a walk that holds a kind, on an engine that names per revision the classes of the "
                   "changed paths it uses for the stage, asks the engine for them once, for the two recorded release "
@@ -584,6 +588,10 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
     section = " ".join(text.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
     for named in ("adds the optional member `not_shown_for_stage` of a held kind of a walk result and of a search "
                   "result", "are read from the history alone", "`not_shown` keeps its content",
+                  "Between two results of one revision a walk result and a search result name no held kind, see "
+                  "[localise.md](localise.md#held-and-moving-kinds)", "3.4 said \"the walk result names every held "
+                  "kind\" and left open what it names where the history holds no revision.", "The tool of 3.4 already "
+                  "wrote `held` empty there, so every result it wrote keeps its content.",
                   "The optional member `not_shown_for_stage` of an entry of `held` of a walk result and of a search "
                   "result, after `not_shown`", "The member is present exactly when the engine names them, also when "
                   "it is empty", "Neither do those of a walk and a search between two results of one revision, "
