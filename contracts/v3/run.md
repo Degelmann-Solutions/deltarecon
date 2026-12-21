@@ -551,9 +551,10 @@ run's points that break reader rule 21 or 22 below:
 It names each of them in `left_out` and writes every other row as the engine
 gives it. A row of a further table that breaks neither rule is written also when
 the row of the first table it belongs to is left out; it then belongs to no
-model point of the document. A row of the run's points is never left out: when
-one breaks rule 21 or 22, or a model point of the run's response has no row of
-the first table, the writer writes no document.
+model point of the document, unless another row of the first table, one that is
+written, holds the same values in the columns of `links`. A row of the run's
+points is never left out: when one breaks rule 21 or 22, or a model point of the
+run's response has no row of the first table, the writer writes no document.
 
 Schema assertions: all members above but `response`, `left_out`, and the
 `model_point_id` of an entry of `left_out` are present; `contract_version` is

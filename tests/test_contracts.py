@@ -831,6 +831,49 @@ def test_the_contract_states_the_isolation_and_its_codes():
     assert ("| `isolate` | `walk_result`, the copied walk result, or `search_result`, the copied search result, and "
             "`element_order`, the copied order file, when one is given |") in run_text
     assert "since 3.5 `isolate`, see [localise.md](localise.md#run-record-of-an-isolation)" in run_text
+    # What the result references, the files that hold a time, and the faults of the call when the revision is split.
+    for named in ("The isolation result references the copied walk or search result, the manifest of the elements, "
+                  "with an order file its copy `order.json`, the comparison of the step or the contribution in the "
+                  "copy, the response of every subset run, and the comparison of every subset run that succeeded.",
+                  "It is the only file of the isolation that holds a time, apart from the run records of the folder "
+                  "with their `recorded_at`; the isolation result holds none.",
+                  "An engine that does not split a revision is a fault of the call, and so are a revision that "
+                  "yields no element under the profile and an isolation in which every element of the revision is "
+                  "of the classes of held kinds",
+                  "Known limit: a state before or after that is an inner state the search ran itself under the "
+                  "switch `target_only` is a target-only run."):
+        assert named in text, named
+    # The overview: the folders of earlier versions, the diagnostics of earlier versions, and the known limit.
+    flat_readme = " ".join(readme.split())
+    for named in ("A walk folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is a reference for a search, and "
+                  "is read by an isolation, when it passes the reader rules of a walk folder",
+                  "A search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is read by an isolation in the "
+                  "same way when it passes the reader rules of a search folder",
+                  "a comparison, a replay, a walk, a search, a regression, and an isolation refuse it with "
+                  "`unsupported_stage`, before a state runs"):
+        assert named in flat_readme.split("### Changes from 3.4")[0], named
+    for named in ("The diagnostics of earlier versions that an isolation gives as well",
+                  "An isolation is so refused with `target_only_record` when a copy is the record of a target-only "
+                  "run, with `domain_reference_mismatch` when a copy names another domain reference than the engine "
+                  "declares for its stage, with `unsupported_stage` when the response of a copy names no domain "
+                  "reference, and with the diagnostics of the walk for selections, references, and the derivation.",
+                  "An isolation reads a walk folder and a search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, "
+                  "or 3.4", "The order of an isolation result: the searched elements in the order of the units of "
+                  "the first level", "Known limit, see [localise.md](localise.md#judgement-of-a-subset)",
+                  "with the two values of `document` that name them and the definitions `element_ids` and "
+                  "`isolation_run`, which an `isolation_result` uses"):
+        assert named in section, named
+    limit = ("Where the state before or after the revision is a target-only run of the search, a subset may fail "
+             "where that state computed nothing; such a failure of the full subset, which does not run, is not "
+             "seen, and the isolation may then select every element.")
+    assert limit in readme.split("| `isolate` |")[1].split("\n")[0] and limit[0].lower() + limit[1:] in section
+    for code in ("target_only_record", "domain_reference_mismatch"):
+        assert "an isolation reads a folder whose copy of a record is such a record" in readme.split(
+            f"| `{code}` |")[1].split("\n")[0], code
+    schema = load_schemas()["localise.schema.json"]
+    assert schema["properties"]["document"]["enum"][2:] == ["isolation_result", "element_order"]
+    assert {"element_ids", "isolation_run"} <= set(schema["$defs"])
+    assert "#/$defs/element_ids" not in json.dumps(schema["$defs"]["element_order"])
 
 
 def test_localise_contract_is_no_stage_contract_and_names_its_findings():
@@ -938,6 +981,24 @@ def test_readme_states_the_changes_from_3_4():
     for named in ("The optional member `response` of a document of model point tables",
                   "in the first table the model point id column first", "lists the exception of `release` and "
                   "`changes` of a document of model point tables"):
+        assert named in flat_section, named
+    # The order of the reader rules, which two contracts state since 3.5, and the version of a target view.
+    assert ("and then the reader rules in the numbered order of the contract, unless the contract states another "
+            "order for them, as [run.md](run.md#model-point-tables) does for rule 23 and "
+            "[compare.md](compare.md#breakdown-result) for the rules of a breakdown.") in flat_readme
+    assert "A reader applies rule 23 after rule 18 and before rules 19 to 22" in run_text
+    assert ("The reader applies them in this order: rules 15 and 16 of [run.md](run.md#run-record), rule 14, rules 8 "
+            "to 13, rule 15, rule 17 of [run.md](run.md#run-record), and rule 16") in flat
+    assert ("carries `3.5`, but for a [target view](localise.md#target-only-inner-states): it repeats the members of "
+            "the response of its state, `contract_version` among them, so the view of a state that a search reuses "
+            "from a walk folder, or that an isolation takes from a search folder, written under an earlier version "
+            "carries that version.") in flat_readme
+    for named in ("The order of the reader rules, see [Diagnostics](#diagnostics): the numbered order of the "
+                  "contract, unless the contract states another order for them. 3.4 said the numbered order alone",
+                  "[run.md](run.md#model-point-tables) applies rule 23 after rule 18 and before rules 19 to 22",
+                  "The contract version of a target view", "3.4 said that every document its writer writes carries "
+                  "`3.4`, which the view of a state that a search reuses from a walk folder of an earlier version "
+                  "contradicts."):
         assert named in flat_section, named
     earlier = " ".join(readme.split("### Changes from 3.3")[1].split("### Changes from 3.2")[0].split())
     assert "an exception to the rule that a path is relative to the folder of the document that carries it" in earlier
@@ -1266,6 +1327,9 @@ def test_the_pack_states_the_rows_the_writer_leaves_out():
                   "first table without a model point id; - a row of any table with a value of a `number` or a `date` "
                   "column that rule 22 does not admit. It names each of them in `left_out` and writes every other row "
                   "as the engine gives it.",
+                  "A row of a further table that breaks neither rule is written also when the row of the first table "
+                  "it belongs to is left out; it then belongs to no model point of the document, unless another row "
+                  "of the first table, one that is written, holds the same values in the columns of `links`.",
                   "A row of the run's points is never left out",
                   "a document of 3.4 holds neither `response` nor `left_out`",
                   "rules 21 and 22 to the rows of the run's points, and it leaves out the other rows that break rule "

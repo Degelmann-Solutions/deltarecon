@@ -786,9 +786,10 @@ Nothing runs and nothing is written:
 5. The engine splits the revision into its elements against the revision before
    it on the main line, as the writer of the
    [revision-element profile](changes.md#revision-element-profile) does. An
-   engine that does not split a revision is a fault of the call, and so is an
-   isolation in which every element of the revision is of the classes of held
-   kinds, see [Subset runs](#subset-runs).
+   engine that does not split a revision is a fault of the call, and so are a
+   revision that yields no element under the profile and an isolation in which
+   every element of the revision is of the classes of held kinds, see
+   [Subset runs](#subset-runs).
 6. The order file names only elements of the revision, each once: an id that is
    no element of the revision, and an id named twice, in one group or in two,
    are `invalid_order`.
@@ -1001,11 +1002,11 @@ and the wall times are left out.
 | `counts` | The subset runs that `succeeded`, those that do not apply, `does_not_apply`, and those that fail in the core, `fails_in_core`. |
 
 The isolation result references the copied walk or search result, the manifest
-of the elements, the comparison of the step or the contribution in the copy, the
-response of every subset run, and the comparison of every subset run that
-succeeded. It references no run record and holds no time, so the same folder,
-the same order file or none, the same revision, and the same history give the
-same isolation result, byte for byte.
+of the elements, with an order file its copy `order.json`, the comparison of the
+step or the contribution in the copy, the response of every subset run, and the
+comparison of every subset run that succeeded. It references no run record and
+holds no time, so the same folder, the same order file or none, the same
+revision, and the same history give the same isolation result, byte for byte.
 
 Orders:
 
@@ -1073,8 +1074,8 @@ The **wall times** are the file `wall-times.csv` at the root of the folder, unde
 the [CSV profile](README.md#csv-profile): the header `run_id,seconds`, then one
 row per subset run in run order, with its run id and the seconds it took on a
 monotonic clock, in the writer form of the [number format](README.md#number-format).
-It is the only file of the isolation that holds a time; the isolation result
-holds none.
+It is the only file of the isolation that holds a time, apart from the run
+records of the folder with their `recorded_at`; the isolation result holds none.
 
 The folder of an isolation holds `walk/`, byte copies of the walk folder as a
 search checked against a walk copies it, see [Search result](#search-result), or
