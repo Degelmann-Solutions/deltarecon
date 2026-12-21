@@ -945,7 +945,7 @@ def test_readme_states_the_changes_from_3_4():
             "id column first, then its other columns in the order of its source") in flat_readme
     assert "the one `response` names when the document holds it, it holds every model point id" in run_text
     assert "| `response` | Optional, since 3.5: the run response" in run_text
-    # The member left_out and the rows the writer leaves out (CAP-4).
+    # The member left_out and the rows the writer leaves out (CAP-4 of entry 3, see LEFT_OUT_EXAMPLE below).
     for named in ("The optional member `left_out` of a document of model point tables, and the rows its writer leaves "
                   "out", "a row that belongs to no model point of the run's response is not written when it breaks "
                   "reader rule 21 or 22", "An example of the member `left_out`", "The order of the entries of "
@@ -1011,8 +1011,8 @@ def breakdown_example() -> dict:
     return json.loads((EXAMPLES / "reference" / "compare.breakdown.json").read_text("utf-8"))
 
 
-# The tests of the member ``left_out`` cite the requirements (REQ) of entry 3 of the initiative
-# search-within-a-revision, "Read the model point tables of the run's points only".
+# The tests of the member ``left_out`` cite the capability (CAP) and the requirements (REQ) of entry 3 of the
+# initiative search-within-a-revision, "Read the model point tables of the run's points only".
 LEFT_OUT_EXAMPLE = EXAMPLES / "model-points-left-out" / "model-points.json"
 
 

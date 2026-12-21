@@ -405,8 +405,8 @@ def test_a_faulty_table_of_the_engine_ends_the_command_and_nothing_is_written(wo
 
 # --- CAP-4: the rows outside the run's points ------------------------------------------------------------
 #
-# The requirements (REQ) the tests of this section cite are those of entry 3 of the initiative
-# search-within-a-revision, "Read the model point tables of the run's points only".
+# The capability (CAP) and the requirements (REQ) the tests of this section cite are those of entry 3 of the
+# initiative search-within-a-revision, "Read the model point tables of the run's points only".
 
 
 def tables_given(monkeypatch, location=None, account=None) -> None:

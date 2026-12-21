@@ -24,8 +24,8 @@ text under the reader grammar of the number format and a date ``YYYY-MM-DD`` (re
 the engine's and a usage error that names the table, the column, and the model point; nothing is written.
 Every other row that breaks one of these two rules is left out: each row of an id that the first table
 repeats, a row of the first table without an id, and a row with an unreadable number or date. So a fault
-under reader rule 21 or 22 stops neither procedure in a row of a point that a subset run leaves out, or in
-a row that belongs to no model point.
+under reader rule 21 or 22 stops neither procedure in a row that belongs only to points a subset run leaves
+out, or to no model point.
 
 ``model-points`` (:func:`model_points`) reads the record of a succeeded run and writes, into a new
 folder, one CSV file per table, ``<name>.csv``, a copy of the run's response under the name the record
