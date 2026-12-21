@@ -353,12 +353,12 @@ def test_both_switches_refuse_a_walk_folder_whose_responses_admit_no_target(worl
     assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
     # The command line names the diagnostic, ends with status 1, and writes nothing.
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
-    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
-                 "--quantity", COUNT, "--periods", "0-2", "--walk", str(world / "walk"), "--reuse-walk",
+    assert main(["search", str(older), str(newer), "--output", str(world / "below" / "search"), "--repositories",
+                 str(world), "--quantity", COUNT, "--periods", "0-2", "--walk", str(world / "walk"), "--reuse-walk",
                  "--target-only"]) == 1
     out = capsys.readouterr().out
     assert out.splitlines()[0] == "search: rejected" and "diagnostic: unsupported_version: State 0 of the walk" in out
-    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "below").exists()
     # Either switch alone reads the folder, and both find what the search without a switch finds.
     plain = run_search(world, older, newer, WalkStub(line), output="plain", walk=world / "walk", **target).result
     reused = run_search(world, older, newer, WalkStub(line), output="reused", walk=world / "walk", reuse=True,
@@ -370,6 +370,95 @@ def test_both_switches_refuse_a_walk_folder_whose_responses_admit_no_target(worl
              for result in (plain, reused, inner)]
     assert found[0] == found[1] == found[2] and bool(found[0]) is contributes
     assert not list((world / "reused").glob("*.target"))
+
+
+def graft_state(world: Path, k: int, version: str, line, older: Path, newer: Path, broken=()) -> None:
+    """Give the walk folder of ``world`` the state ``k`` of a walk of the same records written under ``version``
+    and name the hash of its response in the walk result, so that only the version of that state differs."""
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(line, broken=broken), output="walk-early")
+    state = world / "walk" / f"state-{k:02d}"
+    shutil.rmtree(state)
+    shutil.copytree(world / "walk-early" / state.name, state)
+    shutil.rmtree(world / "walk-early")
+    rewrite_walk_result(world / "walk", lambda result: result["states"][k]["response"].update(
+        sha256=sha256_file(state / "response.json")))
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+def test_both_switches_refuse_a_walk_folder_for_one_state_whose_response_admits_no_target(history, version):
+    """The refusal reads the response of every state of the walk that succeeded, not the version of the walk
+    result and not the end states alone: one inner state of 1.0 or 2.0 in a walk of the present version is
+    refused, and the diagnostic names that state."""
+    world, older, newer = history
+    run_walk(world, older, newer, WalkStub(HISTORY))
+    graft_state(world, 1, version, HISTORY, older, newer)
+    versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(9)]
+    assert versions == ["3.5", version] + 7 * ["3.5"]
+    assert stored(world / "walk" / "walk.result.json")["contract_version"] == "3.5"
+    target = {"quantities": [COUNT], "periods": "0-2"}
+    before, engine = folder_hashes(world), WalkStub(HISTORY)
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, engine, walk=world / "walk", reuse=True, target_only=True, **target)
+    assert caught.value.code == "unsupported_version", caught.value.message
+    assert caught.value.message.startswith(f"State 1 of the walk ran under contract version {version}, ")
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    # The reader rules of a walk folder accept the folder: the search without a switch reads it.
+    assert run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", **target).result["contributions"]
+
+
+def test_both_switches_read_a_walk_folder_whose_state_that_did_not_run_has_a_response_of_1_0(world):
+    """The refusal concerns the states that succeeded, which alone a search keeps by a view: a state of the
+    walk that did not run, with a response of 1.0, leaves the search under both switches as it is."""
+    build(world, CARRY)
+    engine = WalkStub(CARRY)
+    older, newer = record(world, "x0", engine, label="N"), record(world, "x4", engine, label="N+1")
+    walked = run_walk(world, older, newer, WalkStub(CARRY, broken={"x2"}))
+    assert [state["outcome"] == "succeeded" for state in walked.result["states"]] == [True, True, False, True, True]
+    target = {"quantities": [COUNT], "periods": "0-2", "walk": world / "walk", "reuse": True, "target_only": True}
+    whole = run_search(world, older, newer, WalkStub(CARRY, broken={"x2"}), output="whole", **target).result
+    graft_state(world, 2, "1.0", CARRY, older, newer, broken={"x2"})
+    versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(5)]
+    assert versions == ["3.5", "3.5", "1.0", "3.5", "3.5"]
+    engine = WalkStub(CARRY, broken={"x2"})
+    result = run_search(world, older, newer, engine, **target).result
+    assert engine.opened == 0 and result["switches"] == ["reuse_walk", "target_only"]
+    assert [entry["revisions"] for entry in result["contributions"]] == [["x4"]]
+    assert_same_search(result, whole)
+
+
+def miscount_export(folder: Path, k: int) -> None:
+    """The response of state ``k`` states one data row more than its export has; the run record of the state
+    and the walk result name its new hash, so that only the number is wrong."""
+    state = folder / f"state-{k:02d}"
+    response = stored(state / "response.json")
+    response["export"]["data_rows"] += 1
+    (state / "response.json").write_bytes(document_bytes(response))
+    record = stored(state / "run-record.json")
+    for entry in record["outputs"]:
+        entry["artifact"]["sha256"] = sha256_file(state / entry["artifact"]["path"])
+    (state / "run-record.json").write_bytes(document_bytes(record))
+    rewrite_walk_result(folder, lambda result: result["states"][k]["response"].update(
+        sha256=sha256_file(state / "response.json")))
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+def test_a_walk_folder_of_1_0_or_2_0_that_does_not_fit_keeps_its_diagnostic_under_both_switches(history, version):
+    """The refusal for the version comes once the check against a walk has accepted the folder: a walk folder
+    of 1.0 or 2.0 with a state whose export does not read is refused with ``walk_mismatch`` under both switches,
+    as it is under none."""
+    world, older, newer = history
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(HISTORY))
+    miscount_export(world / "walk", 4)
+    before = folder_hashes(world)
+    for switches in ({}, {"reuse": True, "target_only": True}):
+        with pytest.raises(Rejection) as caught:
+            run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", quantities=[COUNT], periods="0-2",
+                       **switches)
+        assert caught.value.code == "walk_mismatch", caught.value.message
+        assert caught.value.message.startswith("State 4 is not readable: ")
+        assert folder_hashes(world) == before and not (world / "search").exists()
 
 
 @pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4"])
