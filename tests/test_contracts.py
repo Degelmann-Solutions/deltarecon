@@ -1333,6 +1333,45 @@ def test_the_example_of_rows_left_out_names_each_and_holds_none_of_them():
     assert "MP-0005" in held and {row[0] for row in further.rows} - held == {"MP-0003"}
 
 
+def test_the_pack_states_the_refusal_of_both_switches_on_a_walk_folder_of_1_0_or_2_0():
+    """A search under reuse_walk and target_only keeps a state of the walk by its target view, and a run response
+    of 1.0 or 2.0 admits no member target: the pack names the refusal in the section of the switch, under
+    the compatibility of versions, in the list of changes, and in the row of the code."""
+    localise, readme = (PACK / "localise.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
+    switch = " ".join(localise.split("\n### Target-only inner states\n")[1].split("\n### ")[0].split())
+    assert ("The switch may be combined with `reuse_walk`. Under both switches a walk folder that holds a state that "
+            "succeeded with a response of 1.0 or 2.0 is refused with `unsupported_version`, once the "
+            "[check against a walk](#check-against-a-walk) has accepted the folder and before a state is taken "
+            "from it; a refused search writes nothing. The search would take every state it needs from the walk "
+            "and keep a state of a "
+            "contribution by its target view, see below, which carries `target`; a run response of 1.0 or 2.0 has "
+            "no such member, so no view of it is a document of its version. The refusal does not depend on whether "
+            "the search would keep a comparison. With one of the two switches alone such a walk folder is read as "
+            "any other.") in switch
+    compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.4")[0].split())
+    assert ("A search under both switches, `reuse_walk` and `target_only`, refuses a walk folder with a state that "
+            "succeeded under 1.0 or 2.0 with `unsupported_version`, see "
+            "[localise.md](localise.md#target-only-inner-states); with one of the two switches alone it reads the "
+            "folder.") in compatibility
+    changes = " ".join(readme.split("### Changes from 3.4")[1].split("### Changes from 3.3")[0].split())
+    assert ("- A search under both switches, `reuse_walk` and `target_only`, refuses a walk folder with a state that "
+            "succeeded under 1.0 or 2.0 with `unsupported_version`, see "
+            "[localise.md](localise.md#target-only-inner-states) and the row of the code under "
+            "[Diagnostics](#diagnostics): the target view of such a state would be a run response of 1.0 or 2.0 with "
+            "the member `target`, which these versions do not admit. 3.4 named no such case. The tool of 3.4 ended "
+            "such a search with an error that is no diagnostic when it kept the comparison of a contribution, and "
+            "wrote a search result when it kept none; a search of 3.5 is refused in both cases. - ") in changes
+    assert readme.split("| `unsupported_version` |")[1].split("\n")[0] == (
+        " The contract version is not one the reader implements, or a replay is asked for a run record of version "
+        "1.0, or a search under both switches, `reuse_walk` and `target_only`, is given a walk folder with a state "
+        "that succeeded under 1.0 or 2.0. |")
+    # The fact the refusal rests on: the closed run response of 1.0 and of 2.0 has no member target, that of 3.x has.
+    for folder, admits in (("v1", False), ("v2", False), ("v3", True)):
+        schema = json.loads((ROOT / "contracts" / folder / "schemas" / "run.schema.json").read_text("utf-8"))
+        succeeded = schema["$defs"]["run_response_succeeded"]
+        assert succeeded["additionalProperties"] is False and ("target" in succeeded["properties"]) is admits, folder
+
+
 def test_the_pack_states_the_rows_the_writer_leaves_out():
     """REQ-21 to 23, 25: run.md states which rows the writer leaves out, that it names them, and each part of the
     member; the behaviour matrix, the ordering, and the capability map name it; no reader rule does."""

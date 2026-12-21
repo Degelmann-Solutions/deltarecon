@@ -329,6 +329,64 @@ def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, v
     assert (world / "search" / "walk" / "walk.result.json").read_bytes() == (walked / "walk.result.json").read_bytes()
 
 
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+@pytest.mark.parametrize("contributes", [True, False], ids=["a-contribution", "no-contribution"])
+def test_both_switches_refuse_a_walk_folder_whose_responses_admit_no_target(world, monkeypatch, capsys, version,
+                                                                           contributes):
+    """A run response of 1.0 or 2.0 has no member ``target``, so no target view of a state of such a walk is a
+    document. Under both switches the search is refused before a folder is written, whether or not it would keep
+    a comparison; either switch alone reads the folder and finds the same contributions."""
+    # The revisions c1 and c2 of the cancelling line, a change and its revert, leave the count as it is, so a
+    # search for it between c0 and c2 keeps no comparison.
+    line, first, last = (HISTORY, "h0", "h8") if contributes else (CANCEL, "c0", "c2")
+    build(world, line)
+    older, newer = record(world, first, WalkStub(line), label="N"), record(world, last, WalkStub(line), label="N+1")
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(line))
+    assert stored(world / "walk" / "state-00" / "response.json")["contract_version"] == version
+    target = {"quantities": [COUNT], "periods": "0-2"}
+    before, engine = folder_hashes(world), WalkStub(line)
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, engine, walk=world / "walk", reuse=True, target_only=True, **target)
+    assert caught.value.code == "unsupported_version", caught.value.message
+    assert caught.value.message.startswith(f"State 0 of the walk ran under contract version {version}, ")
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    # The command line names the diagnostic, ends with status 1, and writes nothing.
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
+    assert main(["search", str(older), str(newer), "--output", str(world / "search"), "--repositories", str(world),
+                 "--quantity", COUNT, "--periods", "0-2", "--walk", str(world / "walk"), "--reuse-walk",
+                 "--target-only"]) == 1
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "search: rejected" and "diagnostic: unsupported_version: State 0 of the walk" in out
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+    # Either switch alone reads the folder, and both find what the search without a switch finds.
+    plain = run_search(world, older, newer, WalkStub(line), output="plain", walk=world / "walk", **target).result
+    reused = run_search(world, older, newer, WalkStub(line), output="reused", walk=world / "walk", reuse=True,
+                        **target).result
+    inner = run_search(world, older, newer, WalkStub(line), output="inner", walk=world / "walk", target_only=True,
+                       **target).result
+    assert reused["switches"] == ["reuse_walk"] and inner["switches"] == ["target_only"]
+    found = [[(entry["from_state"], entry["to_state"]) for entry in result["contributions"]]
+             for result in (plain, reused, inner)]
+    assert found[0] == found[1] == found[2] and bool(found[0]) is contributes
+    assert not list((world / "reused").glob("*.target"))
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4"])
+def test_the_target_view_of_a_reused_state_carries_the_version_of_its_response(history, version):
+    """Under both switches a walk folder of 3.0 or later is read: the view of a reused state repeats the
+    response of the state, so it carries the version of the walk beside a search result of the present one."""
+    world, older, newer = history
+    with written_under(version):
+        run_walk(world, older, newer, WalkStub(HISTORY))
+    done = run_search(world, older, newer, WalkStub(HISTORY), walk=world / "walk", reuse=True, target_only=True,
+                      quantities=[COUNT], periods="0-2")
+    views = sorted((world / "search").glob("*.target/response.json"))
+    assert views and {stored(view)["contract_version"] for view in views} == {version}
+    assert all("target" in stored(view) for view in views)
+    assert done.result["contract_version"] == "3.5" and done.result["contributions"]
+
+
 @pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4"])
 def test_an_earlier_walk_folder_whose_manifest_differs_otherwise_is_refused(cancel, version):
     world, older, newer = cancel

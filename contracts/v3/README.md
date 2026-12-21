@@ -190,7 +190,11 @@ Reader rule for documents of versions 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, and 3.4:
   only. A search folder written under 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, or 3.4 is
   read by an isolation in the same way when it passes the reader rules of a
   search folder, see
-  [localise.md](localise.md#reader-rules-of-a-search-folder).
+  [localise.md](localise.md#reader-rules-of-a-search-folder). A search under
+  both switches, `reuse_walk` and `target_only`, refuses a walk folder with a
+  state that succeeded under 1.0 or 2.0 with `unsupported_version`, see
+  [localise.md](localise.md#target-only-inner-states); with one of the two
+  switches alone it reads the folder.
 - A change manifest of 3.0 to 3.3 holds a realisation of the type
   `revision_element` in the open form of a type an engine declares; a reader
   of 3.4 or 3.5 reads and runs it as before, see
@@ -302,6 +306,16 @@ procedure type, and five diagnostic codes of its own:
   under 3.0, 3.1, 3.2, or 3.3 contradicts. The tool of 3.4 already wrote that
   view under the version of the response; the view an isolation writes of a
   state it takes from a search folder is the same case, new with 3.5.
+- A search under both switches, `reuse_walk` and `target_only`, refuses a walk
+  folder with a state that succeeded under 1.0 or 2.0 with
+  `unsupported_version`, see
+  [localise.md](localise.md#target-only-inner-states) and the row of the code
+  under [Diagnostics](#diagnostics): the target view of such a state would be
+  a run response of 1.0 or 2.0 with the member `target`, which these versions
+  do not admit. 3.4 named no such case. The tool of 3.4 ended such a search
+  with an error that is no diagnostic when it kept the comparison of a
+  contribution, and wrote a search result when it kept none; a search of 3.5
+  is refused in both cases.
 - The order of an isolation result: the searched elements in the order of the
   units of the first level, then those left out in manifest order; the levels
   in the order of the search; the held kinds by name; the runs in the order
@@ -1056,7 +1070,7 @@ first broken rule in that order.
 | `invalid_json` | The text is not JSON under the JSON profile. |
 | `duplicate_member` | An object repeats a member name. |
 | `schema_violation` | A document violates its schema. An empty or duplicate selection, a negative tolerance, a missing tolerance profile, and a rounding or a bound above zero without a derivation are cases of it, and so is a target whose first period lies after its last. |
-| `unsupported_version` | The contract version is not one the reader implements, or a replay is asked for a run record of version 1.0. |
+| `unsupported_version` | The contract version is not one the reader implements, or a replay is asked for a run record of version 1.0, or a search under both switches, `reuse_walk` and `target_only`, is given a walk folder with a state that succeeded under 1.0 or 2.0. |
 | `unsupported_stage` | The reader does not support the stage: the engine does not declare it, or a response of it names no domain reference. |
 | `stage_mismatch` | Documents that belong together name different stages. |
 | `domain_reference_mismatch` | Two compared runs name different domain references, or a walk, a search, a regression, or a replay is asked for a record whose domain reference differs from the one the engine declares for its stage, or an isolation reads a folder whose copy of a record is such a record; then nothing runs. |

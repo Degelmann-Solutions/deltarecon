@@ -47,6 +47,10 @@ target, as a target-only run of it would return them, with no run record. It is 
 no run. The compare request carries the tolerance profile restricted to the target quantities. The writer of a
 target view (:func:`write_target_view`) also serves an isolation.
 
+Under both switches a kept side is the view of a state of the walk. A run response of 1.0 or 2.0 has no member
+``target``, so no view of it is a document of its version: a walk folder with a state that succeeded under one
+of the two is refused with ``unsupported_version`` before a folder is written (:func:`check_reused_views`).
+
 :func:`read_search_folder` applies the reader rules of a search folder and the environment rule to a search
 folder, for an isolation of one of its contributions; it refuses a folder that breaks one with
 ``search_mismatch``.
@@ -80,6 +84,8 @@ REUSE_WALK = "reuse_walk"
 TARGET_ONLY = "target_only"
 # The suffix of the folder of the target view of a full state.
 VIEW_SUFFIX = ".target"
+# The contract versions whose run response has no member ``target``: a view of such a response is no document.
+VIEWLESS_VERSIONS = ("1.0", "2.0")
 # The checked states kept in memory at one time; the others are read again from their exports.
 _CACHED = 4
 
@@ -390,6 +396,26 @@ def read_walk_state(folder: Path, state: dict, values: bool = False,
     return run, request
 
 
+def check_reused_views(walk: WalkFolder) -> None:
+    """Refuse, with ``unsupported_version``, a walk folder whose states a search under both switches cannot keep.
+
+    Under reuse_walk and target_only every state is taken from the walk, and a state of a contribution is kept by
+    its target view, which repeats the response of the state with its contract version and carries ``target``.
+    A run response of 1.0 or 2.0 admits no such member. The walk folder is refused when a state that succeeded
+    has such a response, whether or not the search would keep a comparison, so that the answer does not depend
+    on the values. ``walk`` has passed the reader rules of a walk folder."""
+    for state in walk.result["states"]:
+        if state["outcome"] != "succeeded":
+            continue
+        response = read_document(walk.folder / state["response"]["path"], RUN_SCHEMA, "run_response")
+        if response["contract_version"] in VIEWLESS_VERSIONS:
+            raise Rejection(
+                "unsupported_version",
+                f"State {state['state']} of the walk ran under contract version {response['contract_version']}, "
+                "whose run response names no target; under the switches reuse_walk and target_only together the "
+                "search keeps a state of the walk by its target view. Either switch alone reads this walk folder.")
+
+
 def walk_changes(walk: WalkFolder, prepared: Prepared, target: Target) -> list[tuple[list[str], list[str]]]:
     """Per step of the walk: its revisions and the target quantities it changes, recomputed from the
     state exports of the walk folder under the tolerance of the walk, without a run."""
@@ -448,6 +474,8 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
             raise UsageError(f"no walk folder at {walk}")
         reference = read_walk_folder(walk, prepared)
         changes = walk_changes(reference, prepared, target)
+        if reuse and target_only:
+            check_reused_views(reference)
     older, newer = prepared.older, prepared.newer
     old_release, new_release = prepared.releases
     n = len(prepared.ids)

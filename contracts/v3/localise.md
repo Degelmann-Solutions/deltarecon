@@ -490,6 +490,17 @@ states on the target alone. Without a narrowed target the switch is a fault of
 the call: nothing runs and nothing is written. The switch may be combined with
 `reuse_walk`.
 
+Under both switches a walk folder that holds a state that succeeded with a
+response of 1.0 or 2.0 is refused with `unsupported_version`, once the
+[check against a walk](#check-against-a-walk) has accepted the folder and
+before a state is taken from it; a refused search writes nothing. The search
+would take every state it needs from the walk and keep a state of a
+contribution by its target view, see below, which carries `target`; a run
+response of 1.0 or 2.0 has no such member, so no view of it is a document of
+its version. The refusal does not depend on whether the search would keep a
+comparison. With one of the two switches alone such a walk folder is read as
+any other.
+
 - Every state 0 < k < n the search runs itself is a
   [target-only run](run.md#target-only-run): its request carries the target of
   the search as `target`, `quantities` and, when a range was asked for,
