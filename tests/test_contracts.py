@@ -589,9 +589,11 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
     for named in ("adds the optional member `not_shown_for_stage` of a held kind of a walk result and of a search "
                   "result", "are read from the history alone", "`not_shown` keeps its content",
                   "Between two results of one revision a walk result and a search result name no held kind, see "
-                  "[localise.md](localise.md#held-and-moving-kinds)", "3.4 said \"the walk result names every held "
-                  "kind\" and left open what it names where the history holds no revision.", "The tool of 3.4 already "
-                  "wrote `held` empty there, so every result it wrote keeps its content.",
+                  "[localise.md](localise.md#held-and-moving-kinds): no revision lies between the two. 3.4 said "
+                  "\"the walk result names every held kind\" without a condition, which a walk between two results "
+                  "of one revision contradicts where the references of a kind the engine can hold are present and "
+                  "equal in both. The tool of 3.4 already wrote `held` empty there, so every result it wrote keeps "
+                  "its content.",
                   "The optional member `not_shown_for_stage` of an entry of `held` of a walk result and of a search "
                   "result, after `not_shown`", "The member is present exactly when the engine names them, also when "
                   "it is empty", "Neither do those of a walk and a search between two results of one revision, "
