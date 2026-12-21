@@ -610,7 +610,8 @@ def test_the_pack_states_the_revisions_a_held_kind_hides_for_the_stage():
     row = text.split("| `walk` |")[1].split("\n")[0]
     assert ("the walk result names it with the revisions whose effect on it is not shown and, where the engine names "
             "per revision the classes of the changed paths it uses for the stage, with those among them that change "
-            "such a path of the kind's classes") in row
+            "such a path of the kind's classes. Between two results of one revision the walk result names no held "
+            "kind. Different selections give") in row
     assert "names the held kinds as a walk result does" in text.split("| `search` |")[1].split("\n")[0]
     ordering = " ".join(text.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
     assert ("the held kinds by name, the revisions of `not_shown` and of `not_shown_for_stage` of each in history "
