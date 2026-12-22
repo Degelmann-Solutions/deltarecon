@@ -19,7 +19,7 @@ or the recorded one. The output is the [compare result](#compare-result), the
 ```json
 {
   "document": "compare_request",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": {
@@ -101,7 +101,7 @@ file, no coverage lists, and no parameter diff.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "compare-unit-mismatch",
   "outcome": "incompatible",
@@ -259,7 +259,7 @@ only.
 ```json
 {
   "document": "compare_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "outcome": "compared",
@@ -363,7 +363,7 @@ comparison without deviation.
 ```json
 {
   "document": "signature_table",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "left": { "run_id": "run-n-full", "release_label": "N" },
@@ -467,7 +467,7 @@ The example is the breakdown of the reference comparison by the attribute
 ```json
 {
   "document": "breakdown_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "compare-n-full-vs-subset-changes",
   "sha256": { "result": "…", "deviations": "…" },
@@ -548,8 +548,8 @@ The lines of a group:
   such a value of has no line. `count` is the number of these points.
 
 `differing` names the attributes in which the input data of the two runs
-differ. In a breakdown result of 3.5 an attribute is its table, its column
-name, and its kind, and a key column is no attribute: a column that is an
+differ. In a breakdown result of 3.5 or 3.6 an attribute is its table, its
+column name, and its kind, and a key column is no attribute: a column that is an
 attribute of one kind on one run and of another kind on the other is two
 attributes, one that each run has alone, and a column that is a key column on
 one run only is an attribute of the other run alone. For an attribute both
@@ -587,8 +587,9 @@ explanation of the deviation. It holds no timestamp, so the same compare
 result, deviation file, responses, and tables give the same breakdown.
 
 Schema assertions: all members but `attribute` are present; `contract_version`
-is `3.4` or `3.5`, and no other version; a line of a `category` holds `values`
-and no `range`, a line of a `number` or a `date` no `values`; a line without a
+is `3.4`, `3.5`, or `3.6`, and no other version; a line of a `category` holds
+`values` and no `range`, a line of a `number` or a `date` no `values`; a line
+without a
 value or range has `missing` true; `points` is at least 1; an entry of `differing`
 holds `points` or `side`; a group holds `detail` exactly when the result holds
 `attribute`; a sum is in writer form.
@@ -728,8 +729,8 @@ side, reports no deviation.
   `domain_reference` only: the member `domain_reference` is removed from the
   repeated response and the recorded version is set in it, with its members in
   their order, before the bytes are compared. For a run recorded under 3.2, 3.3,
-  or 3.4 they may differ in `contract_version` only: the recorded version is set
-  in the repeated response before the bytes are compared.
+  3.4, or 3.5 they may differ in `contract_version` only: the recorded version is
+  set in the repeated response before the bytes are compared.
 - The repeated run uses the release identity that the run record holds, and
   the enabled changes and the selection of the request that the record lists.
 

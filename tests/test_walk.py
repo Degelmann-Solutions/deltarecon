@@ -776,6 +776,7 @@ def staged_walk(world: Path, monkeypatch, capsys, engine, older: str, newer: str
 
 
 @pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+@written_under("3.5")  # the baseline was recorded under 3.5
 def test_a_held_kind_names_the_revisions_that_change_a_path_the_stage_uses(world, monkeypatch, capsys, stage):
     """Both records name the points of r0, so the walk holds the input data. r1 changes the data of the first
     stage, r2 that of the second, r3 that of both: ``not_shown`` names the three on either stage, the new member
@@ -833,6 +834,7 @@ def test_the_line_of_a_held_kind_counts_one_revision_in_the_singular(hidden, cou
 
 @pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
 @pytest.mark.parametrize("pair", list(STAGED_PAIRS))
+@written_under("3.5")  # the baseline was recorded under 3.5
 def test_an_engine_without_the_operation_writes_and_prints_what_it_did_before(world, monkeypatch, capsys, stage,
                                                                                pair):
     status, lines = staged_walk(world, monkeypatch, capsys, Staged(), *STAGED_PAIRS[pair], stage)
@@ -844,6 +846,7 @@ def test_an_engine_without_the_operation_writes_and_prints_what_it_did_before(wo
 
 
 @pytest.mark.parametrize("stage", list(FOR_EACH_STAGE))
+@written_under("3.5")  # the baseline was recorded under 3.5
 def test_a_walk_that_holds_no_kind_does_not_ask_the_engine(world, monkeypatch, capsys, stage):
     """The records of r0 and r2 name different points: nothing is held, the engine is not asked, and the walk
     writes and prints what it did before the operation."""
@@ -915,6 +918,7 @@ def test_the_engine_is_asked_after_the_checks_before_the_first_run(world, monkey
     assert folder_hashes(world) == before and not (world / "walk").exists()
 
 
+@written_under("3.5")  # the documents of the example are of 3.5
 def test_the_example_of_a_walk_that_holds_a_kind_is_what_the_tool_writes(world):
     """The folder ``walk-held`` of the pack holds, byte for byte, the walk result the tool writes for the first
     stage of STAGED between r0 and r4 and every file that result references, and nothing else."""

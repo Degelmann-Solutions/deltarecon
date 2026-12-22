@@ -1,11 +1,11 @@
 {
   "document": "walk_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "walk_id": "walk-run-n-run-n1",
   "manifest": {
     "path": "changes.json",
-    "sha256": "e4288229c3811fe3d78e0f1acdc02c471795a5e05097b445cf30cd038fbf0f93"
+    "sha256": "14909bf04f3b40ab8554a1cfd4016ae3c75a01bb6dd0db9687f55a30e8f95fbc"
   },
   "older": {
     "run_id": "run-n",
@@ -37,7 +37,7 @@
       "outcome": "succeeded",
       "response": {
         "path": "state-00/response.json",
-        "sha256": "f271f35991b5a3a682d8678b5fc43460ded54a649dccbc2ae82d8227a90856d9"
+        "sha256": "3ccd69e82eb3c4d778423816719f50fa75b7cc6d7e0ba8b5f7de5f0662fb98a9"
       },
       "export": {
         "path": "state-00/results.csv",
@@ -51,7 +51,7 @@
       "outcome": "succeeded",
       "response": {
         "path": "state-01/response.json",
-        "sha256": "392174d4f6ce79584719146e1ccce16de12d43be63c0e3987072402e4f6217bc"
+        "sha256": "8f079a0b45d5e311f2c7499e98876ad0ff34e391d9c68f836346896cd9538908"
       },
       "export": {
         "path": "state-01/results.csv",
@@ -69,7 +69,7 @@
       "compare": {
         "result": {
           "path": "step-01.compare.result.json",
-          "sha256": "44adcc02443d9c2b23463f190834bd5a3993bac65f670e129d1040be78348802"
+          "sha256": "d397df0fcc34b448cb74c061d15fd05fe1bbc9c552aff933204d590ad31476ca"
         },
         "deviations": {
           "path": "step-01.compare.deviations.csv",

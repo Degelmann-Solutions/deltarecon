@@ -161,7 +161,7 @@ def broken_down(world: Path, record: Path, attribute: str | None = None, name: s
     result = breakdown(record, world / name, TableEngine(), repositories=world, attribute=attribute)
     document = stored(result.path)
     assert not schema_errors(document, BREAKDOWN_RESULT)
-    assert document["contract_version"] == CONTRACT_VERSION == "3.5"
+    assert document["contract_version"] == CONTRACT_VERSION == "3.6"
     return document
 
 
@@ -183,7 +183,7 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     document = stored(folder / "model-points.json")
     assert not schema_errors(document, MODEL_POINT_TABLES)
     response = stored(record.parent / "response.json")
-    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.5"
+    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.6"
     for member in ("stage", "run_id", "release", "changes"):
         assert document[member] == response[member]
     # C3: the response is copied under its recorded name and referenced with the hash of its bytes, so a reader
@@ -713,6 +713,7 @@ def test_a_breakdown_names_one_row_left_out_in_the_singular(world, monkeypatch, 
     assert out[-1] == "model point tables of the right side: 1 row left out"
 
 
+@written_under("3.5")  # the pins were written under 3.5
 def test_both_commands_write_and_print_what_they_did_when_no_row_is_left_out(world, monkeypatch, capsys):
     """REQ-15, 20, 26, 29: without a row left out, the files of ``model-points`` and the breakdown have the bytes, and
     both commands the printout, that the commit before this rule, ``0ce6a78``, gave for the stub run and the reference
@@ -984,7 +985,7 @@ def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
     record = comparison(world, {"2-3-6": 2}, location=location, account=account)
     result = breakdown(record, world / "kinds.json", KindEngine(), repositories=world)
     document = stored(result.path)
-    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.5"
+    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.6"
     assert document["differing"] == [
         {"table": "location", "attribute": "OccupancyCode", "points": 1},
         {"table": "location", "attribute": "BuildingTIV", "side": "left"},
@@ -1028,17 +1029,17 @@ def test_added_and_removed_points_are_a_group_each(world):
     assert "added: 1 model point, among the model points of the newer side" in printed
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4"])
-def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_5(world, version):
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4", "3.5"])
+def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_6(world, version):
     """The runs and the comparison of 2026-10-23 were recorded under 2.0: a record of every version the tool reads
-    is read as one of 3.5, and the documents written for it carry 3.5."""
+    is read as one of 3.6, and the documents written for it carry 3.6."""
     with written_under(version):
         record = comparison(world, {point: 2 for point in DE}, version=version)
     assert stored(record)["contract_version"] == stored(world / "left" / "response.json")["contract_version"] == version
     document = broken_down(world, record)
     assert lines(document["groups"][0]["lines"])[0] == ("CountryCode", 3, ("DE",), None, False)
     model_points(world / "left" / "run-record.json", world / "points", TableEngine(), repositories=world)
-    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.5"
+    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.6"
 
 
 def test_the_groups_stand_by_their_number_of_deviating_points(world):
@@ -1518,6 +1519,7 @@ class ExampleEngine:
                                 tuple(tuple(row) for row in rows[1:])),)
 
 
+@written_under("3.5")  # the examples are documents of 3.5
 def test_the_examples_of_the_pack_are_what_the_tool_writes(tmp_path):
     """The model point tables of the reference full run and the breakdown of the reference comparison by
     ``sex``, as the pack shows them, are the files the tool writes for them; the tool names the file of a
@@ -1534,6 +1536,7 @@ def test_the_examples_of_the_pack_are_what_the_tool_writes(tmp_path):
     assert (tmp_path / "breakdown.json").read_bytes() == (EXAMPLE / "compare.breakdown.json").read_bytes()
 
 
+@written_under("3.5")  # the example is a document of 3.5
 def test_the_element_example_of_the_pack_is_what_the_tool_writes(tmp_path):
     """C8: the manifest of elements of the pack is the split the tool makes of the second revision of
     ``changes.derived.json``: the files before it are those of the release, the files after it those of the release

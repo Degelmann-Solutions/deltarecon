@@ -5,7 +5,8 @@ contribution of the search that carries the revision alone leads from the state 
 after it. The isolation cuts the revision into its elements as ``elements`` does
 (:func:`~degelmann.deltarecon.derive.element_manifest`) and searches them with ``ddmin``, as Zeller and
 Hildebrandt published it in 2002, for a set that alone reproduces the deviation of the step or the contribution
-and that no longer reproduces without any one of its elements: a 1-minimal set.
+and that no longer reproduces without any one of its elements: a 1-minimal set. Nor does it without any one of
+its groups, the elements over all files that share an identifier.
 
 - The states before and after the revision are those of the step or the contribution, taken from the folder:
   neither runs.
@@ -23,23 +24,32 @@ and that no longer reproduces without any one of its elements: a 1-minimal set.
   subset run that succeeded with the state after is kept as evidence, as the folder keeps its comparisons:
   under the switch ``target_only`` of a search on the target, a full run named by its target view
   (:func:`~degelmann.deltarecon.search.write_target_view`).
-- ``ddmin`` runs in three levels, each from the union of the units the level before kept, which reproduces:
-  over the files, each the unit of its searched elements, in manifest order; over the groups of the elements of
-  the files it kept that share an identifier, ordered by their first element; and over the elements of the
-  groups it kept, each a unit of its own. Two elements of one file share an identifier when one token is
+- ``ddmin`` runs in levels, each from the union of the units the level before kept, which reproduces. The first
+  three are: over the files, each the unit of its searched elements, in manifest order; over the groups of the
+  elements of one file that share an identifier, for the files it kept, ordered by their first element; and over
+  the elements of the groups it kept, each a unit of its own. Two elements share an identifier when one token is
   changed by both (:func:`changed_tokens`), and a group is a connected component of them; an element that changes
   no token another one changes stands alone. With an order file, a document ``element_order``
-  (:func:`read_order`), ``ddmin`` runs in two levels: over its groups in its order, an element left out for
-  held kinds dropped and a group left empty dropped, the searched elements it does not name each a group of its
-  own after them in manifest order (:func:`order_units`); and over the elements of the groups it kept. Each set
-  of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does not
-  reproduce, the full searched set is the state after and reproduces, and neither runs. When ``ddmin`` ends, the
-  selected set is judged without each of its elements. Known limit: a state before or after that is an inner
-  state the search ran itself under the switch ``target_only`` computed only the target quantities, in the target
-  window of each model point, and evaluated no model check. Every subset is a full run on the state before, so it
-  may fail where that state computed nothing, and the full searched set is taken as reproducing without a run. A
-  check or a value that only a full run computes can make every subset with some element fail in the core; the
-  isolation then selects every element, although the state it was given reproduces.
+  (:func:`read_order`), the first two are: over its groups in its order, an element left out for held kinds
+  dropped and a group left empty dropped, the searched elements it does not name each a group of its own after
+  them in manifest order (:func:`order_units`); and over the elements of the groups it kept.
+- Elements of which none can be left out alone may still go together, as the places of a renamed parameter: one
+  without the other fails in the core, and together they move no value. So the elements selected up to here are
+  grouped once more, now over all files (:func:`identifier_groups`), and ``ddmin`` runs over these groups, then
+  over the elements of the groups it kept, in turn until a level leaves nothing out
+  (:meth:`_Isolation.leave_groups_out`). When the selected elements form one group, or each stands alone, no level
+  follows. Of up to three selected elements every combination has been judged by then. Of more, nothing is promised
+  on another combination: elements that only run together and share no token, and the places of a rename that a
+  common word joins to an element that carries the deviation, may stay selected.
+- Each set of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does
+  not reproduce, the full searched set is the state after and reproduces, and neither runs. When the levels end,
+  the selected set is judged without each of its elements and without each of its groups over all files.
+- Known limit: a state before or after that is an inner state the search ran itself under the switch
+  ``target_only`` computed only the target quantities, in the target window of each model point, and evaluated no
+  model check. Every subset is a full run on the state before, so it may fail where that state computed nothing,
+  and the full searched set is taken as reproducing without a run. A check or a value that only a full run computes
+  can make every subset with some element fail in the core; the isolation then selects every element, although the
+  state it was given reproduces.
 
 Before anything is written, in this order: the output must not exist (a usage error); the name of the revision
 is not empty (a usage error, before the folder is read); the folder holds
@@ -145,9 +155,9 @@ def changed_tokens(removed: list[bytes], added: list[bytes]) -> set[str]:
 
 
 def identifier_groups(elements: list[str], changed: dict[str, set[str]]) -> list[list[str]]:
-    """The groups of the elements of one file that share an identifier: the connected components of the relation
-    "both change one token", each in the order of ``elements``, ordered by their first element. An element that
-    shares no changed token stands alone."""
+    """The groups of ``elements``, of one file or of several, that share an identifier: the connected components of
+    the relation "both change one token", each in the order of ``elements``, ordered by their first element. An
+    element that shares no changed token stands alone."""
     root = {element: element for element in elements}
 
     def find(element: str) -> str:
@@ -395,13 +405,33 @@ class _Isolation(States):
             n = min(2 * n, len(c))
         return c
 
-    def without(self, selected: list[str]) -> list[dict]:
-        """Per selected element: whether the selected set without it reproduces, and its run."""
+    def leave_groups_out(self, selected: list[str], changed: dict[str, set[str]], levels: list) -> list[str]:
+        """The levels after the elements level, whose ``selected`` elements reproduce and no longer do without any
+        one of them: ``ddmin`` over their groups over all files, then over the elements of the groups it kept, in
+        turn until a level leaves nothing out. The groups are formed anew each time, since an element that went
+        may have joined two of them. Each level is added to ``levels``. Returns the elements left, in manifest
+        order; they reproduce, and no longer do without any one of them or any one of their groups."""
+        while 1 < len(groups := identifier_groups(selected, changed)) < len(selected):
+            levels.append(groups)
+            kept = self.ddmin(groups)
+            if len(kept) == len(groups):
+                break
+            levels.append([[element] for unit in kept for element in unit])
+            left = self.ddmin(levels[-1])
+            selected = self.ordered(element for unit in left for element in unit)
+            if len(left) == len(levels[-1]):  # the groups are those the level before kept
+                break
+        return selected
+
+    def without(self, selected: list[str], units: list[list[str]]) -> list[dict]:
+        """Per unit of the selected elements: whether the selected set without it reproduces, and the run of that
+        set, which the empty one does not have."""
         entries = []
-        for element in selected:
-            reproduces = self.test([[other] for other in selected if other != element])
-            run = self.known[frozenset(selected) - {element}][1]
-            entries.append({"element": element, "reproduces": reproduces, **({"run": run} if run is not None else {})})
+        for unit in units:
+            rest = [element for element in selected if element not in unit]
+            reproduces = self.test([rest])
+            run = self.known[frozenset(rest)][1]
+            entries.append({"reproduces": reproduces, **({"run": run} if run is not None else {})})
         return entries
 
     def counts(self) -> dict:
@@ -457,8 +487,9 @@ def _source(folder: Path, engine: Engine, repositories: Path) -> tuple[_Source, 
 def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engine,
             repositories: Path | str | None = None, order: Path | str | None = None) -> IsolationResult:
     """Search the revision ``revision`` names, carried alone by a step of the walk folder or a contribution of the
-    search folder ``folder``, for a 1-minimal set of its elements, and write the isolation result into ``output``.
-    With ``order``, an order file, its groups and their order form the first level of the search."""
+    search folder ``folder``, for a set of its elements that reproduces it and no longer does without any one of
+    its elements or of its groups over all files, and write the isolation result into ``output``. With ``order``,
+    an order file, its groups and their order form the first level of the search."""
     output = Path(output).resolve()
     repositories = engine.repositories_folder(repositories)
     if output.exists():
@@ -519,7 +550,12 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
         kept = isolation.ddmin(levels[-1])
         levels.append([[element] for unit in kept for element in unit])
         selected = isolation.ordered(element for unit in isolation.ddmin(levels[-1]) for element in unit)
-        without = isolation.without(selected)
+        selected = isolation.leave_groups_out(selected, changed, levels)
+        groups = identifier_groups(selected, changed)
+        without = [{"element": element, **outcome} for element, outcome in
+                   zip(selected, isolation.without(selected, [[element] for element in selected]))]
+        without_groups = [{"elements": group, **outcome} for group, outcome in
+                          zip(groups, isolation.without(selected, groups))]
         result = {
             "document": "isolation_result", "contract_version": CONTRACT_VERSION, "stage": stage,
             "isolation_id": prefix,
@@ -533,7 +569,8 @@ def isolate(folder: Path | str, revision: str, output: Path | str, engine: Engin
             "elements": [element for unit in levels[0] for element in unit]
                         + [change["id"] for change in manifest["changes"] if change["id"] in left_out],
             "levels": [{"units": units} for units in levels],
-            "runs": isolation.runs, "selected": selected, "without": without, "counts": isolation.counts(),
+            "runs": isolation.runs, "selected": selected, "without": without, "without_groups": without_groups,
+            "counts": isolation.counts(),
         }
         result_path = output / RESULT_NAME
         write_document(result_path, result, LOCALISE_SCHEMA)

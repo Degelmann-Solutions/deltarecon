@@ -254,7 +254,7 @@
       "dependentRequired": { "walk": ["missed"], "missed": ["walk"] },
       "allOf": [
         {
-          "if": { "properties": { "contract_version": { "const": "3.5" } } },
+          "if": { "properties": { "contract_version": { "enum": ["3.5", "3.6"] } } },
           "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } }
         }
       ],
@@ -373,19 +373,25 @@
       "else": { "not": { "required": ["compare"] }, "properties": { "reproduces": { "const": false } } }
     },
     "isolation_result": {
-      "description": "The result of an isolation, the search within one revision a step of a walk or a contribution of a search carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of version 3.5 only.",
+      "description": "The result of an isolation, the search within one revision a step of a walk or a contribution of a search carries alone: the elements it searched, the subset runs with their outcomes, and the set it selected, which no longer reproduces without any one of its elements and, since 3.6, without any one of its groups over all files. A type of versions 3.5 and 3.6 only.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "document", "contract_version", "stage", "isolation_id", "step", "tolerance", "target", "manifest",
         "held", "elements", "levels", "runs", "selected", "without", "counts"
       ],
+      "allOf": [
+        {
+          "if": { "properties": { "contract_version": { "const": "3.5" } } },
+          "then": { "not": { "required": ["without_groups"] } }
+        }
+      ],
       "if": { "required": ["walk"] },
       "then": { "not": { "required": ["search"] } },
       "else": { "required": ["search"] },
       "properties": {
         "document": { "const": "isolation_result" },
-        "contract_version": { "const": "3.5" },
+        "contract_version": { "enum": ["3.5", "3.6"] },
         "stage": { "$ref": "common.schema.json#/$defs/stage" },
         "isolation_id": { "$ref": "common.schema.json#/$defs/id" },
         "walk": {
@@ -483,6 +489,22 @@
             }
           }
         },
+        "without_groups": {
+          "description": "Since 3.6, optional: the groups of the selected elements that share an identifier over all files, every selected element in one group. An isolation always writes it. A document of 3.5 does not hold it.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "The elements of one group and the outcome of the selected set without them: whether it reproduces, and its run, absent for the empty set.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["elements", "reproduces"],
+            "properties": {
+              "elements": { "allOf": [{ "$ref": "#/$defs/element_ids" }, { "minItems": 1 }] },
+              "reproduces": { "type": "boolean" },
+              "run": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
         "counts": {
           "type": "object",
           "additionalProperties": false,
@@ -496,13 +518,13 @@
       }
     },
     "element_order": {
-      "description": "Groups and an order of the elements of one revision, by element id, for an isolation, which accepts only ids of the revision, each once, and judges every subset itself. A type of version 3.5 only.",
+      "description": "Groups and an order of the elements of one revision, by element id, for an isolation, which accepts only ids of the revision, each once, and judges every subset itself. A type of versions 3.5 and 3.6 only.",
       "type": "object",
       "additionalProperties": false,
       "required": ["document", "contract_version", "groups"],
       "properties": {
         "document": { "const": "element_order" },
-        "contract_version": { "const": "3.5" },
+        "contract_version": { "enum": ["3.5", "3.6"] },
         "groups": {
           "type": "array",
           "minItems": 1,
@@ -522,7 +544,7 @@
         "document", "contract_version", "stage", "walk_id", "manifest", "older", "newer", "tolerance",
         "held", "remainder", "ends", "states", "steps", "unattributed", "totals", "findings"
       ],
-      "if": { "properties": { "contract_version": { "const": "3.5" } } },
+      "if": { "properties": { "contract_version": { "enum": ["3.5", "3.6"] } } },
       "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } },
       "properties": {
         "document": { "const": "walk_result" },

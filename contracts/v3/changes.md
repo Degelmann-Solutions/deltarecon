@@ -13,7 +13,7 @@ A change manifest lists the changes that can be applied on top of one base relea
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "manifest_id": "changes-n-to-n1",
   "base_release": "N",
@@ -144,7 +144,7 @@ member: `type` names the realisation type, and the other members depend on it.
 
   The schema accepts any type name that matches `^[a-z][a-z0-9_]*$`, with any
   further members. Only the types `text_patch` and `revision`, and in a
-  document of 3.4 or 3.5 the type `revision_element`, have a closed shape. A
+  document of 3.4, 3.5, or 3.6 the type `revision_element`, have a closed shape. A
   document of 3.0 to 3.3 keeps `revision_element` open, as a type an engine
   declares.
 - A realisation member that points to a stored file uses an artifact reference
@@ -257,7 +257,7 @@ a record is refused with `target_only_record`, and no manifest is derived.
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "manifest_id": "history-41ab…-9f2c…",
   "base_release": "N",
@@ -439,9 +439,9 @@ Reader rule for the engine, after the combination rules:
     file that is not, in the release of the request, the file before the
     revision. Nothing runs.
 
-Schema assertions for a document of 3.4 or 3.5: the realisation holds `type`,
-`source`, `revision`, and `path`, and `old` and `new` together or neither; each
-range holds `start`, at least 1, and `count`, at least 0; no other member. A
-document of 3.0 to 3.3 keeps the open form, so a minor version narrows nothing:
-a manifest of elements written under 3.3 is read and run under 3.4 and 3.5 as
-before.
+Schema assertions for a document of 3.4, 3.5, or 3.6: the realisation holds
+`type`, `source`, `revision`, and `path`, and `old` and `new` together or
+neither; each range holds `start`, at least 1, and `count`, at least 0; no other
+member. A document of 3.0 to 3.3 keeps the open form, so a minor version narrows
+nothing: a manifest of elements written under 3.3 is read and run under 3.4,
+3.5, and 3.6 as before.

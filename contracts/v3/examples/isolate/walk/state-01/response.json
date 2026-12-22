@@ -1,6 +1,6 @@
 {
   "document": "run_response",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "domain_reference": {
     "id": "liability_cashflow",
@@ -35,7 +35,7 @@
     ],
     "manifest": {
       "path": "changes.json",
-      "sha256": "e4288229c3811fe3d78e0f1acdc02c471795a5e05097b445cf30cd038fbf0f93"
+      "sha256": "14909bf04f3b40ab8554a1cfd4016ae3c75a01bb6dd0db9687f55a30e8f95fbc"
     }
   },
   "selection": {

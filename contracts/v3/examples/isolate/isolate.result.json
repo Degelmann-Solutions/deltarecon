@@ -1,13 +1,13 @@
 {
   "document": "isolation_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "isolation_id": "isolate-walk-run-n-run-n1-1",
   "walk": {
     "walk_id": "walk-run-n-run-n1",
     "result": {
       "path": "walk/walk.result.json",
-      "sha256": "c18f043d94e666979f69c7aafe171a9568df827c50aafe6769a6d870f17b1bcc"
+      "sha256": "1473605779da0aaeaff1a6aa1f715f158bdd46b6ad6abec4d8cc9da5ef9cc850"
     }
   },
   "step": {
@@ -17,7 +17,7 @@
     "compare": {
       "result": {
         "path": "walk/step-01.compare.result.json",
-        "sha256": "44adcc02443d9c2b23463f190834bd5a3993bac65f670e129d1040be78348802"
+        "sha256": "d397df0fcc34b448cb74c061d15fd05fe1bbc9c552aff933204d590ad31476ca"
       },
       "deviations": {
         "path": "walk/step-01.compare.deviations.csv",
@@ -44,7 +44,7 @@
   },
   "manifest": {
     "path": "elements.json",
-    "sha256": "459fa67c24afc58583be2e6cb9240661c000b84b50b0a2402fc64536fceb5f80"
+    "sha256": "c6e40ab1f69ef017633b55cb8e83480abcebe827a4c7d70d54d893e9f54c8733"
   },
   "held": [],
   "elements": [
@@ -90,7 +90,7 @@
       "reproduces": false,
       "response": {
         "path": "run-001/response.json",
-        "sha256": "94b6039c3a79dd95c701f73832e76d9bb2cf3255978bb68019b9481c2ce923c4"
+        "sha256": "8ac4d7884d72c65c308b536eb68defdbacbdd80f4d2beff0a25753f9335e79be"
       }
     },
     {
@@ -103,12 +103,12 @@
       "reproduces": false,
       "response": {
         "path": "run-002/response.json",
-        "sha256": "816c64bedc4d15828606e2199c4e93c3a0bbcf30df1c58dabbc0f7f2fa29ce61"
+        "sha256": "0643df105c7fb5c506761bcbbdd429b289ac6c26131c95ccfcf7b29a4996f084"
       },
       "compare": {
         "result": {
           "path": "run-002.compare.result.json",
-          "sha256": "0fa165f19e74a02a851f3ba7b97ac26c050f37d1667965ab1350f20e7c65b73f"
+          "sha256": "a852fbb0d488a8c45dd17c774f4cffb9e6ed627bb77ac721db6f087591a53b03"
         },
         "deviations": {
           "path": "run-002.compare.deviations.csv",
@@ -131,6 +131,15 @@
       "element": "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2",
       "reproduces": false,
       "run": 1
+    }
+  ],
+  "without_groups": [
+    {
+      "elements": [
+        "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:1",
+        "909eeec61bb0ff7e89862986f2fad517ce7cca7d:risikolebensversicherung/RLV_DE_S/Projection/__init__.py:2"
+      ],
+      "reproduces": false
     }
   ],
   "counts": {

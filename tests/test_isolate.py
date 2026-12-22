@@ -6,8 +6,8 @@ revision into elements as every engine does, through ``degelmann.deltarecon.elem
 levels follow the token rule of the contract, which a test fixes. Each case is checked by
 brute force: every subset of the searched elements is run on its own, judged against the state after without
 ``degelmann/deltarecon/compare.py``, and must have the outcome the result lists for it; the selected set
-reproduces, and no set without one of its elements does. The reference model is tested on a throw-away clone of
-two model points.
+reproduces, and no set without one of its elements does, nor one without one of its groups over all files, which
+the check forms on its own. The reference model is tested on a throw-away clone of two model points.
 """
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ import pytest
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
                                             read_document, schema_errors, sha256_file)
-from degelmann.deltarecon.elements import REVISION_ELEMENT, subset_contents
-from degelmann.deltarecon.isolate import isolate
+from degelmann.deltarecon.elements import REVISION_ELEMENT, changed_lines, subset_contents
+from degelmann.deltarecon.isolate import changed_tokens, isolate
 from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, RevisionFiles
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
@@ -288,15 +288,31 @@ def brute_force(world: Path, folder: Path, engine=None, repositories: Path | Non
     return outcomes
 
 
+def groups_over_files(result: dict, engine, repositories: Path) -> list[list[str]]:
+    """The groups of the selected elements that share an identifier over all files, formed without
+    ``identifier_groups``: element by element, the groups that change a token of it become one with it."""
+    lines = changed_lines(engine.revision_files(result["stage"], result["step"]["revision"], repositories))
+    groups: list[tuple[list[str], set[str]]] = []
+    for element in result["selected"]:
+        joined = [([element], changed_tokens(*lines[element]))]
+        joined += [group for group in groups if group[1] & joined[0][1]]
+        groups = [group for group in groups if group not in joined]
+        groups.append(([e for elements, _ in joined for e in elements], set().union(*(t for _, t in joined))))
+    place = result["selected"].index
+    return sorted((sorted(elements, key=place) for elements, _ in groups), key=lambda elements: place(elements[0]))
+
+
 def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositories: Path | None = None) -> dict:
     """The result lists for every run the outcome brute force gives its set, runs no set twice and neither the
-    empty nor the full set, and its selected set reproduces and is 1-minimal."""
+    empty nor the full set, and its selected set reproduces and no longer does without one of its elements or
+    without one of its groups over all files; of up to three selected elements every combination was judged."""
     result = stored(folder / "isolate.result.json")
     held = {element for entry in result["held"] for element in entry["elements"]}
     searched = frozenset(element for element in result["elements"] if element not in held)
     if not result["runs"]:  # one searched element: it is the full set, which needs no run, and without it the empty set
         assert len(searched) == 1 and frozenset(result["selected"]) == searched
         assert result["without"] == [{"element": result["selected"][0], "reproduces": False}]
+        assert result["without_groups"] == [{"elements": result["selected"], "reproduces": False}]
         assert result["counts"] == {"succeeded": 0, "does_not_apply": 0, "fails_in_core": 0}
         return result
     outcomes = brute_force(world, folder, engine, repositories)
@@ -308,9 +324,17 @@ def assert_brute_force_agrees(world: Path, folder: Path, engine=None, repositori
         assert outcomes[frozenset(entry["elements"])] == (entry["outcome"], entry["reproduces"]), entry["run"]
     selected = frozenset(result["selected"])
     assert selected == searched or outcomes[selected][1]
-    for entry in result["without"]:
-        assert outcomes[selected - {entry["element"]}][1] is False and entry["reproduces"] is False
+    numbers = {frozenset(): None, **{frozenset(entry["elements"]): entry["run"] for entry in result["runs"]}}
+    left = [({entry["element"]}, entry) for entry in result["without"]]
+    left += [(set(entry["elements"]), entry) for entry in result["without_groups"]]
+    for elements, entry in left:
+        assert outcomes[selected - elements][1] is False and entry["reproduces"] is False
+        assert entry.get("run") == numbers[selected - elements]
+    if len(selected) <= 3:  # every combination of up to three selected elements has been judged
+        assert all(frozenset(part) in numbers for size in range(len(selected)) for part in combinations(selected, size))
     assert [entry["element"] for entry in result["without"]] == result["selected"]
+    assert [entry["elements"] for entry in result["without_groups"]] == groups_over_files(
+        result, engine or ElementStub(), repositories or world)
     return result
 
 
@@ -625,7 +649,7 @@ def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
         assert request["left"]["response"]["path"] == entry["response"]["path"]
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0", "3.4"])
+@pytest.mark.parametrize("version", ["2.0", "3.0", "3.4", "3.5"])
 def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
     from conftest import written_under
     build_line(world, CAUSE)
@@ -633,8 +657,8 @@ def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
         folder = walked(world, "r0", "r1")
     assert stored(folder / "walk.result.json")["contract_version"] == version
     result = run_isolate(world, folder, "r1").result
-    assert result["contract_version"] == "3.5" and result["selected"] == ["r1:rules.txt:2"]
-    assert stored(world / "isolate" / "run-001" / "request.json")["contract_version"] == "3.5"
+    assert result["contract_version"] == "3.6" and result["selected"] == ["r1:rules.txt:2"]
+    assert stored(world / "isolate" / "run-001" / "request.json")["contract_version"] == "3.6"
 
 
 # --- refusals --------------------------------------------------------------------------------
@@ -900,7 +924,8 @@ def test_the_identifier_groups_are_the_connected_components_within_one_file():
 
 
 # lib/a and rules.txt: the factor reads gamma, which reads alpha of lib/a; the comment of lib/a names gamma, but a
-# group never joins elements of two files. In rules.txt the hunks of lines 2, 10, and 20 share alpha and gamma.
+# group of the second level never joins elements of two files. In rules.txt the hunks of lines 2, 10, and 20 share
+# alpha and gamma.
 LIBRARY = {"lib/a": "alpha = 1\n"}
 LEVELS = {"lib/a": "alpha = 2  # gamma\n", "notes.txt": "Another note.\n",
           "rules.txt": rules_text(_2="filler_2 = 2 * alpha", _10="factor = 1 + gamma", _20="gamma = alpha",
@@ -929,6 +954,135 @@ def test_the_levels_are_the_files_then_the_identifier_groups_then_the_elements(w
         [lib, one], [two, three], [one], [two], [three], [lib, two, three],  # the elements of the groups kept
         [lib, three], [lib, two]]  # the complements of three parts
     assert [entry["outcome"] for entry in result["runs"]].count("error") == 2  # gamma without the rule that defines it
+
+
+# --- the groups of the selected elements over all files -------------------------------------
+
+
+def spaced(*lines: str) -> str:
+    """The lines, each before ten comment lines of its own: a change of each is a hunk of its own."""
+    return "".join(f"{line}\n" + "".join(f"# {n}.{m}\n" for m in range(10)) for n, line in enumerate(lines))
+
+
+# lib/a defines a name that rules.txt reads. The revision renames it in both files, which moves no value: one place
+# without the other reads a name no rule defines. A comment changes as well.
+NAMED = {"lib/a": "scale = 3\n", "rules.txt": rules_text(_20="unused = 2 * scale")}
+RENAMED = {"lib/a": "width = 3\n",
+           "rules.txt": rules_text(_1="filler_1 = 1  # a comment", _10="factor = 2", _20="unused = 2 * width")}
+RATE = {"params.csv": PARAMS.replace("rate,0.01", "rate,0.02")}
+
+
+def test_a_rename_over_two_files_that_moves_no_value_is_not_selected_beside_a_cause_in_one_place(world):
+    """The cause is one element. ``ddmin`` over the elements judges it alone, so the groups have nothing to do."""
+    build_line(world, NAMED, RENAMED)
+    result = run_isolate(world, walked(world, "r1", "r2"), "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    assert result["elements"] == ["r2:lib/a:1"] + [f"r2:rules.txt:{n}" for n in (1, 2, 3)]
+    assert result["selected"] == ["r2:rules.txt:2"] and len(result["levels"]) == 3
+    assert result["without_groups"] == [{"elements": ["r2:rules.txt:2"], "reproduces": False}]
+
+
+def test_a_rename_over_two_files_that_moves_no_value_is_left_out_as_a_group(world, monkeypatch, capsys):
+    """The cause is a rate of params.csv and the factor of rules.txt, which no unit of the first three levels holds
+    together. No single one of the four elements can be left out, and the two places of the rename can: they form
+    a group over both files, and the level over the groups leaves it out."""
+    build_line(world, NAMED, {**RENAMED, **RATE})
+    folder = walked(world, "r1", "r2")
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(folder), "--revision", "r2", "--output", str(world / "isolate"), "--repositories",
+                 str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    out = capsys.readouterr().out
+    result = assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    library, rate, factor, use = "r2:lib/a:1", "r2:params.csv:1", "r2:rules.txt:2", "r2:rules.txt:3"
+    assert sorted(element for unit in result["levels"][2]["units"] for element in unit) == [library, rate, factor, use]
+    assert result["levels"][3:] == [{"units": [[library, use], [rate], [factor]]}, {"units": [[rate], [factor]]}]
+    assert result["selected"] == [rate, factor]
+    # The cause shares no token: each element is a group of its own, and the set without it is the one of `without`.
+    runs = {entry["element"]: entry["run"] for entry in result["without"]}
+    assert result["without_groups"] == [{"elements": [element], "reproduces": False, "run": runs[element]}
+                                        for element in (rate, factor)]
+    assert out.splitlines()[0].startswith("isolate: 2 of 5 elements selected; ")
+    assert "level 3: 4 units\nlevel 4: 3 units\nlevel 5: 2 units\n" in out
+
+
+def test_groups_that_cannot_be_left_out_leave_the_selection_as_it_was(world):
+    """lib/a defines a name the factor reads, one group over two files, and the rate is a part of its own. Neither
+    group can be left out: the level over the groups keeps both, no level follows, and the selection is that of
+    the elements level."""
+    build_line(world, {"lib/a": "bonus = 0\n"},
+               {"lib/a": "bonus = 1\nmore = 1\n", **RATE,
+                "rules.txt": rules_text(_1="filler_1 = 1  # a comment", _10="factor = 1 + more")})
+    result = run_isolate(world, walked(world, "r1", "r2"), "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    library, rate, factor = "r2:lib/a:1", "r2:params.csv:1", "r2:rules.txt:2"
+    assert result["selected"] == [library, rate, factor]
+    assert sorted(element for unit in result["levels"][2]["units"] for element in unit) == result["selected"]
+    assert result["levels"][3:] == [{"units": [[library, factor], [rate]]}]
+    assert [entry["elements"] for entry in result["without_groups"]] == [[library, factor], [rate]]
+    assert all("run" in entry for entry in result["without_groups"])
+
+
+def test_the_search_ends_with_the_first_further_level_that_leaves_nothing_out(world):
+    """The name lib/a adds and the factor that reads it are one group, the rename another, the rate a third. The
+    level over the groups leaves the rename out. The level over the elements that follows, its units in the order
+    of their groups, leaves nothing out: the search ends there, although two groups are left, and the selected set
+    stands in the order of the manifest, which is not that of the units."""
+    build_line(world, {"lib/a": spaced("bonus = 0", "scale = 3"), "rules.txt": rules_text(_20="unused = 2 * scale")},
+               {"lib/a": spaced("bonus = 0  # more\nmore = 1", "width = 3"), **RATE,
+                "rules.txt": rules_text(_10="factor = 1 + more", _20="unused = 2 * width")})
+    result = run_isolate(world, walked(world, "r1", "r2"), "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    more, name, rate, factor, use = ("r2:lib/a:1", "r2:lib/a:2", "r2:params.csv:1", "r2:rules.txt:1",
+                                     "r2:rules.txt:2")
+    assert result["levels"][3:] == [{"units": [[more, factor], [name, use], [rate]]},
+                                    {"units": [[more], [factor], [rate]]}]
+    assert result["selected"] == [more, rate, factor]
+
+
+def test_the_groups_beside_a_held_kind_are_formed_without_its_elements(world):
+    """Both records run on the points of r1, so the walk holds the input data, which r2 changes as well: the element
+    of the points stands in no unit and in no group, and the rename is left out as before."""
+    build_line(world, NAMED, {**RENAMED, **RATE, "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4")})
+    engine = ElementStub()
+    assert walk(record(world, "r1", engine, label="N"), held_record(world, "r2", "r1", engine), world / "walk", engine,
+                repositories=world).attributed
+    result = run_isolate(world, world / "walk", "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    library, rate, factor, use = "r2:lib/a:1", "r2:params.csv:1", "r2:rules.txt:2", "r2:rules.txt:3"
+    assert result["held"][0]["elements"] == ["r2:points.csv:1"]
+    assert result["levels"][3:] == [{"units": [[library, use], [rate], [factor]]}, {"units": [[rate], [factor]]}]
+    assert result["selected"] == [rate, factor]
+
+
+# Seven changes. g1 and g2 rename old to new, and g2 reads k as well, which e sets to the value that keeps the
+# result; without the rename nothing reads k. a and b rename aa to bb. The factor and the shift are the cause. A
+# comment word joins e to a, another one e to the factor.
+JOINED = {"lib/a": spaced("aa = 4", "factor = 1", "v = aa", "k = 2", "old = 3"),
+          "rules.txt": spaced("offset = u + shift + -3", "shift = 0", "u = old")}
+PARTED = {"lib/a": spaced("bb = 4  # wone", "factor = 2  # wtwo", "v = bb", "k = 1  # wone wtwo", "new = 3"),
+          "rules.txt": spaced("offset = u + shift + -3", "shift = 5", "u = new * k")}
+
+
+def test_the_groups_are_formed_again_once_an_element_went_with_a_group(world):
+    """The first level over the groups leaves the rename of old out. The value of k is then read nowhere, so the
+    level over the elements leaves e out, which joined the rename of aa to the factor. The remaining elements form
+    other groups, and a second level over them leaves the rename of aa out."""
+    build_line(world, JOINED, PARTED)
+    result = run_isolate(world, walked(world, "r1", "r2"), "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    a, factor, b, e, g1 = (f"r2:lib/a:{n}" for n in (1, 2, 3, 4, 5))
+    shift, g2 = "r2:rules.txt:1", "r2:rules.txt:2"
+    assert result["elements"] == [a, factor, b, e, g1, shift, g2]
+    assert result["levels"][3:] == [
+        {"units": [[a, factor, b, e], [g1, g2], [shift]]}, {"units": [[a], [factor], [b], [e], [shift]]},
+        {"units": [[a, b], [factor], [shift]]}, {"units": [[factor], [shift]]}]
+    assert result["selected"] == [factor, shift]
 
 
 # --- search folders -------------------------------------------------------------------------
@@ -1015,7 +1169,23 @@ def test_a_contribution_of_a_search_is_judged_on_the_target_of_the_search(world,
         assert state["reused"] and state["response"]["path"].startswith("walk/")
 
 
-@pytest.mark.parametrize("version", ["3.0", "3.4"])
+@pytest.mark.parametrize("options", [(), ("target_only",), ("walk", "reuse", "target_only")],
+                         ids=["full-states", "target-only", "reused-walk-states"])
+def test_a_rename_is_left_out_as_a_group_on_the_target_of_a_search(world, options):
+    """The points and an offset of the count are the cause on the target of the search, in two files, and a rename
+    over two other places moves no value: the level over the groups leaves it out, judged on the target."""
+    build_line(world, NAMED, {"lib/a": "width = 3\n", "points.csv": POINTS.replace("MP-B,0,2,2", "MP-B,0,2,4"),
+                              "rules.txt": rules_text(_10="offset = 1", _20="unused = 2 * width")}, NOTE)
+    result = run_isolate(world, searched(world, "r1", "r3", *options), "r2").result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    library, points, offset, use = "r2:lib/a:1", "r2:points.csv:1", "r2:rules.txt:1", "r2:rules.txt:2"
+    assert result["target"] == {"quantities": [COUNT], "periods": {"first": 0, "last": 1}}
+    assert result["levels"][3:] == [{"units": [[library, use], [points], [offset]]}, {"units": [[points], [offset]]}]
+    assert result["selected"] == [points, offset]
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.4", "3.5"])
 def test_a_search_folder_written_under_an_earlier_version_is_read(world, version):
     from conftest import written_under
     build_line(world, FACTOR, MIXED, NOTE)
@@ -1023,7 +1193,7 @@ def test_a_search_folder_written_under_an_earlier_version_is_read(world, version
         folder = searched(world, "r0", "r3", "target_only")
     assert stored(folder / "search.result.json")["contract_version"] == version
     result = run_isolate(world, folder, "r2").result
-    assert result["contract_version"] == "3.5" and result["selected"] == ["r2:points.csv:1"]
+    assert result["contract_version"] == "3.6" and result["selected"] == ["r2:points.csv:1"]
 
 
 def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):
@@ -1225,7 +1395,7 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
 
 
 def order_file(world: Path, groups, name: str = "order.json", **members) -> Path:
-    document = {"document": "element_order", "contract_version": "3.5", "groups": groups, **members}
+    document = {"document": "element_order", "contract_version": "3.6", "groups": groups, **members}
     path = world / name
     path.write_bytes(document_bytes(document))
     return path
@@ -1265,6 +1435,35 @@ def test_a_group_of_the_cause_and_a_comment_selects_the_cause_alone(world):
     assert result["levels"] == [{"units": [[comment, cause], [unused]]}, {"units": [[comment], [cause]]}]
     assert result["selected"] == [cause]
     assert_brute_force_agrees(world, world / "isolate")
+
+
+@pytest.mark.parametrize("version", ["3.5", "3.6"])
+def test_the_groups_over_all_files_follow_the_levels_of_an_order_file(world, version):
+    """An order file that names every element alone, also one of 3.5: the elements level keeps the four elements of
+    which none can be left out alone, and the level over the groups leaves the rename out, as without a file."""
+    build_line(world, NAMED, {**RENAMED, **RATE})
+    folder = walked(world, "r1", "r2")
+    library, rate, comment, factor, use = "r2:lib/a:1", "r2:params.csv:1", *(f"r2:rules.txt:{n}" for n in (1, 2, 3))
+    order = order_file(world, [[use], [rate], [library], [factor]], contract_version=version)
+    result = run_isolate(world, folder, "r2", order=order).result
+    assert_isolation_folder_valid(world / "isolate")
+    assert_brute_force_agrees(world, world / "isolate")
+    assert result["levels"][0] == {"units": [[use], [rate], [library], [factor], [comment]]}
+    # The groups stand in the order of the manifest, whatever the order of the file.
+    assert result["levels"][2:] == [{"units": [[library, use], [rate], [factor]]}, {"units": [[rate], [factor]]}]
+    assert result["selected"] == [rate, factor]
+
+
+def test_an_order_file_that_names_the_groups_needs_no_further_level(world):
+    build_line(world, NAMED, {**RENAMED, **RATE})
+    folder = walked(world, "r1", "r2")
+    library, rate, comment, factor, use = "r2:lib/a:1", "r2:params.csv:1", *(f"r2:rules.txt:{n}" for n in (1, 2, 3))
+    order = order_file(world, [[rate, factor], [library, use], [comment]])
+    result = run_isolate(world, folder, "r2", order=order).result
+    assert_brute_force_agrees(world, world / "isolate")
+    assert result["selected"] == [rate, factor]
+    assert result["levels"] == [{"units": [[rate, factor], [library, use], [comment]]}, {"units": [[rate], [factor]]}]
+    assert [entry["elements"] for entry in result["runs"]] == [[rate, factor], [rate], [factor]]
 
 
 @pytest.mark.parametrize("named", ["alone", "in-a-group"])

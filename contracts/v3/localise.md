@@ -208,7 +208,7 @@ not run or is not reproduced, these are all of them.
 ```json
 {
   "document": "walk_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "walk_id": "walk-run-n-full-run-n1-full",
   "manifest": { "path": "changes.json", "sha256": "…" },
@@ -269,7 +269,7 @@ Orders:
 
 Schema assertions: every member above is present, apart from
 `not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`
-only; a state has an export exactly
+or `3.6` only; a state has an export exactly
 when it succeeded, and a revision exactly when it is not state 0; an end has a
 comparison exactly when it is not reproduced; a step carries at least one
 revision, holds at least one contribution, and has a comparison exactly when one
@@ -431,8 +431,8 @@ Before anything runs, the search reads the walk folder under the
   another tolerance profile, other held kinds, or a manifest that differs, byte
   for byte, from the one the search derives again, apart from a
   `contract_version` the reader reads (a walk folder written under 1.0, 2.0,
-  3.0, 3.1, 3.2, 3.3, or 3.4 holds the manifest with `1.0`, `2.0`, `3.0`,
-  `3.1`, `3.2`, `3.3`, or `3.4`), or when it fails the
+  3.0, 3.1, 3.2, 3.3, 3.4, or 3.5 holds the manifest with `1.0`, `2.0`, `3.0`,
+  `3.1`, `3.2`, `3.3`, `3.4`, or `3.5`), or when it fails the
   [environment rule](#same-environment).
 
 The walk holds the same kinds as the search when the entries of `held` agree,
@@ -640,7 +640,7 @@ A search has the findings of a walk, with these meanings, and one of its own:
 ```json
 {
   "document": "search_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "search_id": "search-run-n-full-run-n1-full",
   "walk": { "walk_id": "walk-run-n-full-run-n1-full", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -712,8 +712,8 @@ Orders:
 
 Schema assertions: every member above is present, `walk` and `missed` exactly
 together, `switches` optional; an entry of `held` may hold
-`not_shown_for_stage` in a document of `3.5` only; under `reuse_walk` `walk` and
-`runs.reused` are
+`not_shown_for_stage` in a document of `3.5` or `3.6` only; under `reuse_walk`
+`walk` and `runs.reused` are
 present, and without it neither `runs.reused` nor a state with `reused` is; a
 contribution has a comparison and contributes to at least one quantity; the
 assertions of a state of the walk result hold apart from `reused`, which only a
@@ -739,9 +739,12 @@ Since 3.5. The isolation, the search within a revision, starts from a step of a
 walk or a contribution of a search that carries one revision and searches the
 elements of that revision, see [changes.md](changes.md#revision-element-profile),
 for a set that alone reproduces the step or the contribution and that no longer
-reproduces without any one of its elements: a **1-minimal** set. It selects
-among the elements as they are cut and names them by id: neither its result nor
-what it prints holds a line of a file. The walk stays the reference result.
+reproduces without any one of its elements: a **1-minimal** set. Since 3.6 it no
+longer reproduces without any one of its groups either, the elements over all
+files that share an identifier, see [Delta debugging](#delta-debugging). It
+selects among the elements as they are cut and names them by id: neither its
+result nor what it prints holds a line of a file. The walk stays the reference
+result.
 
 ### Input of an isolation
 
@@ -908,33 +911,33 @@ Each level starts from a list whose elements together reproduce, as ddmin(c, 2):
 - Otherwise, when n < |c|, with ddmin(c, min(2n, |c|)).
 - Otherwise c is returned.
 
-Without an order file there are three levels, each over the units the level
-before kept:
+Without an order file the search starts with three levels, each over the units
+the level before kept:
 
 1. **Files**: one unit per file, the searched elements of that file, the files
    in the order of their first element in the manifest. The level starts from
    every searched element, the full subset.
-2. **Identifiers**: the groups of the elements of the files the first level
-   kept that share an identifier, each a unit, ordered by their first element in
-   the manifest.
+2. **Identifiers**: for the files the first level kept, the groups of the
+   elements of one file that share an identifier, each a unit with its elements
+   in manifest order, the units ordered by their first element.
 3. **Elements**: every element of the groups the second level kept, each a unit
    of its own, in the order of their groups.
 
-The groups of one file follow a **token rule** that reads no grammar, so that it
-holds for a file of any language. A token is a maximal run of ASCII letters,
+The groups follow a **token rule** that reads no grammar, so that it holds for a
+file of any language. A token is a maximal run of ASCII letters,
 digits, and `_` that starts with a letter or `_`, read as UTF-8 from the lines
 an element takes away and the lines it puts in, without its context lines. An
 element that stands for a whole file reads every line of its file, and one of a
 file that is not UTF-8 none. An element **changes** a token that stands in its
 added lines and not in its removed lines, or in its removed lines and not in its
-added lines. Two elements of one file **share an identifier** when one token is
-changed by both. A group is a connected component of that relation: two elements
-stand in one group when a chain of elements that share an identifier joins them.
-An element that shares none stands alone. A group never joins elements of two
-files. The isolation reads the tokens; its result and what it prints name none
-of them.
+added lines. Two elements **share an identifier** when one token is changed by
+both. A group is a connected component of that relation: two elements stand in
+one group when a chain of elements that share an identifier joins them. An
+element that shares none stands alone. The second level forms the groups of each
+file on its own, so none of them joins elements of two files. The isolation
+reads the tokens; its result and what it prints name none of them.
 
-With an order file there are two levels:
+With an order file the search starts with two levels instead:
 
 1. **Groups of the order file**: each group of the file, in the order of the
    file, its elements in the order of the group. An element left out for held
@@ -948,20 +951,49 @@ With an order file there are two levels:
 The file gives the groups and the order; the isolation judges every subset
 itself and accepts no other judgement.
 
+Since 3.6 the search goes on from there, with an order file and without one.
+Elements of which none can be left out alone may still go together: the places
+at which a revision renames a parameter fail in the core one without the other,
+and all of them together move no value. The elements selected so far are
+therefore grouped once more by the token rule, now over all files, so that a
+group may join elements of several files. When they form at least two groups, at
+least one of which holds two elements or more, two levels take turns:
+
+- **Groups of the selected elements**: each group a unit with its elements in
+  manifest order, the units ordered by their first element.
+- **Elements**: when the level before left a group out, every element of the
+  groups it kept, each a unit of its own, in the order of their groups. The
+  elements this level returns are grouped anew, since an element that went may
+  have joined two groups.
+
+The search ends with the first of these levels that leaves nothing out, or when
+the selected elements form one group or each stand alone.
+
 Each subset is judged once: the isolation keeps the outcome of every subset by
 its set of elements, and a subset known before does not run again, at any level.
 The empty and the full subset are known without a run. The **selected** set
-holds the elements of the units the last level returns. When ddmin ends, the
-isolation judges the selected set without each one of its elements, from the
-kept outcomes or by a run. The selected set reproduces, and without any one of
-its elements it no longer does.
+holds the elements of the units the last level returns. When the search ends, the
+isolation judges the selected set without each one of its elements and, since
+3.6, without each one of its groups over all files, from the kept outcomes: the
+levels have judged each of these subsets. The selected set reproduces, and
+without any one of its elements or any one of its groups it no longer does.
+
+Of a selected set of up to three elements the levels have judged every
+combination, and none but the whole set reproduces: a level over the elements
+ends only when no element alone reproduces and no set without one of them does.
+Known limit: of more than three selected elements the isolation promises nothing
+on any other combination. Several of them may still go together when the token
+rule does not show them as a group of their own: when they share no token, or
+when a common word, such as a keyword of the language, joins them to an element
+that carries the deviation. Only a judgement of every combination would show that
+none can be left out, and the isolation does not try them all.
 
 ## Isolation result
 
 ```json
 {
   "document": "isolation_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "isolation_id": "isolate-walk-run-n-run-n1-1",
   "walk": { "walk_id": "walk-run-n-run-n1", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -978,6 +1010,7 @@ its elements it no longer does.
   ],
   "selected": ["909eeec…:…/__init__.py:1", "909eeec…:…/__init__.py:2"],
   "without": [ { "element": "909eeec…:…/__init__.py:1", "reproduces": false, "run": 2 }, { "element": "909eeec…:…/__init__.py:2", "reproduces": false, "run": 1 } ],
+  "without_groups": [ { "elements": ["909eeec…:…/__init__.py:1", "909eeec…:…/__init__.py:2"], "reproduces": false } ],
   "counts": { "succeeded": 1, "does_not_apply": 0, "fails_in_core": 1 }
 }
 ```
@@ -990,7 +1023,9 @@ revision adds a fixed charge to the premium in two elements of one file, and the
 first reads the name the second defines, so both change that token and form one
 group: the first two levels hold one unit each and run nothing. Alone the first
 element fails in the core and the second does not reproduce, so both are
-selected. The example holds the documents the result references, the copied
+selected. They form one group over all files as well, so no further level
+follows, and without that group the empty subset is left, which does not run.
+The example holds the documents the result references, the copied
 walk among them; the requests, the run records, the copies of the recorded runs,
 and the wall times are left out.
 
@@ -1006,10 +1041,11 @@ and the wall times are left out.
 | `order` | With an order file only: its copy `order.json`, by artifact reference. |
 | `held` | Per kind the walk or the search holds: `kind`, the `classes` that carry it as the engine declares them, and the `elements` of these classes, which no subset holds. |
 | `elements` | Every element of the revision: those searched, in the order of the units of the first level, then those left out, in manifest order. |
-| `levels` | The levels of the search, files, identifiers, and elements, or with an order file its groups and elements, each with the `units` it started from, each unit by the ids of its elements, in the order of the level. |
+| `levels` | The levels of the search, files, identifiers, and elements, or with an order file its groups and elements, and since 3.6 after them the groups of the selected elements and the elements in turn, as far as the search went, each with the `units` it started from, each unit by the ids of its elements, in the order of the level. |
 | `runs` | Every subset run, in run order: its number `run`, its `run_id`, the `elements` it enables, the `outcome` of its run, whether it `reproduces`, its `response`, and for the outcome `succeeded` its comparison with the state after, `compare`. |
 | `selected` | The selected set, by element id. |
 | `without` | Per selected element: the `element`, whether the selected set without it `reproduces`, and the `run` of that subset, absent for the empty subset. |
+| `without_groups` | Optional, since 3.6: per group of the selected elements over all files, an element that shares no identifier being a group of its own: the `elements` of the group, whether the selected set without them `reproduces`, and the `run` of that subset, absent for the empty subset. An isolation always writes it; a document of 3.5 does not hold it. |
 | `counts` | The subset runs that `succeeded`, those that do not apply, `does_not_apply`, and those that fail in the core, `fails_in_core`. |
 
 The isolation result references the copied walk or search result, the manifest
@@ -1030,21 +1066,25 @@ Orders:
   `parameter`, `code`; their `elements` in manifest order.
 - `runs` in the order they ran; the `elements` of a run, `selected`, and `without`
   in manifest order.
+- `without_groups` by the first element of each group, and the `elements` of a
+  group, in manifest order.
 
 Schema assertions: every member above is present, but `order`, which only an
-isolation given an order file holds, and of `walk` and `search` exactly one;
-`contract_version` is `3.5`, and
-no other version; `elements`, `selected`, the elements of a run, and every unit
-hold at least one id, and no id twice; `levels` holds at least one level, a level
-at least one unit; a run has a comparison exactly when its outcome is
-`succeeded`, and a run without that outcome does not reproduce.
+isolation given an order file holds, and `without_groups`, which a document of
+3.6 may hold and one of 3.5 does not, and of `walk` and `search` exactly one;
+`contract_version` is `3.5` or `3.6`, and no other version; `elements`,
+`selected`, the elements of a run, the `elements` of an entry of
+`without_groups`, and every unit hold at least one id, and no id twice; `levels`
+holds at least one level, a level at least one unit, and `without` and
+`without_groups` at least one entry; a run has a comparison exactly when its
+outcome is `succeeded`, and a run without that outcome does not reproduce.
 
 ## Element order
 
 ```json
 {
   "document": "element_order",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "groups": [ ["909eeec…:…/__init__.py:2"], ["909eeec…:…/__init__.py:1"] ]
 }
 ```
@@ -1063,11 +1103,13 @@ An isolation reads the file under the rules of [Before the first subset
 run](#before-the-first-subset-run): it accepts only ids of the elements of the
 revision, each once, and drops an element left out for held kinds; the file need
 not name every element, see [Delta debugging](#delta-debugging). The file holds no
-judgement: the isolation runs and judges every subset itself.
+judgement: the isolation runs and judges every subset itself. Nor does it end the
+search: since 3.6 the levels over the groups of the selected elements, which the
+token rule forms and not the file, follow its levels.
 
 Schema assertions: every member above is present, and no other; `contract_version`
-is `3.5`, and no other version; `groups` holds at least one group, and a group at
-least one id.
+is `3.5` or `3.6`, and no other version; `groups` holds at least one group, and a
+group at least one id.
 
 ## Run record of an isolation
 
