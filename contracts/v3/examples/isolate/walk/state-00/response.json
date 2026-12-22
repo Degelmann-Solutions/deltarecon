@@ -1,6 +1,6 @@
 {
   "document": "run_response",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "domain_reference": {
     "id": "liability_cashflow",

@@ -139,13 +139,16 @@ offer the split are usage errors; nothing is written then.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
-1-minimal set of its elements that alone reproduces the step of the walk or the contribution of the search that
-carries it. The elements are those ``elements`` cuts; ``ddmin`` searches them over the files, then over the
-groups of the elements of one file that share an identifier, then over the elements. ``--order FILE`` names an
-order file, a document ``element_order`` of groups of element ids: ``ddmin`` then searches its groups, in its
-order, the elements it does not name each a group of its own after them, and then the elements; the file is
-copied as ``order.json``. An order file that breaks the JSON profile, its version, or its schema is rejected with
-its diagnostic, one that names an id that is no element of the revision, or one id twice, with
+set of its elements that alone reproduces the step of the walk or the contribution of the search that carries it,
+and that no longer does without any one of its elements or any one of its groups, the elements over all files
+that share an identifier. The elements are those ``elements`` cuts; ``ddmin`` searches them over the files, then
+over the groups of the elements of one file that share an identifier, then over the elements; and then over the
+groups of the selected elements over all files and over the elements of the groups it kept, in turn until a level
+leaves nothing out. ``--order FILE`` names an order file, a document ``element_order`` of groups of element ids:
+``ddmin`` then starts with its groups, in its order, the elements it does not name each a group of its own after
+them, and the elements, and goes on in the same way; the file is copied as ``order.json``. An order file that
+breaks the JSON profile, its version, or its schema is rejected with its diagnostic, one that names an id that is
+no element of the revision, or one id twice, with
 ``invalid_order``. Each subset is a full run of the state before the revision on the selection and the
 computation path of the folder's states, judged against the state after under the folder's tolerance profile,
 on every coordinate of a walk or on the target of a search. The states before and after are taken from the
@@ -909,7 +912,8 @@ def main(argv: list[str] | None = None) -> int:
     halver.set_defaults(handler=command_search)
 
     isolator = commands.add_parser("isolate", help="search one revision of a walk step or a search contribution for "
-                                                   "a 1-minimal set of its elements that reproduces it")
+                                                   "a set of its elements that reproduces it, from which no single "
+                                                   "element and no group that shares an identifier can be left out")
     isolator.add_argument("folder", help="a walk folder or a search folder")
     isolator.add_argument("--revision", required=True, metavar="REVISION",
                           help="the revision, by its full identifier or a prefix that names one revision of the "
@@ -917,7 +921,8 @@ def main(argv: list[str] | None = None) -> int:
     isolator.add_argument("--order", metavar="FILE",
                           help="an order file, a document element_order: groups of the elements of the revision by "
                                "id, which the search takes as its first level in their order; without it the files, "
-                               "then the groups of the elements of one file that share an identifier")
+                               "then the groups of the elements of one file that share an identifier; either way the "
+                               "search ends with the groups of the selected elements over all files")
     isolator.add_argument("--output", required=True, help="the folder to write; it must not exist")
     isolator.set_defaults(handler=command_isolate)
 

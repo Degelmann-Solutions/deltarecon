@@ -1,6 +1,6 @@
 {
   "document": "compare_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "compare_id": "walk-run-n-run-n1-step-1",
   "outcome": "compared",

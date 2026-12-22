@@ -1,6 +1,6 @@
 {
   "document": "change_manifest",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "manifest_id": "elements-6a117fc70a8ce6c06897eccdf8497cf2d9b1407f-909eeec61bb0ff7e89862986f2fad517ce7cca7d",
   "base_release": "N",
