@@ -756,8 +756,8 @@ def test_the_isolation_example_names_every_run_and_a_1_minimal_set():
 
 @pytest.mark.parametrize("edit", ["another-version", "compare-of-a-failed-run", "succeeded-without-compare",
                                   "failed-run-that-reproduces", "empty-selection", "element-twice", "empty-unit",
-                                  "no-walk", "walk-and-search", "unknown-member", "groups-under-3.5",
-                                  "no-groups-under-3.6", "no-group", "empty-group", "group-without-outcome"])
+                                  "no-walk", "walk-and-search", "unknown-member", "groups-under-3.5", "no-group",
+                                  "empty-group", "group-without-outcome", "nothing-without"])
 def test_the_isolation_result_schema_states_its_assertions(edit):
     result = isolation_example()
     failed, succeeded = result["runs"]
@@ -765,8 +765,8 @@ def test_the_isolation_result_schema_states_its_assertions(edit):
         result["contract_version"] = "3.4"
     elif edit == "groups-under-3.5":
         result["contract_version"] = "3.5"
-    elif edit == "no-groups-under-3.6":
-        del result["without_groups"]
+    elif edit == "nothing-without":
+        result["without"] = []
     elif edit == "no-group":
         result["without_groups"] = []
     elif edit == "empty-group":
@@ -794,13 +794,14 @@ def test_the_isolation_result_schema_states_its_assertions(edit):
     assert list(validator("localise.schema.json").iter_errors(result))
 
 
-def test_an_isolation_result_of_3_5_is_read_without_the_groups():
-    """``without_groups`` is a member of 3.6: a document of 3.5 is valid without it, as the tool of 3.5 wrote it."""
+def test_the_groups_are_an_optional_member_of_an_isolation_result_of_3_6():
+    """``without_groups`` is an optional member, as a minor version adds them: a document of 3.6 is valid with it,
+    as an isolation always writes it, and without it, and one of 3.5 without it, as the tool of 3.5 wrote it."""
     result = isolation_example()
     assert result["contract_version"] == "3.6" and not list(validator("localise.schema.json").iter_errors(result))
     del result["without_groups"]
-    result["contract_version"] = "3.5"
-    assert not list(validator("localise.schema.json").iter_errors(result))
+    for version in ("3.5", "3.6"):
+        assert not list(validator("localise.schema.json").iter_errors({**result, "contract_version": version})), version
 
 
 def test_the_order_example_names_each_element_of_the_isolation_example_once():
@@ -841,23 +842,28 @@ def test_the_contract_states_the_levels_over_the_groups_of_all_files_and_what_th
                   "files.",
                   "Since 3.6 the search goes on from there, with an order file and without one.",
                   "The elements selected so far are therefore grouped once more by the token rule, now over all files",
-                  "When they form at least two groups, of which one holds two elements or more, two levels take turns",
+                  "When they form at least two groups, at least one of which holds two elements or more, two levels "
+                  "take turns",
+                  "each group a unit with its elements in manifest order, the units ordered by their first element",
                   "The elements this level returns are grouped anew",
                   "The search ends with the first of these levels that leaves nothing out, or when the selected "
                   "elements form one group or each stand alone.",
                   "The selected set reproduces, and without any one of its elements or any one of its groups it no "
                   "longer does.",
-                  "Known limit: the isolation promises nothing on any other combination of the selected elements."):
+                  "Of a selected set of up to three elements the levels have judged every combination, and none but "
+                  "the whole set reproduces",
+                  "Known limit: of more than three selected elements the isolation promises nothing on any other "
+                  "combination."):
         assert named in levels, named
     result = localise.split("\n## Isolation result\n")[1].split("\n## ")[0]
     (member,) = [line for line in result.splitlines() if line.startswith("| `without_groups` |")]
-    assert "Since 3.6: per group of the selected elements over all files" in member
-    assert "A document of 3.5 does not hold it." in member
+    assert "Optional, since 3.6: per group of the selected elements over all files" in member
+    assert "An isolation always writes it; a document of 3.5 does not hold it." in member
     flat = " ".join(result.split())
     assert ("`without_groups` by the first element of each group, and the `elements` of a group, in manifest order"
             ) in flat
-    assert ("`contract_version` is `3.5` or `3.6`, and no other version; a document of 3.6 holds `without_groups`, and "
-            "one of 3.5 does not") in flat
+    assert "`without_groups`, which a document of 3.6 may hold and one of 3.5 does not" in flat
+    assert "`without` and `without_groups` at least one entry" in flat
     order = " ".join(localise.split("\n## Element order\n")[1].split("\n## ")[0].split())
     assert "since 3.6 the levels over the groups of the selected elements" in order
     assert "`contract_version` is `3.5` or `3.6`, and no other version" in order
@@ -867,16 +873,17 @@ def test_the_contract_states_the_levels_over_the_groups_of_all_files_and_what_th
     for named in ("The levels of an isolation, see [localise.md](localise.md#delta-debugging).",
                   "The selected set of 3.6 no longer reproduces without any one of these groups either. Where the "
                   "further levels leave nothing out, the selected elements are those of 3.5.",
-                  "Known limit: the isolation promises nothing on any other combination of the selected elements.",
-                  "The member `without_groups` of an [isolation result](localise.md#isolation-result), which a "
-                  "document of 3.6 holds and one of 3.5 does not",
+                  "Known limit: of more than three the isolation promises nothing on any other combination.",
+                  "The optional member `without_groups` of an [isolation result](localise.md#isolation-result), which "
+                  "a document of 3.5 does not hold",
                   "An isolation reads an order file of 3.5 as before", "The example [isolate/](examples/isolate/)",
-                  "an `isolation_result` holds `without_groups` in a document of `3.6` alone"):
+                  "an `isolation_result` admits the optional member `without_groups` in a document of `3.6` alone"):
         assert named in section, named
     row = readme.split("| `isolate` |")[1].split("\n")[0]
     for named in ("over the groups of the selected elements over all files and over the elements in turn",
                   "does not without any one of its elements or any one of its groups over all files",
-                  "Nothing is promised on any other combination of the selected elements."):
+                  "Of up to three selected elements every combination has been judged; of more, nothing is promised "
+                  "on any other combination."):
         assert named in row, named
     ordering = " ".join(readme.split("## Deterministic ordering")[1].split("Order carries meaning")[0].split())
     assert ("`without_groups` by the first element of each group, and the elements of a group, in manifest order"

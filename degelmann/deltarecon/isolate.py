@@ -38,8 +38,9 @@ its groups, the elements over all files that share an identifier.
   grouped once more, now over all files (:func:`identifier_groups`), and ``ddmin`` runs over these groups, then
   over the elements of the groups it kept, in turn until a level leaves nothing out
   (:meth:`_Isolation.leave_groups_out`). When the selected elements form one group, or each stands alone, no level
-  follows. Nothing is promised on another combination: elements that only run together and share no token, and the
-  places of a rename that a common word joins to an element that carries the deviation, stay selected.
+  follows. Of up to three selected elements every combination has been judged by then. Of more, nothing is promised
+  on another combination: elements that only run together and share no token, and the places of a rename that a
+  common word joins to an element that carries the deviation, may stay selected.
 - Each set of elements runs at most once: the outcomes are kept by set; the empty set is the state before and does
   not reproduce, the full searched set is the state after and reproduces, and neither runs. When the levels end,
   the selected set is judged without each of its elements and without each of its groups over all files.

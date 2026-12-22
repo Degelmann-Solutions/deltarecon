@@ -922,7 +922,7 @@ def main(argv: list[str] | None = None) -> int:
                           help="an order file, a document element_order: groups of the elements of the revision by "
                                "id, which the search takes as its first level in their order; without it the files, "
                                "then the groups of the elements of one file that share an identifier; either way the "
-                               "search ends with the groups of the selected elements over all files")
+                               "search goes on over the groups of the selected elements over all files")
     isolator.add_argument("--output", required=True, help="the folder to write; it must not exist")
     isolator.set_defaults(handler=command_isolate)
 

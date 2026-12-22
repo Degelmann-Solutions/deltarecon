@@ -383,8 +383,7 @@
       "allOf": [
         {
           "if": { "properties": { "contract_version": { "const": "3.5" } } },
-          "then": { "not": { "required": ["without_groups"] } },
-          "else": { "required": ["without_groups"] }
+          "then": { "not": { "required": ["without_groups"] } }
         }
       ],
       "if": { "required": ["walk"] },
@@ -491,7 +490,7 @@
           }
         },
         "without_groups": {
-          "description": "Since 3.6: the groups of the selected elements that share an identifier over all files, every selected element in one group. A document of 3.5 does not hold it.",
+          "description": "Since 3.6, optional: the groups of the selected elements that share an identifier over all files, every selected element in one group. An isolation always writes it. A document of 3.5 does not hold it.",
           "type": "array",
           "minItems": 1,
           "items": {

@@ -918,8 +918,8 @@ the level before kept:
    in the order of their first element in the manifest. The level starts from
    every searched element, the full subset.
 2. **Identifiers**: for the files the first level kept, the groups of the
-   elements of one file that share an identifier, each a unit, ordered by their
-   first element in the manifest.
+   elements of one file that share an identifier, each a unit with its elements
+   in manifest order, the units ordered by their first element.
 3. **Elements**: every element of the groups the second level kept, each a unit
    of its own, in the order of their groups.
 
@@ -956,11 +956,11 @@ Elements of which none can be left out alone may still go together: the places
 at which a revision renames a parameter fail in the core one without the other,
 and all of them together move no value. The elements selected so far are
 therefore grouped once more by the token rule, now over all files, so that a
-group may join elements of several files. When they form at least two groups, of
-which one holds two elements or more, two levels take turns:
+group may join elements of several files. When they form at least two groups, at
+least one of which holds two elements or more, two levels take turns:
 
-- **Groups of the selected elements**: each group a unit, ordered by their first
-  element in the manifest.
+- **Groups of the selected elements**: each group a unit with its elements in
+  manifest order, the units ordered by their first element.
 - **Elements**: when the level before left a group out, every element of the
   groups it kept, each a unit of its own, in the order of their groups. The
   elements this level returns are grouped anew, since an element that went may
@@ -974,17 +974,19 @@ its set of elements, and a subset known before does not run again, at any level.
 The empty and the full subset are known without a run. The **selected** set
 holds the elements of the units the last level returns. When the search ends, the
 isolation judges the selected set without each one of its elements and, since
-3.6, without each one of its groups over all files, from the kept outcomes or by
-a run. The selected set reproduces, and without any one of its elements or any
-one of its groups it no longer does.
+3.6, without each one of its groups over all files, from the kept outcomes: the
+levels have judged each of these subsets. The selected set reproduces, and
+without any one of its elements or any one of its groups it no longer does.
 
-Known limit: the isolation promises nothing on any other combination of the
-selected elements. Several of them may still go together when the token rule does
-not show them as a group of their own: when they share no token, or when a common
-word, such as a keyword of the language, joins them to an element that carries
-the deviation. Only a judgement of every combination would show that none can be
-left out, and the isolation does not try them all. A selected set of one or two
-elements leaves no other combination.
+Of a selected set of up to three elements the levels have judged every
+combination, and none but the whole set reproduces: a level over the elements
+ends only when no element alone reproduces and no set without one of them does.
+Known limit: of more than three selected elements the isolation promises nothing
+on any other combination. Several of them may still go together when the token
+rule does not show them as a group of their own: when they share no token, or
+when a common word, such as a keyword of the language, joins them to an element
+that carries the deviation. Only a judgement of every combination would show that
+none can be left out, and the isolation does not try them all.
 
 ## Isolation result
 
@@ -1043,7 +1045,7 @@ and the wall times are left out.
 | `runs` | Every subset run, in run order: its number `run`, its `run_id`, the `elements` it enables, the `outcome` of its run, whether it `reproduces`, its `response`, and for the outcome `succeeded` its comparison with the state after, `compare`. |
 | `selected` | The selected set, by element id. |
 | `without` | Per selected element: the `element`, whether the selected set without it `reproduces`, and the `run` of that subset, absent for the empty subset. |
-| `without_groups` | Since 3.6: per group of the selected elements over all files, an element that shares no identifier being a group of its own: the `elements` of the group, whether the selected set without them `reproduces`, and the `run` of that subset, absent for the empty subset. A document of 3.5 does not hold it. |
+| `without_groups` | Optional, since 3.6: per group of the selected elements over all files, an element that shares no identifier being a group of its own: the `elements` of the group, whether the selected set without them `reproduces`, and the `run` of that subset, absent for the empty subset. An isolation always writes it; a document of 3.5 does not hold it. |
 | `counts` | The subset runs that `succeeded`, those that do not apply, `does_not_apply`, and those that fail in the core, `fails_in_core`. |
 
 The isolation result references the copied walk or search result, the manifest
@@ -1068,13 +1070,14 @@ Orders:
   group, in manifest order.
 
 Schema assertions: every member above is present, but `order`, which only an
-isolation given an order file holds, and of `walk` and `search` exactly one;
-`contract_version` is `3.5` or `3.6`, and no other version; a document of 3.6
-holds `without_groups`, and one of 3.5 does not; `elements`, `selected`, the
-elements of a run, the `elements` of an entry of `without_groups`, and every unit
-hold at least one id, and no id twice; `levels` holds at least one level, a level
-at least one unit; a run has a comparison exactly when its outcome is
-`succeeded`, and a run without that outcome does not reproduce.
+isolation given an order file holds, and `without_groups`, which a document of
+3.6 may hold and one of 3.5 does not, and of `walk` and `search` exactly one;
+`contract_version` is `3.5` or `3.6`, and no other version; `elements`,
+`selected`, the elements of a run, the `elements` of an entry of
+`without_groups`, and every unit hold at least one id, and no id twice; `levels`
+holds at least one level, a level at least one unit, and `without` and
+`without_groups` at least one entry; a run has a comparison exactly when its
+outcome is `succeeded`, and a run without that outcome does not reproduce.
 
 ## Element order
 
