@@ -25,7 +25,7 @@ from degelmann.deltarecon.compare import compare_request_document
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, artifact_reference, document_bytes, read_document,
                                             schema_errors, sha256_file)
 
-from conftest import ROOT, assert_documents_valid, folder_hashes, stored, text_digest
+from conftest import ROOT, assert_documents_valid, folder_hashes, stored, text_digest, written_under
 
 TOY = ROOT / "examples" / "toy_engine"
 ENGINE = ["--engine", "toy_engine:ToyEngine", "--engine-path", "examples/toy_engine"]
@@ -208,7 +208,7 @@ def test_derive_walk_and_search_name_the_history_source_toy_folders(toy, tmp_pat
     line = [entry["id"] for entry in json.loads((TOY / "history" / "log.json").read_text("utf-8"))]
     for path in manifests:
         manifest = stored(path)
-        assert manifest["contract_version"] == "3.5", path
+        assert manifest["contract_version"] == "3.6", path
         assert manifest["history"]["source"] == "toy_folders", path
         assert {change["realisation"]["source"] for change in manifest["changes"]} == {"toy_folders"}, path
         assert [change["id"] for change in manifest["changes"]] == line[line.index("r1") + 1:line.index("r5") + 1]
@@ -272,6 +272,7 @@ def test_a_walk_and_a_search_that_hold_the_input_data_name_the_revisions_the_sta
 
 
 @pytest.mark.parametrize("stage", list(TARGETS))
+@written_under("3.5")  # the baseline was recorded under 3.5
 def test_a_walk_and_a_search_that_hold_no_kind_write_what_they_wrote_before_the_operation(toy, tmp_path, capsys,
                                                                                            monkeypatch, stage):
     """The records of r1 and r5 name their own input data, so nothing is held: the engine is not asked, and
@@ -311,7 +312,7 @@ def test_a_revision_of_another_history_source_is_rejected_and_nothing_runs(toy, 
     folder.mkdir()
     ids = ["r2", "r3"]
     manifest = {
-        "document": "change_manifest", "contract_version": "3.5", "stage": "toy_premium",
+        "document": "change_manifest", "contract_version": "3.6", "stage": "toy_premium",
         "manifest_id": "history-r1-r3", "base_release": "r1",
         "history": {"source": "git", "from": "r1", "to": "r3",
                     "determines": ["code_state", "input_data", "parameter_set"], "remainder": []},

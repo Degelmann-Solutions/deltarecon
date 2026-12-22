@@ -12,7 +12,7 @@ which equal the README lines, in process; its twin runs the guided quick start `
 Both are skipped unless they are asked for:
 ``DELTARECON_QUICK_START=1``. The pinned hashes are never rewritten to make a test pass.
 
-The pin was renewed five times. In the commit that introduces contract version 3.2: the search folder of
+The pin was renewed six times. In the commit that introduces contract version 3.2: the search folder of
 the quick start written under 3.1 (pin ``8fb7c40c...`` of ``search.result.json``), normalised by dropping
 ``domain_reference``, setting ``contract_version``, and masking the ``sha256`` values, equals the folder
 written under 3.2 (pin ``745ebe65...``); every export and deviation file kept its bytes. In the commit that
@@ -26,7 +26,10 @@ folder written under 3.5 (pin ``cd2a6f90...``), set back to ``3.4`` in the same 
 3.4 pin; every export and deviation file kept its bytes. In the commit that lets the reference model name the
 revisions that change a path its stage uses: the search holds the input data, so its held kind gains the member
 ``not_shown_for_stage`` and ``search.result.json`` a new hash (pin ``de73c4d3...``); without that member the
-result hashes to ``cd2a6f90...``, which the two chain tests check, and no other line of the pin changed.
+result hashes to ``cd2a6f90...``, and no other line of the pin changed. In the commit that introduces contract
+version 3.6: the folder written under 3.6 (pin ``977f4dd9...``), set back to ``3.5`` in the same way, hashes to
+every line of the 3.5 pin; every export and deviation file kept its bytes. The two chain tests check that the
+result, set back to ``3.5`` and without the member, still hashes to ``cd2a6f90...``.
 """
 from __future__ import annotations
 
@@ -41,14 +44,15 @@ from pathlib import Path
 import pytest
 
 from degelmann.deltarecon.__main__ import main
-from degelmann.deltarecon.documents import document_bytes, sha256_file
+from degelmann.deltarecon.documents import CONTRACT_VERSION, document_bytes, sha256_bytes, sha256_file
 
-from conftest import CLONE, NEWER, REPOSITORIES, ROOT, artifacts, require_clone
+from conftest import CLONE, NEWER, REPOSITORIES, ROOT, artifacts, require_clone, set_back_deep
 from tools import quick_start_steps
 
-# The revisions of a stage: search.result.json de73c4d3... renews the pin cd2a6f90... of the same file; the result
-# differs in the member not_shown_for_stage of its held kind alone, and every other line of the pin is that of
-# before. Contract version 3.5: cd2a6f90... renewed the 3.4 pin 47e356d0...; the documents differ in
+# Contract version 3.6: search.result.json 977f4dd9... renews the pin de73c4d3...; the documents differ in
+# contract_version and the hashes of the documents they reference. The revisions of a stage: de73c4d3... renewed
+# cd2a6f90... of the same file; the result differs in the member not_shown_for_stage of its held kind alone, and
+# every other line of the pin is that of before. Contract version 3.5: cd2a6f90... renewed the 3.4 pin 47e356d0...; the documents differ in
 # contract_version and the hashes of the documents they reference. That pin renewed the 3.3 pin 6e1acd24... in
 # the same way, that one the 3.2 pin 745ebe65..., and that one the 3.1 pin 8fb7c40c..., whose documents differed
 # from it also in the member domain_reference of the responses.
@@ -90,9 +94,11 @@ def hashed_paths(folder: Path) -> list[str]:
 
 
 def set_back(folder: Path) -> str:
-    """The SHA-256 of the search result of ``folder`` without the member ``not_shown_for_stage``, which every held
-    kind of the result must carry: the hash of the result as it was before the member."""
-    result = json.loads((folder / SEARCH_RESULT).read_text("utf-8"))
+    """The SHA-256 of the search result of ``folder`` as it was before its held kind named the revisions of the
+    stage: under contract version 3.5, with every SHA-256 it references recomputed from the documents set back the
+    same way, and without the member ``not_shown_for_stage``, which every held kind of the result must carry. The
+    result references every other file of the pin, so this one hash holds all of them."""
+    result = json.loads(set_back_deep(folder / SEARCH_RESULT, "3.5"))
     assert result["held"]
     for entry in result["held"]:
         del entry["not_shown_for_stage"]
@@ -166,14 +172,25 @@ def flip_one_byte(path: Path) -> None:
     path.write_bytes(bytes(data))
 
 
-def test_the_set_back_drops_the_revisions_of_the_stage_and_nothing_else(tmp_path):
-    """The set-back the chain tests hold: the result without ``not_shown_for_stage`` in its held kind has the
-    bytes of the same result written without the member."""
+def test_the_set_back_drops_the_version_and_the_revisions_of_the_stage_and_nothing_else(tmp_path):
+    """The set-back the chain tests hold: the result under 3.5 and without ``not_shown_for_stage`` in its held kind
+    has the bytes of the same result written under 3.5 without the member, the hash of the document it references
+    set back with it."""
     held = {"kind": "input_data", "classes": ["data"], "not_shown": ["a"]}
-    before = {"document": "search_result", "held": [held], "findings": []}
-    (tmp_path / SEARCH_RESULT).write_bytes(document_bytes({**before, "held": [{**held, "not_shown_for_stage": []}]}))
-    assert set_back(tmp_path) == hashlib.sha256(document_bytes(before)).hexdigest()
-    (tmp_path / SEARCH_RESULT).write_bytes(document_bytes(before))
+
+    def written(version: str, entry: dict) -> bytes:
+        manifest = document_bytes({"document": "change_manifest", "contract_version": version})
+        (tmp_path / "changes.json").write_bytes(manifest)
+        result = document_bytes({"document": "search_result", "contract_version": version,
+                                 "manifest": {"path": "changes.json", "sha256": sha256_bytes(manifest)},
+                                 "held": [entry], "findings": []})
+        (tmp_path / SEARCH_RESULT).write_bytes(result)
+        return result
+
+    before = written("3.5", held)
+    written(CONTRACT_VERSION, {**held, "not_shown_for_stage": []})
+    assert set_back(tmp_path) == hashlib.sha256(before).hexdigest()
+    written(CONTRACT_VERSION, held)
     with pytest.raises(KeyError):  # a held kind without the member is no result of this pin
         set_back(tmp_path)
 

@@ -25,7 +25,7 @@ import pytest
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                                  Rejection, document_bytes, read_document, schema_errors, sha256_file)
+                                  Rejection, document_bytes, read_document, schema_errors, sha256_bytes, sha256_file)
 from degelmann.deltarecon.export import (check_export, export_bytes, export_errors, format_number,
                                is_profile_number, read_export)
 from degelmann.deltarecon.compare import COMPARE_SCHEMA
@@ -38,7 +38,7 @@ from conftest import (CLONE, CLONE_NAME, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUS
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
                       REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, change, cli,
                       clone_state, commit, committed, deviation_rows, edit_file, expected_deviations,
-                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, stored,
+                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, set_back_deep, stored,
                       stub_regression, stub_release, stub_request, text, throwaway, with_columns, with_manifest,
                       model_request, without_volatile, written_under)
 
@@ -64,7 +64,7 @@ def test_full_run_exports_every_model_point_and_writes_the_record(world):
         stored(folder / "request.json")
     for member in ("stage", "run_id", "release", "changes", "selection"):
         assert response[member] == request[member]
-    assert response["contract_version"] == record["contract_version"] == "3.5"
+    assert response["contract_version"] == record["contract_version"] == "3.6"
     assert response["time_basis"] == {"id": "policy_month"}
     assert response["model_points"] == [
         {"model_point_id": "MP-A", "first_period": 12, "last_period": 13},
@@ -158,7 +158,7 @@ def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
     response = stored(folder / "response.json")
     assert not schema_errors(response, RUN_SCHEMA)
     assert [d["code"] for d in response["diagnostics"]] == [code]
-    assert response["contract_version"] == "3.5"
+    assert response["contract_version"] == "3.6"
     # Stage and run id are repeated where they can be read.
     readable = case not in {"not-json", "non-finite", "too-large", "not-an-object", "byte-order-mark",
                             "duplicate-member", "lone-surrogate"}
@@ -1030,7 +1030,7 @@ def test_replay_of_an_unchanged_run_is_reproduced_exactly(world, with_changes):
     record = stored(folder / "replay-record.json")
     assert not schema_errors(record, RECORD_SCHEMA)
     assert record["procedure"] == {"type": "replay"} and record["outcome"] == "reproduced_exactly"
-    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.5"
+    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.6"
     # Every execution has its own record id: the replay, the repeated run, and the recorded run.
     repeated = stored(folder / "replay" / "run-record.json")
     assert RECORD_ID.fullmatch(record["record_id"]) and RECORD_ID.fullmatch(repeated["record_id"])
@@ -2659,8 +2659,9 @@ def test_full_changed_case_on_all_model_points_of_release_n(monkeypatch, tmp_pat
     # Contract version 3.5: the 3.4 table 4c05fb78... with "contract_version": "3.5", byte for byte; that table
     # was the 3.3 table f09908c1... with "3.4", that the 3.2 table b0cc7b29... with "3.3", that the 3.1 table
     # b39e4206... with "3.2" (a signature table carries no domain reference), that the 3.0 table 5ddfe219... with
-    # "3.1", that the 2.0 table 7ba6c115... with "3.0", and that the table of 1.0 (4fc28fbd...) with "2.0".
-    assert sha256_file(out / "signature-table.json") == \
+    # "3.1", that the 2.0 table 7ba6c115... with "3.0", and that the table of 1.0 (4fc28fbd...) with "2.0". A later
+    # version writes the 3.5 table with its own version: set back to "3.5", its table is that one.
+    assert sha256_bytes(set_back_deep(out / "signature-table.json", "3.5")) == \
         "ef6b5f637f83f1d1adc4a9f671774aa45de06a907f897834463a10db2fc43894"
     assert len(stored(recorded / "response.json")["model_points"]) == 350
     # Exactly the new business deviates: no in-force point lies in policy year 1.

@@ -560,7 +560,7 @@ def differing(left: PointTables, right: PointTables, compared: list[str]) -> lis
     for a compared point, with the number of such points, and each attribute the older side has alone, with
     its side ``left``; then each attribute the newer side has alone, with its side ``right``, in the column
     order of the newer side (``contracts/v3/compare.md``, ``differing``). An attribute is its table, its column
-    name, and its kind, as in a breakdown result of 3.5, and a key column is none: a column that is an attribute
+    name, and its kind, as in a breakdown result since 3.5, and a key column is none: a column that is an attribute
     of two kinds on the two sides gives an entry with the side ``left`` and one with the side ``right``, and a
     column that is a key column on one side only gives one entry, with the side of the other."""
     lines = []

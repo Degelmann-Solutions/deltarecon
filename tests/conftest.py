@@ -37,7 +37,7 @@ from dulwich.repo import Repo
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA, Rejection,
-                                            document_bytes, schema_errors, sha256_file)
+                                            document_bytes, parse_document, schema_errors, sha256_bytes, sha256_file)
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, DomainReference, StageDeclaration, UsageError
 from degelmann.deltarecon.regression import read_regression_input, regression
 from degelmann.deltarecon.run import History, ModelPointFailure, Revision, from_worker_outcome, run_request, worker_outcome
@@ -198,6 +198,19 @@ def written_under(version: str):
         for name in WRITER_MODULES:
             patch.setattr(f"degelmann.deltarecon.{name}.CONTRACT_VERSION", version)
         yield
+
+
+def set_back_deep(path: Path, version: str) -> bytes:
+    """The bytes of the file ``path`` with its contract version set back to ``version`` and every SHA-256
+    it references recomputed from the file it names, set back the same way; the member order is kept. A
+    file that is no JSON document, an export or a deviation file, keeps its bytes."""
+    if path.suffix != ".json":
+        return path.read_bytes()
+    document = parse_document(path.read_bytes())
+    assert document["contract_version"] == CONTRACT_VERSION, path
+    for reference in artifacts(document):  # a path relative to the folder of its document
+        reference["sha256"] = sha256_bytes(set_back_deep(path.parent / reference["path"], version))
+    return document_bytes({**document, "contract_version": version})
 
 
 def pytest_sessionstart(session):

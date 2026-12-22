@@ -140,13 +140,13 @@
       }
     },
     "model_point_tables": {
-      "description": "The model point tables of the state a succeeded run read, each a CSV file whose columns have a kind. A type of versions 3.4 and 3.5 only.",
+      "description": "The model point tables of the state a succeeded run read, each a CSV file whose columns have a kind. A type of versions 3.4, 3.5, and 3.6 only.",
       "type": "object",
       "additionalProperties": false,
       "required": ["document", "contract_version", "stage", "run_id", "release", "changes", "tables"],
       "properties": {
         "document": { "const": "model_point_tables" },
-        "contract_version": { "enum": ["3.4", "3.5"] },
+        "contract_version": { "enum": ["3.4", "3.5", "3.6"] },
         "stage": { "$ref": "common.schema.json#/$defs/stage" },
         "run_id": { "$ref": "common.schema.json#/$defs/id" },
         "response": {

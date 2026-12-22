@@ -254,7 +254,7 @@
       "dependentRequired": { "walk": ["missed"], "missed": ["walk"] },
       "allOf": [
         {
-          "if": { "properties": { "contract_version": { "const": "3.5" } } },
+          "if": { "properties": { "contract_version": { "enum": ["3.5", "3.6"] } } },
           "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } }
         }
       ],
@@ -373,7 +373,7 @@
       "else": { "not": { "required": ["compare"] }, "properties": { "reproduces": { "const": false } } }
     },
     "isolation_result": {
-      "description": "The result of an isolation, the search within one revision a step of a walk or a contribution of a search carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of version 3.5 only.",
+      "description": "The result of an isolation, the search within one revision a step of a walk or a contribution of a search carries alone: the elements it searched, the subset runs with their outcomes, and the 1-minimal set it selected. A type of versions 3.5 and 3.6 only.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -385,7 +385,7 @@
       "else": { "required": ["search"] },
       "properties": {
         "document": { "const": "isolation_result" },
-        "contract_version": { "const": "3.5" },
+        "contract_version": { "enum": ["3.5", "3.6"] },
         "stage": { "$ref": "common.schema.json#/$defs/stage" },
         "isolation_id": { "$ref": "common.schema.json#/$defs/id" },
         "walk": {
@@ -496,13 +496,13 @@
       }
     },
     "element_order": {
-      "description": "Groups and an order of the elements of one revision, by element id, for an isolation, which accepts only ids of the revision, each once, and judges every subset itself. A type of version 3.5 only.",
+      "description": "Groups and an order of the elements of one revision, by element id, for an isolation, which accepts only ids of the revision, each once, and judges every subset itself. A type of versions 3.5 and 3.6 only.",
       "type": "object",
       "additionalProperties": false,
       "required": ["document", "contract_version", "groups"],
       "properties": {
         "document": { "const": "element_order" },
-        "contract_version": { "const": "3.5" },
+        "contract_version": { "enum": ["3.5", "3.6"] },
         "groups": {
           "type": "array",
           "minItems": 1,
@@ -522,7 +522,7 @@
         "document", "contract_version", "stage", "walk_id", "manifest", "older", "newer", "tolerance",
         "held", "remainder", "ends", "states", "steps", "unattributed", "totals", "findings"
       ],
-      "if": { "properties": { "contract_version": { "const": "3.5" } } },
+      "if": { "properties": { "contract_version": { "enum": ["3.5", "3.6"] } } },
       "else": { "properties": { "held": { "items": { "not": { "required": ["not_shown_for_stage"] } } } } },
       "properties": {
         "document": { "const": "walk_result" },

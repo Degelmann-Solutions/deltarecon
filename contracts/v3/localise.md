@@ -208,7 +208,7 @@ not run or is not reproduced, these are all of them.
 ```json
 {
   "document": "walk_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "walk_id": "walk-run-n-full-run-n1-full",
   "manifest": { "path": "changes.json", "sha256": "…" },
@@ -269,7 +269,7 @@ Orders:
 
 Schema assertions: every member above is present, apart from
 `not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`
-only; a state has an export exactly
+or `3.6` only; a state has an export exactly
 when it succeeded, and a revision exactly when it is not state 0; an end has a
 comparison exactly when it is not reproduced; a step carries at least one
 revision, holds at least one contribution, and has a comparison exactly when one
@@ -431,8 +431,8 @@ Before anything runs, the search reads the walk folder under the
   another tolerance profile, other held kinds, or a manifest that differs, byte
   for byte, from the one the search derives again, apart from a
   `contract_version` the reader reads (a walk folder written under 1.0, 2.0,
-  3.0, 3.1, 3.2, 3.3, or 3.4 holds the manifest with `1.0`, `2.0`, `3.0`,
-  `3.1`, `3.2`, `3.3`, or `3.4`), or when it fails the
+  3.0, 3.1, 3.2, 3.3, 3.4, or 3.5 holds the manifest with `1.0`, `2.0`, `3.0`,
+  `3.1`, `3.2`, `3.3`, `3.4`, or `3.5`), or when it fails the
   [environment rule](#same-environment).
 
 The walk holds the same kinds as the search when the entries of `held` agree,
@@ -640,7 +640,7 @@ A search has the findings of a walk, with these meanings, and one of its own:
 ```json
 {
   "document": "search_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "search_id": "search-run-n-full-run-n1-full",
   "walk": { "walk_id": "walk-run-n-full-run-n1-full", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -712,8 +712,8 @@ Orders:
 
 Schema assertions: every member above is present, `walk` and `missed` exactly
 together, `switches` optional; an entry of `held` may hold
-`not_shown_for_stage` in a document of `3.5` only; under `reuse_walk` `walk` and
-`runs.reused` are
+`not_shown_for_stage` in a document of `3.5` or `3.6` only; under `reuse_walk`
+`walk` and `runs.reused` are
 present, and without it neither `runs.reused` nor a state with `reused` is; a
 contribution has a comparison and contributes to at least one quantity; the
 assertions of a state of the walk result hold apart from `reused`, which only a
@@ -961,7 +961,7 @@ its elements it no longer does.
 ```json
 {
   "document": "isolation_result",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "stage": "liability_cashflow",
   "isolation_id": "isolate-walk-run-n-run-n1-1",
   "walk": { "walk_id": "walk-run-n-run-n1", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -1044,7 +1044,7 @@ at least one unit; a run has a comparison exactly when its outcome is
 ```json
 {
   "document": "element_order",
-  "contract_version": "3.5",
+  "contract_version": "3.6",
   "groups": [ ["909eeec…:…/__init__.py:2"], ["909eeec…:…/__init__.py:1"] ]
 }
 ```
