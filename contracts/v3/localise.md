@@ -208,7 +208,7 @@ not run or is not reproduced, these are all of them.
 ```json
 {
   "document": "walk_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "walk_id": "walk-run-n-full-run-n1-full",
   "manifest": { "path": "changes.json", "sha256": "…" },
@@ -268,8 +268,8 @@ Orders:
   by state with its step, then the check of state n, then the totals.
 
 Schema assertions: every member above is present, apart from
-`not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`
-or `3.6` only; a state has an export exactly
+`not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`,
+`3.6`, or `3.7` only; a state has an export exactly
 when it succeeded, and a revision exactly when it is not state 0; an end has a
 comparison exactly when it is not reproduced; a step carries at least one
 revision, holds at least one contribution, and has a comparison exactly when one
@@ -431,8 +431,8 @@ Before anything runs, the search reads the walk folder under the
   another tolerance profile, other held kinds, or a manifest that differs, byte
   for byte, from the one the search derives again, apart from a
   `contract_version` the reader reads (a walk folder written under 1.0, 2.0,
-  3.0, 3.1, 3.2, 3.3, 3.4, or 3.5 holds the manifest with `1.0`, `2.0`, `3.0`,
-  `3.1`, `3.2`, `3.3`, `3.4`, or `3.5`), or when it fails the
+  3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6 holds the manifest with `1.0`, `2.0`,
+  `3.0`, `3.1`, `3.2`, `3.3`, `3.4`, `3.5`, or `3.6`), or when it fails the
   [environment rule](#same-environment).
 
 The walk holds the same kinds as the search when the entries of `held` agree,
@@ -640,7 +640,7 @@ A search has the findings of a walk, with these meanings, and one of its own:
 ```json
 {
   "document": "search_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "search_id": "search-run-n-full-run-n1-full",
   "walk": { "walk_id": "walk-run-n-full-run-n1-full", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -712,7 +712,8 @@ Orders:
 
 Schema assertions: every member above is present, `walk` and `missed` exactly
 together, `switches` optional; an entry of `held` may hold
-`not_shown_for_stage` in a document of `3.5` or `3.6` only; under `reuse_walk`
+`not_shown_for_stage` in a document of `3.5`, `3.6`, or `3.7` only; under
+`reuse_walk`
 `walk` and `runs.reused` are
 present, and without it neither `runs.reused` nor a state with `reused` is; a
 contribution has a comparison and contributes to at least one quantity; the
@@ -993,7 +994,7 @@ none can be left out, and the isolation does not try them all.
 ```json
 {
   "document": "isolation_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "isolation_id": "isolate-walk-run-n-run-n1-1",
   "walk": { "walk_id": "walk-run-n-run-n1", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -1071,9 +1072,9 @@ Orders:
 
 Schema assertions: every member above is present, but `order`, which only an
 isolation given an order file holds, and `without_groups`, which a document of
-3.6 may hold and one of 3.5 does not, and of `walk` and `search` exactly one;
-`contract_version` is `3.5` or `3.6`, and no other version; `elements`,
-`selected`, the elements of a run, the `elements` of an entry of
+3.6 or 3.7 may hold and one of 3.5 does not, and of `walk` and `search` exactly
+one; `contract_version` is `3.5`, `3.6`, or `3.7`, and no other version;
+`elements`, `selected`, the elements of a run, the `elements` of an entry of
 `without_groups`, and every unit hold at least one id, and no id twice; `levels`
 holds at least one level, a level at least one unit, and `without` and
 `without_groups` at least one entry; a run has a comparison exactly when its
@@ -1084,7 +1085,7 @@ outcome is `succeeded`, and a run without that outcome does not reproduce.
 ```json
 {
   "document": "element_order",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "groups": [ ["909eeec…:…/__init__.py:2"], ["909eeec…:…/__init__.py:1"] ]
 }
 ```
@@ -1108,8 +1109,8 @@ search: since 3.6 the levels over the groups of the selected elements, which the
 token rule forms and not the file, follow its levels.
 
 Schema assertions: every member above is present, and no other; `contract_version`
-is `3.5` or `3.6`, and no other version; `groups` holds at least one group, and a
-group at least one id.
+is `3.5`, `3.6`, or `3.7`, and no other version; `groups` holds at least one
+group, and a group at least one id.
 
 ## Run record of an isolation
 

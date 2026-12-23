@@ -310,7 +310,7 @@ def test_only_a_proper_subset_of_the_quantities_or_a_period_range_narrows_the_ta
     assert all(c["quantity"] == CASH for c in every_contribution(result))
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, version):
     world, older, newer = cancel
     with written_under(version):
@@ -322,7 +322,7 @@ def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, v
     run_walk(world, older, newer, WalkStub(CANCEL), output="walk-2")
     result = run_search(world, older, newer, WalkStub(CANCEL), walk=walked).result
     again = run_search(world, older, newer, WalkStub(CANCEL), output="search-2", walk=world / "walk-2").result
-    assert result["contract_version"] == "3.6"
+    assert result["contract_version"] == "3.7"
     assert result["missed"] == again["missed"] == [{"revision": "c1", "quantity": CASH},
                                                    {"revision": "c2", "quantity": CASH}]
     # The copy of the walk keeps its bytes and its version.
@@ -394,8 +394,8 @@ def test_both_switches_refuse_a_walk_folder_for_one_state_whose_response_admits_
     run_walk(world, older, newer, WalkStub(HISTORY))
     graft_state(world, 1, version, HISTORY, older, newer)
     versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(9)]
-    assert versions == ["3.6", version] + 7 * ["3.6"]
-    assert stored(world / "walk" / "walk.result.json")["contract_version"] == "3.6"
+    assert versions == ["3.7", version] + 7 * ["3.7"]
+    assert stored(world / "walk" / "walk.result.json")["contract_version"] == "3.7"
     target = {"quantities": [COUNT], "periods": "0-2"}
     before, engine = folder_hashes(world), WalkStub(HISTORY)
     with pytest.raises(Rejection) as caught:
@@ -419,7 +419,7 @@ def test_both_switches_read_a_walk_folder_whose_state_that_did_not_run_has_a_res
     whole = run_search(world, older, newer, WalkStub(CARRY, broken={"x2"}), output="whole", **target).result
     graft_state(world, 2, "1.0", CARRY, older, newer, broken={"x2"})
     versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(5)]
-    assert versions == ["3.6", "3.6", "1.0", "3.6", "3.6"]
+    assert versions == ["3.7", "3.7", "1.0", "3.7", "3.7"]
     engine = WalkStub(CARRY, broken={"x2"})
     result = run_search(world, older, newer, engine, **target).result
     assert engine.opened == 0 and result["switches"] == ["reuse_walk", "target_only"]
@@ -461,7 +461,7 @@ def test_a_walk_folder_of_1_0_or_2_0_that_does_not_fit_keeps_its_diagnostic_unde
         assert folder_hashes(world) == before and not (world / "search").exists()
 
 
-@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_the_target_view_of_a_reused_state_carries_the_version_of_its_response(history, version):
     """Under both switches a walk folder of 3.0 or later is read: the view of a reused state repeats the
     response of the state, so it carries the version of the walk beside a search result of the present one."""
@@ -473,10 +473,10 @@ def test_the_target_view_of_a_reused_state_carries_the_version_of_its_response(h
     views = sorted((world / "search").glob("*.target/response.json"))
     assert views and {stored(view)["contract_version"] for view in views} == {version}
     assert all("target" in stored(view) for view in views)
-    assert done.result["contract_version"] == "3.6" and done.result["contributions"]
+    assert done.result["contract_version"] == "3.7" and done.result["contributions"]
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_an_earlier_walk_folder_whose_manifest_differs_otherwise_is_refused(cancel, version):
     world, older, newer = cancel
     with written_under(version):
@@ -1525,7 +1525,7 @@ def test_a_result_of_an_earlier_version_that_holds_the_member_is_not_read(world,
         assert caught.value.code == "schema_violation"
     # The walk folder of the earlier version is a reference for a search on the engine that names the revisions.
     checked = run_search(world, older, newer, StageClasses(), output="checked", walk=world / "walk").result
-    assert checked["contract_version"] == "3.6" and checked["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
+    assert checked["contract_version"] == "3.7" and checked["held"] == [{**HELD, "not_shown_for_stage": ["r1", "r3"]}]
     rewrite_walk_result(world / "walk", lambda result: result["held"][0].update(not_shown_for_stage=["r1", "r3"]))
     with pytest.raises(Rejection) as caught:
         run_search(world, older, newer, StageClasses(), output="refused", walk=world / "walk")

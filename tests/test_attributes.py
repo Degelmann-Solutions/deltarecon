@@ -161,7 +161,7 @@ def broken_down(world: Path, record: Path, attribute: str | None = None, name: s
     result = breakdown(record, world / name, TableEngine(), repositories=world, attribute=attribute)
     document = stored(result.path)
     assert not schema_errors(document, BREAKDOWN_RESULT)
-    assert document["contract_version"] == CONTRACT_VERSION == "3.6"
+    assert document["contract_version"] == CONTRACT_VERSION == "3.7"
     return document
 
 
@@ -183,7 +183,7 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     document = stored(folder / "model-points.json")
     assert not schema_errors(document, MODEL_POINT_TABLES)
     response = stored(record.parent / "response.json")
-    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.6"
+    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.7"
     for member in ("stage", "run_id", "release", "changes"):
         assert document[member] == response[member]
     # C3: the response is copied under its recorded name and referenced with the hash of its bytes, so a reader
@@ -985,7 +985,7 @@ def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
     record = comparison(world, {"2-3-6": 2}, location=location, account=account)
     result = breakdown(record, world / "kinds.json", KindEngine(), repositories=world)
     document = stored(result.path)
-    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.6"
+    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.7"
     assert document["differing"] == [
         {"table": "location", "attribute": "OccupancyCode", "points": 1},
         {"table": "location", "attribute": "BuildingTIV", "side": "left"},
@@ -1029,17 +1029,17 @@ def test_added_and_removed_points_are_a_group_each(world):
     assert "added: 1 model point, among the model points of the newer side" in printed
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4", "3.5"])
-def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_6(world, version):
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4", "3.5", "3.6"])
+def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_7(world, version):
     """The runs and the comparison of 2026-10-23 were recorded under 2.0: a record of every version the tool reads
-    is read as one of 3.6, and the documents written for it carry 3.6."""
+    is read as one of 3.7, and the documents written for it carry 3.7."""
     with written_under(version):
         record = comparison(world, {point: 2 for point in DE}, version=version)
     assert stored(record)["contract_version"] == stored(world / "left" / "response.json")["contract_version"] == version
     document = broken_down(world, record)
     assert lines(document["groups"][0]["lines"])[0] == ("CountryCode", 3, ("DE",), None, False)
     model_points(world / "left" / "run-record.json", world / "points", TableEngine(), repositories=world)
-    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.6"
+    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.7"
 
 
 def test_the_groups_stand_by_their_number_of_deviating_points(world):

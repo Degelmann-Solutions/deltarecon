@@ -649,7 +649,7 @@ def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
         assert request["left"]["response"]["path"] == entry["response"]["path"]
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["2.0", "3.0", "3.4", "3.5", "3.6"])
 def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
     from conftest import written_under
     build_line(world, CAUSE)
@@ -657,8 +657,8 @@ def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
         folder = walked(world, "r0", "r1")
     assert stored(folder / "walk.result.json")["contract_version"] == version
     result = run_isolate(world, folder, "r1").result
-    assert result["contract_version"] == "3.6" and result["selected"] == ["r1:rules.txt:2"]
-    assert stored(world / "isolate" / "run-001" / "request.json")["contract_version"] == "3.6"
+    assert result["contract_version"] == "3.7" and result["selected"] == ["r1:rules.txt:2"]
+    assert stored(world / "isolate" / "run-001" / "request.json")["contract_version"] == "3.7"
 
 
 # --- refusals --------------------------------------------------------------------------------
@@ -1185,7 +1185,7 @@ def test_a_rename_is_left_out_as_a_group_on_the_target_of_a_search(world, option
     assert result["selected"] == [points, offset]
 
 
-@pytest.mark.parametrize("version", ["3.0", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["3.0", "3.4", "3.5", "3.6"])
 def test_a_search_folder_written_under_an_earlier_version_is_read(world, version):
     from conftest import written_under
     build_line(world, FACTOR, MIXED, NOTE)
@@ -1193,7 +1193,7 @@ def test_a_search_folder_written_under_an_earlier_version_is_read(world, version
         folder = searched(world, "r0", "r3", "target_only")
     assert stored(folder / "search.result.json")["contract_version"] == version
     result = run_isolate(world, folder, "r2").result
-    assert result["contract_version"] == "3.6" and result["selected"] == ["r2:points.csv:1"]
+    assert result["contract_version"] == "3.7" and result["selected"] == ["r2:points.csv:1"]
 
 
 def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):
@@ -1395,7 +1395,7 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
 
 
 def order_file(world: Path, groups, name: str = "order.json", **members) -> Path:
-    document = {"document": "element_order", "contract_version": "3.6", "groups": groups, **members}
+    document = {"document": "element_order", "contract_version": "3.7", "groups": groups, **members}
     path = world / name
     path.write_bytes(document_bytes(document))
     return path
@@ -1437,7 +1437,7 @@ def test_a_group_of_the_cause_and_a_comment_selects_the_cause_alone(world):
     assert_brute_force_agrees(world, world / "isolate")
 
 
-@pytest.mark.parametrize("version", ["3.5", "3.6"])
+@pytest.mark.parametrize("version", ["3.5", "3.6", "3.7"])
 def test_the_groups_over_all_files_follow_the_levels_of_an_order_file(world, version):
     """An order file that names every element alone, also one of 3.5: the elements level keeps the four elements of
     which none can be left out alone, and the level over the groups leaves the rename out, as without a file."""

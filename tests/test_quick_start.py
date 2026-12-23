@@ -12,7 +12,7 @@ which equal the README lines, in process; its twin runs the guided quick start `
 Both are skipped unless they are asked for:
 ``DELTARECON_QUICK_START=1``. The pinned hashes are never rewritten to make a test pass.
 
-The pin was renewed six times. In the commit that introduces contract version 3.2: the search folder of
+The pin was renewed seven times. In the commit that introduces contract version 3.2: the search folder of
 the quick start written under 3.1 (pin ``8fb7c40c...`` of ``search.result.json``), normalised by dropping
 ``domain_reference``, setting ``contract_version``, and masking the ``sha256`` values, equals the folder
 written under 3.2 (pin ``745ebe65...``); every export and deviation file kept its bytes. In the commit that
@@ -28,7 +28,9 @@ revisions that change a path its stage uses: the search holds the input data, so
 ``not_shown_for_stage`` and ``search.result.json`` a new hash (pin ``de73c4d3...``); without that member the
 result hashes to ``cd2a6f90...``, and no other line of the pin changed. In the commit that introduces contract
 version 3.6: the folder written under 3.6 (pin ``977f4dd9...``), set back to ``3.5`` in the same way, hashes to
-every line of the 3.5 pin; every export and deviation file kept its bytes. The two chain tests check that the
+every line of the 3.5 pin; every export and deviation file kept its bytes. In the commit that introduces contract
+version 3.7: the folder written under 3.7 (pin ``adfda468...``), set back to ``3.6`` in the same way, hashes to
+every line of the 3.6 pin; every export and deviation file kept its bytes. The two chain tests check that the
 result, set back to ``3.5`` and without the member, still hashes to ``cd2a6f90...``.
 """
 from __future__ import annotations
@@ -49,11 +51,12 @@ from degelmann.deltarecon.documents import CONTRACT_VERSION, document_bytes, sha
 from conftest import CLONE, NEWER, REPOSITORIES, ROOT, artifacts, require_clone, set_back_deep
 from tools import quick_start_steps
 
-# Contract version 3.6: search.result.json 977f4dd9... renews the pin de73c4d3...; the documents differ in
-# contract_version and the hashes of the documents they reference. The revisions of a stage: de73c4d3... renewed
-# cd2a6f90... of the same file; the result differs in the member not_shown_for_stage of its held kind alone, and
-# every other line of the pin is that of before. Contract version 3.5: cd2a6f90... renewed the 3.4 pin 47e356d0...; the documents differ in
-# contract_version and the hashes of the documents they reference. That pin renewed the 3.3 pin 6e1acd24... in
+# Contract version 3.7: search.result.json adfda468... renews the 3.6 pin 977f4dd9..., as 977f4dd9... renewed
+# de73c4d3... under contract version 3.6; the documents differ in contract_version and the hashes of the documents
+# they reference. The revisions of a stage: de73c4d3... renewed cd2a6f90... of the same file; the result differs in
+# the member not_shown_for_stage of its held kind alone, and every other line of the pin is that of before. Contract
+# version 3.5: cd2a6f90... renewed the 3.4 pin 47e356d0...; the documents differ in contract_version and the hashes
+# of the documents they reference. That pin renewed the 3.3 pin 6e1acd24... in
 # the same way, that one the 3.2 pin 745ebe65..., and that one the 3.1 pin 8fb7c40c..., whose documents differed
 # from it also in the member domain_reference of the responses.
 PIN = ROOT / "measurements" / "quick-start-search.SHA256SUMS"
