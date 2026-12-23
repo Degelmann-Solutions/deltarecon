@@ -25,6 +25,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+from . import interruption
 from .protocol import Rejection  # re-exported: the core and the tests import it from here
 
 CONTRACT_VERSION = "3.7"
@@ -262,7 +263,9 @@ def document_bytes(document: dict) -> bytes:
 
 
 def write_new(path: Path, data: bytes) -> None:
-    """Write a file that must not exist yet. An existing file is never overwritten."""
+    """Write a file that must not exist yet. An existing file is never overwritten, and none is written once the
+    user has interrupted the command."""
+    interruption.check()
     with open(path, "xb") as handle:
         handle.write(data)
 

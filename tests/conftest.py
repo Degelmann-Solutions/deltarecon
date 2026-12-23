@@ -19,13 +19,14 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import types
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -39,6 +40,7 @@ from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA, Rejection,
                                             document_bytes, parse_document, schema_errors, sha256_bytes, sha256_file)
+from degelmann.deltarecon.interruption import noted
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, DomainReference, StageDeclaration, UsageError
 from degelmann.deltarecon.regression import read_regression_input, regression
 from degelmann.deltarecon.run import History, ModelPointFailure, Revision, from_worker_outcome, run_request, worker_outcome
@@ -626,6 +628,34 @@ def _no_start() -> None:
     """A worker start that opens nothing."""
 
 
+def _interrupt_the_sending() -> None:
+    """The start of a worker: the user presses Ctrl+C when the worker has sent a part of a large result. The signal
+    reaches the whole process group, as from a terminal."""
+    from multiprocessing.connection import Connection
+    plain = Connection._send
+
+    def send(self, buffer, *arguments):
+        if len(buffer) < 100_000:
+            return plain(self, buffer, *arguments)
+        plain(self, buffer[:50_000], *arguments)
+        os.killpg(0, signal.SIGINT)
+        plain(self, buffer[50_000:], *arguments)
+    Connection._send = send
+
+
+def _first_large(item: int) -> bytes:
+    """A large result for the first item, a small one for the others."""
+    print("item", item, flush=True)
+    return bytes(10 if item else 1_000_000)
+
+
+def _interrupt_and_wait(item: int) -> None:
+    """The user presses Ctrl+C while this call runs, which takes a minute."""
+    print("item", item, flush=True)
+    os.killpg(0, signal.SIGINT)
+    time.sleep(60)
+
+
 def _environment_of(name: str) -> str | None:
     """The value of the variable ``name`` in a worker process."""
     return os.environ.get(name)
@@ -919,8 +949,22 @@ def breaking_off(session, error: BaseException):
     return project
 
 
-# What an engine does with a state when the user presses Ctrl+C.
-INTERRUPTED = ["opens it", "projects it", "closes it after it broke off"]
+# What an engine does with a state when the user presses Ctrl+C. In the last two cases the engine loses the
+# interruption, as code that catches every exception does.
+INTERRUPTED = ["opens it", "projects it", "closes it after it broke off", "opens it and drops the interruption",
+               "projects it and takes the interruption for an error of a formula"]
+
+
+@contextmanager
+def at_a_terminal():
+    """What the command line does for Ctrl+C, also where the tests run in the background of a shell, which has
+    every process ignore it."""
+    former = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with noted():
+            yield
+    finally:
+        signal.signal(signal.SIGINT, former)
 
 
 def interrupted(engine, while_it: str, state: int):
@@ -937,9 +981,19 @@ def interrupted(engine, while_it: str, state: int):
             return
         if while_it == INTERRUPTED[0]:
             raise KeyboardInterrupt
+        if while_it == INTERRUPTED[3]:
+            with suppress(KeyboardInterrupt):
+                signal.raise_signal(signal.SIGINT)
         with plain(*arguments) as session:
-            session.project = breaking_off(session, KeyboardInterrupt() if while_it == INTERRUPTED[1]
-                                           else RuntimeError("the projection breaks off"))
+            project = session.project
+
+            def lost(model_point_id):
+                try:
+                    signal.raise_signal(signal.SIGINT)
+                except BaseException as error:
+                    raise RuntimeError(f"{type(error).__name__} in lapse_rate(t=3)") from None
+            session.project = {INTERRUPTED[1]: breaking_off(session, KeyboardInterrupt()), INTERRUPTED[3]: project,
+                               INTERRUPTED[4]: lost}.get(while_it) or breaking_off(session, RuntimeError("breaks off"))
             try:
                 yield session
             except Exception:  # the state broke off, and the engine is closing it

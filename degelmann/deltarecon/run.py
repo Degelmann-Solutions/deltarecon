@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from . import changes as changes_contract
+from . import interruption
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
                         Rejection, artifact_reference, check_artifact, check_schema, check_version,
                         document_bytes, key_order, new_record_id, parse_document, read_document, schema_errors,
@@ -292,7 +293,9 @@ def read_inventory(session: Session) -> list[dict]:
 
 def _projected(call, model_point_ids: list[str], *arguments) -> list:
     """The outcomes of ``call``, one per model point. An exception it raises, also while its outcomes are read
-    one by one, ends the run with ``state_not_calculated``; another number of outcomes is an error of the core."""
+    one by one, ends the run with ``state_not_calculated``; another number of outcomes is an error of the core.
+    Nothing is projected once the user has interrupted the command."""
+    interruption.check()
     outcomes = _engine(lambda: list(call(model_point_ids, *arguments)), code="state_not_calculated")
     if len(outcomes) != len(model_point_ids):
         raise RuntimeError(f"the engine returns {len(outcomes)} outcomes for {len(model_point_ids)} "

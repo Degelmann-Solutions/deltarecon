@@ -326,7 +326,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import quickstart
+from . import interruption, quickstart
 from .attributes import breakdown, model_points, render
 from .documents import Rejection
 from .compare import CompareResult, compare
@@ -974,7 +974,8 @@ def main(argv: list[str] | None = None) -> int:
     global selection
     previous, selection = selection, (getattr(args, "engine", None), getattr(args, "engine_path", None))
     try:
-        return args.handler(args)
+        with interruption.noted():
+            return args.handler(args)
     except (UsageError, FileExistsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

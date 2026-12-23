@@ -32,7 +32,7 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, deviates,
+from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, at_a_terminal, deviates,
                       export_coordinates, folder_hashes, interrupted, projection_periods, record, stored)
 
 CASH = "Netto-Cashflow"
@@ -479,7 +479,7 @@ def test_an_interrupted_isolation_leaves_no_folder(world, while_it):
     build_line(world, CAUSE)
     folder = walked(world, "r0", "r1")
     before = folder_hashes(world)
-    with pytest.raises(KeyboardInterrupt):  # at the second subset it runs
+    with at_a_terminal(), pytest.raises(KeyboardInterrupt):  # at the second subset it runs
         isolate(folder, "r1", world / "isolate", interrupted(ElementStub(), while_it, 1), repositories=world)
     assert folder_hashes(world) == before and not (world / "isolate").exists()
 

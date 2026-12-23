@@ -29,10 +29,10 @@ from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
                       LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED,
                       STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
-                      TwoStages, Unresolved, WalkStub, build, clone_state, commit, export_coordinates,
-                      folder_hashes, interrupted, newest_first, projection_periods, record, set_back,
-                      staged_records, stored, stub_request, text_digest, through_main, throwaway, write_files,
-                      written_under)
+                      TwoStages, Unresolved, WalkStub, at_a_terminal, build, clone_state, commit,
+                      export_coordinates, folder_hashes, interrupted, newest_first, projection_periods, record,
+                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway,
+                      write_files, written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -1581,7 +1581,7 @@ def test_a_walk_of_another_engine_version_is_refused_although_its_ends_agree(can
 def test_an_interrupted_search_leaves_no_folder(cancel, while_it):
     world, older, newer = cancel
     before = folder_hashes(world)
-    with pytest.raises(KeyboardInterrupt):  # at the third state it opens: its first midpoint
+    with at_a_terminal(), pytest.raises(KeyboardInterrupt):  # at the third state it opens: its first midpoint
         run_search(world, older, newer, interrupted(WalkStub(CANCEL), while_it, 2))
     assert folder_hashes(world) == before and not (world / "search").exists()
 

@@ -1,0 +1,77 @@
+"""Ctrl+C ends a command wherever the signal arrives.
+
+Python raises ``KeyboardInterrupt`` in the code that runs when the signal arrives, and that code may
+lose it: Python prints and drops an exception of a callback of the garbage collector, and an engine may
+catch every exception, or turn it into an error of its own, which would end the run of one state and
+not the command. So the command line also notes the signal (:func:`noted`), and the core asks for it
+(:func:`check`) before it has a state projected and before it writes a file.
+
+A worker process receives the signal as well. Raised while the worker takes an item or sends a result,
+the exception would leave a part of a message behind, and the command would wait for the rest for ever.
+So a worker raises it only while a call of the engine runs (:func:`start_worker`, :func:`interruptible`).
+
+This module uses the standard library alone.
+"""
+from __future__ import annotations
+
+import signal
+import threading
+from contextlib import contextmanager
+from typing import Callable
+
+_noted = False  # the signal has arrived
+_raises = True  # it raises where it arrives: always in the command, in a worker while a call runs
+
+
+def _note(signal_number, frame) -> None:
+    global _noted
+    _noted = True
+    if _raises:
+        raise KeyboardInterrupt
+
+
+def _at_hand() -> bool:
+    """Whether the signal raises ``KeyboardInterrupt`` as Python sets it up, and this thread may change that. A
+    handler of the caller stays, and so does a signal the process was started to ignore."""
+    return (threading.current_thread() is threading.main_thread()
+            and signal.getsignal(signal.SIGINT) is signal.default_int_handler)
+
+
+@contextmanager
+def noted():
+    """While the block runs, Ctrl+C is noted for :func:`check`; it raises ``KeyboardInterrupt`` as before."""
+    global _noted
+    if not _at_hand():
+        yield
+        return
+    signal.signal(signal.SIGINT, _note)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        _noted = False
+
+
+def check() -> None:
+    """Raise ``KeyboardInterrupt`` when Ctrl+C has arrived, wherever it was lost."""
+    if _noted:
+        raise KeyboardInterrupt
+
+
+def start_worker(start: Callable, *arguments) -> None:
+    """``start(*arguments)`` in a new worker process, in which Ctrl+C raises only while a call runs."""
+    if _at_hand():
+        signal.signal(signal.SIGINT, _note)
+    interruptible(start, *arguments)
+
+
+def interruptible(call: Callable, *arguments):
+    """``call(*arguments)`` in a worker process. Ctrl+C raises ``KeyboardInterrupt`` in it, or before it when the
+    signal arrived between two calls."""
+    global _raises
+    try:
+        _raises = True
+        check()
+        return call(*arguments)
+    finally:
+        _raises = False

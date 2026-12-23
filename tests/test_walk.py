@@ -30,8 +30,8 @@ from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, INTERRUPTED, LAPSE_TABLE,
                       MODEL_CODE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED,
                       STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged,
-                      StubEngine, TwoStages, Unresolved, WalkStub, build, change, cli, clone_state, commit,
-                      export_coordinates, folder_hashes, git, interrupted, newest_first, patch_text,
+                      StubEngine, TwoStages, Unresolved, WalkStub, at_a_terminal, build, change, cli, clone_state,
+                      commit, export_coordinates, folder_hashes, git, interrupted, newest_first, patch_text,
                       projection_periods, record, revision_manifest, set_back, staged_records, stored, stub_request,
                       text_digest, through_main, throwaway, walk_held, with_manifest, write_files, written_under)
 
@@ -605,7 +605,7 @@ def test_what_derive_refuses_the_walk_refuses_and_no_command_overwrites(world, m
 def test_an_interrupted_walk_leaves_no_folder(linear, while_it):
     world, older, newer = linear
     before = folder_hashes(world)
-    with pytest.raises(KeyboardInterrupt):
+    with at_a_terminal(), pytest.raises(KeyboardInterrupt):
         run_walk(world, older, newer, interrupted(WalkStub(), while_it, 2))
     assert folder_hashes(world) == before and not (world / "walk").exists()
 

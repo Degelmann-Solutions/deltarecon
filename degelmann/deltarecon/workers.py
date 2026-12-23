@@ -28,6 +28,7 @@ import re
 from functools import partial
 from typing import Callable, Iterable, Sequence
 
+from . import interruption
 from .errors import UsageError
 
 WORKERS_VARIABLE = "DELTARECON_WORKERS"
@@ -104,7 +105,7 @@ def _called(call: Callable, item):
     """``call(item)`` in a worker, with an exception in a form that arrives whatever its class is. An
     interruption passes as it is."""
     try:
-        return call(item)
+        return interruption.interruptible(call, item)
     except (Exception, SystemExit) as error:
         try:
             pickled = pickle.dumps(error)
@@ -127,6 +128,7 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     it is a ``RuntimeError`` of that name. A ``sys.exit`` in a call leaves the worker, not the
     command, and arrives as such an error. A worker that ends before it returns its results breaks
     the pool, which raises ``BrokenProcessPool`` with one text, whatever the moment it is noticed.
+    Ctrl+C interrupts the calls that run in the workers, and no further one starts.
     """
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
@@ -138,7 +140,7 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     os.environ.update(dict.fromkeys(SINGLE_THREAD, "1"))
     try:
         executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
-                                       initializer=start, initargs=tuple(start_arguments))
+                                       initializer=interruption.start_worker, initargs=(start, *start_arguments))
         try:
             return list(executor.map(partial(_called, call), items, chunksize=max(1, len(items) // (4 * processes))))
         except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
