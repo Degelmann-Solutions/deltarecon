@@ -107,7 +107,8 @@ reads the model with ``mx.read_model``. It computes with single-threaded BLAS (s
 periods or the message of its failure; the parent keeps the order of the selection. The
 pool ends with the session call, before the scratch folder is removed. With one worker the
 points are projected in the parent, one after the other. The worker count changes no byte of
-any document and is not recorded.
+any document and is not recorded. A worker that ends before it returns its results, as one the
+system stops for want of memory, ends the run with the outcome ``error``.
 
 Changes
 -------

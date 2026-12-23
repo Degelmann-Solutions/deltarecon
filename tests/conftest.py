@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from contextlib import contextmanager
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -390,11 +391,47 @@ LAPSE_TABLE = f"{PRODUCT_FOLDER}/lapse_table.csv"
 MODEL_CODE = f"{PRODUCT_FOLDER}/RLV_DE_S/Projection/__init__.py"
 
 
+class TwoArguments(Exception):
+    """An error whose class takes more than its text, so pickle cannot rebuild it."""
+
+    def __init__(self, table: str, column: str):
+        super().__init__(f"the table {table} has no column {column}")
+
+
+class Worded(Exception):
+    """An error that words its text from its argument: pickle rebuilds it with the text worded twice."""
+
+    def __init__(self, age):
+        super().__init__(f"there is no rate for the age {age}")
+
+
+def _with_a_function() -> Exception:
+    """An error that holds a function without a name, as one may hold a cell of a model: pickle refuses it."""
+    error = ValueError("the cell lapse_rate is not defined")
+    error.cell = lambda: None
+    return error
+
+
+# A base of ``points.csv`` that names an error: the projection of the point raises it, in this process as in a worker.
+ERRORS = {
+    "crash": lambda: RuntimeError("the projection breaks off"),
+    "two-arguments": lambda: TwoArguments("lapse", "policy_year"),
+    "worded": lambda: Worded(37),
+    "with-a-function": _with_a_function,
+    "exhausted": lambda: StopIteration("no further period"),
+    "reject": lambda: Rejection("invalid_manifest", "The change does not apply.", model_point_ids=["MP-C"],
+                                change_ids=["chg-a"]),
+    "usage": lambda: UsageError("the history of the clone is cut off"),
+    "interrupt": KeyboardInterrupt,
+}
+
+
 class StubSession:
     """A release state of two text files: ``points.csv`` and ``params.csv``.
 
     A base that ends with ``!`` names a point whose model check is false: a full run fails it, a
-    target-only run, which evaluates no check, computes it. ``project_target`` restricts the
+    target-only run, which evaluates no check, computes it. The base ``raise`` names a point that cannot be
+    calculated, a base of ``ERRORS`` one whose projection raises that error. ``project_target`` restricts the
     periods of ``project`` to the target window: on ``policy_month`` counted from the first period
     of a point, its valuation month, on another time basis the periods as they are.
     """
@@ -417,6 +454,8 @@ class StubSession:
         _, first, last, base = next(p for p in self.points if p[0] == model_point_id)
         if base == "raise":
             raise ModelPointFailure("The stub cannot calculate this model point.")
+        if base in ERRORS:
+            raise ERRORS[base]()
         if base.endswith("!") and self.checks:
             raise ModelPointFailure("check_stub is false")
         base = base.rstrip("!")
@@ -592,13 +631,27 @@ def _environment_of(name: str) -> str | None:
     return os.environ.get(name)
 
 
+def _foreign():
+    """Raises an error of a module that only this process holds, as a worker holds the package of an exported model."""
+    module = types.ModuleType("held_by_the_worker_alone")
+    module.Foreign = type("Foreign", (Exception,), {"__module__": module.__name__})
+    sys.modules[module.__name__] = module
+    raise module.Foreign("the parent cannot import this class")
+
+
+# A base of ``points.csv`` for a worker alone: one that ends its process, one that asks to leave it, and an error
+# whose class the parent cannot import.
+IN_A_WORKER = {"die": lambda: os._exit(3), "exit": lambda: sys.exit("no licence"), "foreign": _foreign}
+
+
 def _stub_project(model_point_id: str):
     """One point in a stub worker. An earlier point in writer order sleeps longer, so that the
-    points finish in reverse; the base ``crash`` raises an error that is no model point failure."""
+    points finish in reverse; a base of ``IN_A_WORKER`` acts here alone."""
     ids = sorted(_stub_session.model_point_ids())
     time.sleep(0.05 * (len(ids) - ids.index(model_point_id)))
-    if next(p for p in _stub_session.points if p[0] == model_point_id)[3] == "crash":
-        raise RuntimeError("the stub worker crashes")
+    base = next(p for p in _stub_session.points if p[0] == model_point_id)[3]
+    if base in IN_A_WORKER:
+        IN_A_WORKER[base]()
     return worker_outcome(_stub_session.project, model_point_id)
 
 
@@ -824,14 +877,15 @@ class WalkStub(StubEngine):
     """The stub engine with a main line of folders. It reads identities that hold further kinds.
 
     ``drift`` adds a number to every value of the states of the named folders, ``broken``
-    names folders whose state cannot be opened, as a recorded result may differ from a state
-    or a state may not run.
+    names folders whose state cannot be opened, and ``breaking`` folders whose state opens and
+    raises when it projects its last point, as a recorded result may differ from a state or a
+    state may not run.
     """
 
-    def __init__(self, line=LINE, drift: dict | None = None, broken=()):
+    def __init__(self, line=LINE, drift: dict | None = None, broken=(), breaking=()):
         super().__init__()
         self.line = tuple((name, message, classes) for name, message, classes, *_ in line)
-        self.drift, self.broken = drift or {}, set(broken)
+        self.drift, self.broken, self.breaking = drift or {}, set(broken), set(breaking)
 
     def _folder(self, release, repositories):
         kept = [r for r in release["references"] if r["kind"] in self.determines]
@@ -849,7 +903,51 @@ class WalkStub(StubEngine):
             if delta is not None:
                 plain = session.project
                 session.project = lambda point: [(p, [v + delta for v in values]) for p, values in plain(point)]
+            if name in self.breaking:
+                session.project = breaking_off(session, RuntimeError(f"the projection of {name} breaks off"))
             yield session
+
+
+def breaking_off(session, error: BaseException):
+    """``session.project``, raising ``error`` in the place of the outcome of the last model point."""
+    plain, last = session.project, max(session.model_point_ids())
+
+    def project(model_point_id):
+        if model_point_id == last:
+            raise error
+        return plain(model_point_id)
+    return project
+
+
+# What an engine does with a state when the user presses Ctrl+C.
+INTERRUPTED = ["opens it", "projects it", "closes it after it broke off"]
+
+
+def interrupted(engine, while_it: str, state: int):
+    """``engine``, interrupted by Ctrl+C at the ``state``-th state it opens, counted from 0, while it does
+    ``while_it``, one of ``INTERRUPTED``, with that state."""
+    plain, opened = engine.open, []
+
+    @contextmanager
+    def open_state(*arguments):
+        opened.append(arguments)
+        if len(opened) != state + 1:
+            with plain(*arguments) as session:
+                yield session
+            return
+        if while_it == INTERRUPTED[0]:
+            raise KeyboardInterrupt
+        with plain(*arguments) as session:
+            session.project = breaking_off(session, KeyboardInterrupt() if while_it == INTERRUPTED[1]
+                                           else RuntimeError("the projection breaks off"))
+            try:
+                yield session
+            except Exception:  # the state broke off, and the engine is closing it
+                if while_it == INTERRUPTED[2]:
+                    raise KeyboardInterrupt from None
+                raise
+    engine.open = open_state
+    return engine
 
 
 def build(world: Path, line=LINE) -> None:

@@ -1038,9 +1038,43 @@ def test_readme_states_the_changes_from_3_3():
     assert "\n## Breakdown result\n" in (PACK / "compare.md").read_text("utf-8")
 
 
+def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
+    """REQ-27 to 29 of entry 1 of the initiative contract-3-7: the outcome ``error`` also covers an error raised
+    while a state is calculated; the new code stands in both tables and its message follows the rule of
+    ``state_not_readable``, whose definition stays as 3.6 published it."""
+    run_text, readme = (PACK / "run.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
+    assert ("| `error` | The engine accepted the request, but it could not restore, read, or calculate the state the "
+            "request names. | Diagnostics. No export. |") in run_text
+    section = " ".join(run_text.split("\n## Error outcome\n")[1].split("\n## ")[0].split())
+    for named in ("If the engine has accepted the request but cannot restore, read, or calculate the state the request "
+                  "names, the run ends with the outcome `error`",
+                  "`diagnostics` holds one entry with one of four codes",
+                  "| `state_not_readable` | Anything else goes wrong while the engine restores the state, applies the "
+                  "enabled changes, or reads the model points, the parameters, the quantities, or the time basis. |",
+                  "| `state_not_calculated` | Since 3.7: the engine has read the state, and something goes wrong while "
+                  "it calculates the selected model points, other than that it cannot calculate one of them",
+                  "The message of `state_not_readable` and of `state_not_calculated` is the kind of error and the last "
+                  "line of its own message",
+                  "A model point the engine cannot calculate still gives `failed`, and a request the engine does not "
+                  "accept still gives `rejected`.",
+                  "That error decides the outcome also when a model point has failed before it"):
+        assert named in section, named
+    assert set(re.findall(r"^\| `(\w+)` \|", run_text.split("\n## Error outcome\n")[1].split("\n## ")[0], re.MULTILINE)
+               ) == {"no_model_point", "invalid_model_point_id", "state_not_readable", "state_not_calculated"}
+    for row in ("| `state_not_readable` | The engine has accepted the request and cannot restore or read the state. "
+                "Outcome `error`. |",
+                "| `state_not_calculated` | The engine has accepted the request and read the state, and an error ends "
+                "the calculation of the selected model points, other than that it cannot calculate one of them. "
+                "Outcome `error`. |",
+                "| `engine-error` | The engine has accepted the request and cannot restore, read, or calculate the "
+                "state, or the state holds no model point or a forbidden id |"):
+        assert row in readme, row
+
+
 def test_readme_states_the_changes_from_3_6():
-    """Contract 3.7: the version, the document types, the closed element shape, and the members of 3.4 to 3.6 under
-    3.7, the replay of a 3.6 record, and the examples, which keep their version."""
+    """Contract 3.7: the wider outcome ``error`` with its code and what it leaves as it was; the version, the document
+    types, the closed element shape, and the members of 3.4 to 3.6 under 3.7, the replay of a 3.6 record, and the
+    examples, which keep their version."""
     readme = (PACK / "README.md").read_text("utf-8")
     assert "The contract version is the string `3.7`" in readme
     assert readme.index("### Changes from 3.6") < readme.index("### Changes from 3.5")
@@ -1051,7 +1085,18 @@ def test_readme_states_the_changes_from_3_6():
                   "the optional member `without_groups` in a document of `3.6` and of `3.7`",
                   "the member `not_shown_for_stage` of a held kind in a document of `3.5`, of `3.6`, and of `3.7`",
                   "A 3.7 reader reads every document written under 3.6 as before.", "`contract_version` only",
-                  "A reader of 3.6 rejects a 3.7 document with `unsupported_version`"):
+                  "A reader of 3.6 rejects a 3.7 document with `unsupported_version`",
+                  "The outcome `error`, see [run.md](run.md#error-outcome), also covers an error the engine raises "
+                  "while it calculates the selected model points, other than its report that it cannot calculate one "
+                  "of them, which gives `failed` as before.",
+                  "The diagnostic `state_not_calculated` of such a run",
+                  "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged.",
+                  "The text of the walk, the search, and the isolation is unchanged",
+                  "a succeeded run whose repetition ends so is not reproduced",
+                  "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
+                  "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",
+                  "The examples of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid; the "
+                  "new one carries `3.7`."):
         assert named in section, named
 
 
@@ -1185,13 +1230,16 @@ def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_e
     tool of 3.5 writes them, and so does the manifest of elements, whose shape a document of 3.0 leaves open, and
     every document of the example of a walk that holds a kind, which the tool wrote under 3.5 on a test engine; every
     document of the example of an isolation carries 3.6, under which the tool computed it with its reference model, the
-    engine version set to a neutral value while it ran (contracts/v3/README.md, Examples)."""
+    engine version set to a neutral value while it ran (contracts/v3/README.md, Examples); the request and the response
+    of a state that cannot be calculated carry 3.7, whose code the response holds."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
         if path.relative_to(EXAMPLES).parts[0] == "isolate":
             assert document["contract_version"] == "3.6", path
+        elif "state-not-calculated" in path.parts:
+            assert document["contract_version"] == "3.7", path
         elif document.get("document") in ("model_point_tables", "breakdown_result") \
                 or path == EXAMPLES / "reference" / "changes.elements.json" \
                 or path.relative_to(EXAMPLES).parts[0] == "walk-held":
@@ -1388,11 +1436,12 @@ def test_the_element_is_closed_in_a_manifest_since_3_4_and_open_before(realisati
 
 def test_the_examples_name_no_domain_reference():
     """The examples are 3.0 documents: none carries the member of 3.2, apart from the responses of the example of
-    an isolation, which the tool computed under 3.6 with its reference model, and of the example of a walk that
-    holds a kind, which the tool wrote under 3.5 on a test engine: every one of these responses names it."""
+    an isolation, which the tool computed under 3.6 with its reference model, of the example of a walk that holds
+    a kind, which the tool wrote under 3.5 on a test engine, and of a state that cannot be calculated, written under
+    3.7: every one of these responses names it."""
     for path in EXAMPLES.rglob("*.json"):
         named = "domain_reference" in path.read_text("utf-8")
-        if path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held"):
+        if path.relative_to(EXAMPLES).parts[0] in ("isolate", "walk-held") or "state-not-calculated" in path.parts:
             assert named == (strict_json(path)["document"] == "run_response"), path
         else:
             assert not named, path

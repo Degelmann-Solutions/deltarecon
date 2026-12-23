@@ -205,8 +205,26 @@ and 3.6:
 
 ### Changes from 3.6
 
-Version 3.7 is a minor version:
+Version 3.7 is a minor version. It gives a run whose calculation an error ends the
+outcome `error`, so a walk, a search, and an isolation go on after it:
 
+- The outcome `error`, see [run.md](run.md#error-outcome), also covers an error
+  the engine raises while it calculates the selected model points, other than its
+  report that it cannot calculate one of them, which gives `failed` as before. Up
+  to 3.6 the outcome was for a state that cannot be restored or read, and the
+  contract named no outcome for such an error.
+- The diagnostic `state_not_calculated` of such a run, see
+  [Diagnostics](#diagnostics). Its message follows the rule of the message of
+  `state_not_readable`, whose definition is unchanged.
+- The text of the walk, the search, and the isolation is unchanged and covers such
+  a run as every one that ends `error`: a state is the finding `state_did_not_run`,
+  and the next state that runs carries its revision; a subset of elements fails in
+  the core. So is the replay criterion: a succeeded run whose repetition ends so is
+  not reproduced.
+- The example
+  [negative/state-not-calculated/](examples/negative/state-not-calculated/). The
+  row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the
+  calculation, and so does the description of the outcome in `run.schema.json`.
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, `3.5`, `3.6`, or `3.7`. `run.schema.json` and `compare.schema.json`: the
   document types `model_point_tables` and `breakdown_result` accept `3.4`, `3.5`,
@@ -221,9 +239,9 @@ Version 3.7 is a minor version:
 A 3.7 reader reads every document written under 3.6 as before. The replay of a
 run recorded under 3.6 with the outcome `error` writes its repeated response
 under 3.7; the two responses may differ in `contract_version` only. The examples
-of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid.
-A reader of 3.6 rejects a 3.7 document with `unsupported_version`, since a reader
-accepts exactly the versions it implements.
+of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid;
+the new one carries `3.7`. A reader of 3.6 rejects a 3.7 document with
+`unsupported_version`, since a reader accepts exactly the versions it implements.
 
 ### Changes from 3.5
 
@@ -1168,6 +1186,7 @@ first broken rule in that order.
 | `no_model_point` | The engine has accepted the request and the state it restored holds no model point. Outcome `error`. |
 | `invalid_model_point_id` | The engine has accepted the request and the state yields a model point id that the schema of an id forbids. Outcome `error`. |
 | `state_not_readable` | The engine has accepted the request and cannot restore or read the state. Outcome `error`. |
+| `state_not_calculated` | The engine has accepted the request and read the state, and an error ends the calculation of the selected model points, other than that it cannot calculate one of them. Outcome `error`. |
 | `number_format` | A number in an export cannot be read under the reader grammar of the number format. |
 | `non_finite_value` | A value is not a finite number. |
 | `export_format` | An export or a deviation file violates the CSV profile or has the wrong header, or the rows of a deviation file stand in another order than stated. |
@@ -1217,7 +1236,7 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `opaque-release-identity` | Release identity made only of opaque references without byte hashes | Accept. | [Release identity](#release-identity) |
 | `inconsistent-result` | Wrong stage; unrequested or missing result coordinates; for a reference that carries a byte hash, a missing artifact or a wrong hash | Reject. There is no successful partial result. | [run.md](run.md#result-completeness), [artifact references](#artifact-references-and-byte-hashes) |
 | `model-point-failure` | One model point fails in the engine | The run outcome is `failed` and names the failing points. | [run.md](run.md#failure-outcome) |
-| `engine-error` | The engine has accepted the request and cannot restore or read the state, or the state holds no model point or a forbidden id | The run outcome is `error` with its diagnostic. Response and run record are written; there is no export. | [run.md](run.md#error-outcome) |
+| `engine-error` | The engine has accepted the request and cannot restore, read, or calculate the state, or the state holds no model point or a forbidden id | The run outcome is `error` with its diagnostic. Response and run record are written; there is no export. | [run.md](run.md#error-outcome) |
 | `incompatible-compare` | Compare with different units, time basis, or domain references | Outcome `incompatible`. There is no comparison result. | [compare.md](compare.md#compatibility) |
 | `coverage-difference` | Compare with different selections, or different period ranges for a model point | Added and removed coordinates are reported separately and never replaced by zero. | [compare.md](compare.md#coverage-differences) |
 | `tolerance-boundary` | A value exactly at the tolerance boundary | Not a deviation. The inequality is strict. | [compare.md](compare.md#tolerance-rule) |
@@ -1285,7 +1304,7 @@ a subset run.
 | [examples/search/](examples/search/) | A search over the same four revisions for the target `Anzahl Verträge` in period 0, checked against the walk of [examples/walk/](examples/walk/): the search result, the derived manifest, the response and export of every state it ran, the compare result and deviation file of its contribution, and the walk result with the documents it references, copied into `walk/`. |
 | [examples/isolate/](examples/isolate/) | An isolation of one revision of a demonstration history on two synthetic model points, whose two elements of one file reproduce the step of the walk only together: the isolation result, the manifest of the elements, the response of every subset run with its copy of the manifest and, for the one that succeeded, its export, the comparison of that run with the state after, and the walk result with the documents it references, copied into `walk/`; beside it `order.json`, an order file of the two elements, which stands for itself. Documents of version 3.6. |
 | [examples/model-points-left-out/](examples/model-points-left-out/) | The model point tables of a subset run whose engine gives rows that the writer leaves out, two tables of a release named by opaque references: the document, whose member `left_out` names the five rows, and the files of the two tables without them. No run of this pack holds these tables, so the document names no `response`. A document of version 3.5. |
-| [examples/negative/](examples/negative/) | One folder per case that must be rejected, that fails, that ends with an error, or that is incompatible. |
+| [examples/negative/](examples/negative/) | One folder per case that must be rejected, that fails, that ends with an error, or that is incompatible. The documents of `state-not-calculated` are of version 3.7. |
 
 `examples/index.json` lists every case with these members:
 

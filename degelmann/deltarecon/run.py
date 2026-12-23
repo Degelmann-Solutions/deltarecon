@@ -12,11 +12,13 @@ of ``changes.hold``, parameter inventory, selection.
 
 An exception that an engine call raises while the engine resolves the release, restores
 it, or reads the model points, the parameters, the quantities, or the time basis ends the
-run with the outcome ``error`` and the diagnostic ``state_not_readable``; a
-:class:`~degelmann.deltarecon.documents.Rejection` and a :class:`UsageError` keep their meaning. A
-state without a model point gives ``no_model_point``, an id the schema forbids
-``invalid_model_point_id``. A :class:`ModelPointFailure` of ``project`` still fails the
-model point, and an error of the core still stops the procedure. A session may project the
+run with the outcome ``error`` and the diagnostic ``state_not_readable``; one it raises while
+it projects the state, or while the outcomes of the projection are read, with the diagnostic
+``state_not_calculated``. A :class:`~degelmann.deltarecon.documents.Rejection` and a
+:class:`UsageError` keep their meaning. A state without a model point gives ``no_model_point``,
+an id the schema forbids ``invalid_model_point_id``. A :class:`ModelPointFailure` as the outcome
+of a model point still fails that point, and an error of the core, such as another number of
+outcomes than model points, still stops the procedure. A session may project the
 selection at once through ``project_many``; its outcomes are checked in writer order as
 those of ``project``.
 
@@ -184,11 +186,11 @@ def check_parameters(parameters: list[dict]) -> None:
 
 
 class _EngineError(Exception):
-    """An exception an engine call raised. The run ends with the outcome ``error``."""
+    """An exception an engine call raised. The run ends with the outcome ``error`` and the diagnostic ``code``."""
 
-    def __init__(self, error: Exception):
+    def __init__(self, error: Exception, code: str):
         super().__init__(f"{type(error).__name__}: {error}")
-        self.error = error
+        self.error, self.code = error, code
 
 
 class _StateError(Exception):
@@ -199,14 +201,15 @@ class _StateError(Exception):
         self.rejection = Rejection(code, message)
 
 
-def _engine(call, *arguments):
-    """Call the engine. A rejection and a usage error pass; any other exception is an engine error."""
+def _engine(call, *arguments, code: str = "state_not_readable"):
+    """Call the engine. A rejection and a usage error pass; any other exception is an engine error, which ends
+    the run with the diagnostic ``code``."""
     try:
         return call(*arguments)
     except (Rejection, UsageError):
         raise
     except Exception as error:
-        raise _EngineError(error) from error
+        raise _EngineError(error, code) from error
 
 
 @contextmanager
@@ -214,7 +217,8 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
             repositories: Path, hold: frozenset[str] = frozenset()):
     """``engine.open`` with every exception of entering or leaving it as an engine error.
 
-    An exception of the body wins over one that leaving raises while the body unwinds.
+    An exception of the body wins over one that leaving raises while the body unwinds, but not over an
+    interruption: Ctrl+C ends the command also while a state is closed after an error.
     """
     context = _engine(engine.open, stage, release, enabled, manifest_dir, repositories, hold)
     session = _engine(context.__enter__)
@@ -223,7 +227,7 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
     except BaseException as inside:
         try:
             context.__exit__(type(inside), inside, inside.__traceback__)
-        except BaseException:  # noqa: BLE001  (the exception of the body is raised below)
+        except Exception:  # noqa: BLE001  (the exception of the body is raised below)
             pass
         raise
     else:
@@ -286,8 +290,10 @@ def read_inventory(session: Session) -> list[dict]:
     return sorted(ordered, key=lambda parameter: parameter["name"])
 
 
-def _one_outcome_per_point(outcomes: list, model_point_ids: list[str]) -> list:
-    """``outcomes`` when the engine returns one per model point, else an engine error."""
+def _projected(call, model_point_ids: list[str], *arguments) -> list:
+    """The outcomes of ``call``, one per model point. An exception it raises, also while its outcomes are read
+    one by one, ends the run with ``state_not_calculated``; another number of outcomes is an error of the core."""
+    outcomes = _engine(lambda: list(call(model_point_ids, *arguments)), code="state_not_calculated")
     if len(outcomes) != len(model_point_ids):
         raise RuntimeError(f"the engine returns {len(outcomes)} outcomes for {len(model_point_ids)} "
                            "model points")
@@ -299,16 +305,16 @@ def project_selection(session: Session, model_point_ids: list[str]) -> list:
 
     Through ``session.project_many`` when the session offers it, else ``project`` per id.
     """
-    many = getattr(session, "project_many", None)
-    if many is not None:
-        return _one_outcome_per_point(list(many(model_point_ids)), model_point_ids)
-    outcomes = []
-    for model_point_id in model_point_ids:
-        try:
-            outcomes.append(session.project(model_point_id))
-        except ModelPointFailure as failure:
-            outcomes.append(failure)
-    return outcomes
+    def one_by_one(model_point_ids: list[str]) -> list:
+        outcomes = []
+        for model_point_id in model_point_ids:
+            try:
+                outcomes.append(session.project(model_point_id))
+            except ModelPointFailure as failure:
+                outcomes.append(failure)
+        return outcomes
+
+    return _projected(getattr(session, "project_many", None) or one_by_one, model_point_ids)
 
 
 def target_names(target: dict, names: list[str]) -> list[str]:
@@ -320,8 +326,7 @@ def project_target(session: Session, model_point_ids: list[str], target: dict, n
     """The outcome of each id, in the given order, through ``session.project_target``."""
     periods = target.get("periods")
     window = None if periods is None else (periods["first"], periods["last"])
-    return _one_outcome_per_point(list(session.project_target(model_point_ids, target_names(target, names), window)),
-                                  model_point_ids)
+    return _projected(session.project_target, model_point_ids, target_names(target, names), window)
 
 
 def calculate(session: Session, domain: Sequence[str], selected: list[str], available: list[str],
@@ -562,7 +567,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         response, parameters = rejected_response(request, rejection, engine.stages), []
     except _EngineError as error:
         response = {**head, "outcome": "error", **carried, "diagnostics": [Rejection(
-            "state_not_readable", error_message(error.error, repositories)).diagnostic()]}
+            error.code, error_message(error.error, repositories)).diagnostic()]}
     except _StateError as error:
         response = {**head, "outcome": "error", **carried, "diagnostics": [error.rejection.diagnostic()]}
     else:

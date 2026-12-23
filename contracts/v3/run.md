@@ -149,7 +149,7 @@ A response has one of four outcomes.
 |---|---|---|
 | `succeeded` | Every selected model point was calculated. | The export and its description. |
 | `failed` | The engine accepted the request and at least one model point could not be calculated. | The failing model points. No export. |
-| `error` | The engine accepted the request, but it could not restore or read the state the request names. | Diagnostics. No export. |
+| `error` | The engine accepted the request, but it could not restore, read, or calculate the state the request names. | Diagnostics. No export. |
 | `rejected` | The engine did not accept the request and ran nothing. | Diagnostics. No export. |
 
 A response with the outcome `succeeded`:
@@ -292,8 +292,8 @@ If the engine cannot calculate a selected model point, the run has failed:
 
 ## Error outcome
 
-If the engine has accepted the request but cannot restore or read the state the
-request names, the run ends with the outcome `error`:
+If the engine has accepted the request but cannot restore, read, or calculate the
+state the request names, the run ends with the outcome `error`:
 
 ```json
 {
@@ -314,24 +314,29 @@ request names, the run ends with the outcome `error`:
   and `target` when present of the request, and names the `domain_reference` of
   the stage, as a failed response does, and carries `diagnostics` in place
   of `failed_model_points`. It carries no export.
-- `diagnostics` holds one entry with one of three codes:
+- `diagnostics` holds one entry with one of four codes:
 
 | Code | Raised when |
 |---|---|
 | `no_model_point` | The state holds no model point. A subset selection is checked first: an id the state does not hold gives `unknown_model_point` and a rejection. |
 | `invalid_model_point_id` | The state yields a model point id that the schema of an id forbids: an empty string or one with a control character. It is checked before the export is written. The id cannot be named in `model_point_ids`; the message describes it. |
 | `state_not_readable` | Anything else goes wrong while the engine restores the state, applies the enabled changes, or reads the model points, the parameters, the quantities, or the time basis. |
+| `state_not_calculated` | Since 3.7: the engine has read the state, and something goes wrong while it calculates the selected model points, other than that it cannot calculate one of them: for example, the process that calculates them ends. |
 
-- The message of `state_not_readable` is the kind of error and the last line of
-  its own message, `<kind>: <last line>`; an error with an empty message gives
-  `<kind>` alone. Where it names the folder the state was
+- The message of `state_not_readable` and of `state_not_calculated` is the kind of
+  error and the last line of its own message, `<kind>: <last line>`; an error with
+  an empty message gives `<kind>` alone. Where it names the folder the state was
   restored to or the folder that holds what the engine restores a release from,
   these folders are written as `<scratch>` and `<repositories>`. So the message
   holds no path of one machine, and a repeated run of the same state writes the
   same message.
 - A model point the engine cannot calculate still gives `failed`, and a request
   the engine does not accept still gives `rejected`. `error` is for a state that
-  was accepted and cannot be read.
+  was accepted and cannot be read, or whose calculation breaks off with an error.
+  That error decides the outcome also when a model point has failed before it, and
+  the response then names no failed model point.
+- The example [negative/state-not-calculated/](examples/negative/state-not-calculated/)
+  shows a response with the code `state_not_calculated`.
 
 ## Rejection
 

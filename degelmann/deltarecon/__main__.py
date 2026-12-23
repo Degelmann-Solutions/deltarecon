@@ -37,7 +37,8 @@ rejected with ``unsupported_stage``, and nothing is written.
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
 ``run`` ends with the outcome ``error`` when the engine cannot restore or read the state
-the request names; the response and the run record are written as for every outcome.
+the request names, or when an error that is no failed model point ends its projection; the
+response and the run record are written as for every outcome.
 
 ``replay`` repeats a recorded run in ``replay/`` beside the record, compares the recorded
 and the repeated run, and writes ``replay-compare.request.json``,

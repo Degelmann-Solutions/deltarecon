@@ -23,7 +23,9 @@ process before a pool starts.
 from __future__ import annotations
 
 import os
+import pickle
 import re
+from functools import partial
 from typing import Callable, Iterable, Sequence
 
 from .errors import UsageError
@@ -73,16 +75,61 @@ def start_context(preload: Sequence[str] = ()):
     return multiprocessing.get_context("spawn")
 
 
+class _Carried(Exception):
+    """An exception of a call on its way to the parent: its pickled form, its kind, and its text."""
+
+    def __str__(self) -> str:
+        return ": ".join(self.args[1:])
+
+    def __reduce__(self):
+        return _arrived, self.args
+
+
+def _arrived(pickled: bytes, kind: str, text: str) -> Exception:
+    """The exception of a call as its worker raised it, rebuilt in the parent; an error of the same kind and
+    text where its class cannot be rebuilt here, for a ``SystemExit``, which would end the parent, and for a
+    ``StopIteration``, which would end the iteration over the results."""
+    try:
+        error = pickle.loads(pickled)
+        if isinstance(error, Exception) and not isinstance(error, StopIteration):
+            if str(error) != text:  # its class words the text from its argument and has worded it anew
+                error.args = (text,)
+            return error
+    except Exception:  # noqa: BLE001  (whatever the class of the engine raises when it is rebuilt)
+        pass
+    return type(kind, (RuntimeError,), {})(text)
+
+
+def _called(call: Callable, item):
+    """``call(item)`` in a worker, with an exception in a form that arrives whatever its class is. An
+    interruption passes as it is."""
+    try:
+        return call(item)
+    except (Exception, SystemExit) as error:
+        try:
+            pickled = pickle.dumps(error)
+        except Exception:  # noqa: BLE001  (an attribute of the exception may hold anything)
+            pickled = b""
+        raise _Carried(pickled, type(error).__name__, str(error)) from error
+
+
 def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, items: Iterable, workers: int,
                 preload: Sequence[str] = ()) -> list:
     """``call(item)`` for every item, in the order of ``items`` whatever order the workers finish in.
 
     The pool has ``min(workers, len(items))`` processes; each runs ``start(*start_arguments)``
-    once before its first call, with the variables of ``SINGLE_THREAD`` at ``1``. An exception
-    of a call or a broken pool propagates. The pool is shut down, its processes ended, and the
-    former values of those variables restored before this function returns or raises.
+    once before its first call, with the variables of ``SINGLE_THREAD`` at ``1``. The pool is shut
+    down, its processes ended, and the former values of those variables restored before this
+    function returns or raises.
+
+    An exception of a call is raised here with its kind and its text, as ``call`` would raise it in
+    this process: the first in the order of ``items``. Where the parent cannot rebuild its class,
+    it is a ``RuntimeError`` of that name. A ``sys.exit`` in a call leaves the worker, not the
+    command, and arrives as such an error. A worker that ends before it returns its results breaks
+    the pool, which raises ``BrokenProcessPool`` with one text, whatever the moment it is noticed.
     """
     from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
     items = list(items)
     if not items:
         return []
@@ -93,7 +140,9 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
         executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
                                        initializer=start, initargs=tuple(start_arguments))
         try:
-            return list(executor.map(call, items, chunksize=max(1, len(items) // (4 * processes))))
+            return list(executor.map(partial(_called, call), items, chunksize=max(1, len(items) // (4 * processes))))
+        except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
+            raise BrokenProcessPool("a worker process ended before it returned its results") from broken
         finally:
             executor.shutdown(wait=True, cancel_futures=True)
     finally:

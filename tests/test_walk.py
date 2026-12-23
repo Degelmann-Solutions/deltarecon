@@ -27,13 +27,13 @@ from degelmann.deltarecon.run import History, UsageError, run_request
 from degelmann.deltarecon.search import search
 from degelmann.deltarecon.walk import exact_sums, held_kinds, walk, written
 
-from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, LAPSE_TABLE, MODEL_CODE, PARAMS,
-                      PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED, STAGED_BASELINE, STAGED_PAIRS,
-                      STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved,
-                      WalkStub, build, change, cli, clone_state, commit, export_coordinates, folder_hashes, git,
-                      newest_first, patch_text, projection_periods, record, revision_manifest, set_back, staged_records,
-                      stored, stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
-                      written_under)
+from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, INTERRUPTED, LAPSE_TABLE,
+                      MODEL_CODE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINTS_E, POINT_TABLE, STAGED,
+                      STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged,
+                      StubEngine, TwoStages, Unresolved, WalkStub, build, change, cli, clone_state, commit,
+                      export_coordinates, folder_hashes, git, interrupted, newest_first, patch_text,
+                      projection_periods, record, revision_manifest, set_back, staged_records, stored, stub_request,
+                      text_digest, through_main, throwaway, walk_held, with_manifest, write_files, written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
 
@@ -229,28 +229,42 @@ def test_state_zero_that_does_not_reproduce_the_older_record_stops_the_walk(line
     assert stored(world / "walk" / "walk.run-record.json")["outcome"] == "not_attributed"
 
 
-def test_state_zero_that_does_not_run_stops_the_walk(linear):
+# A state that does not run: the option of WalkStub that names it, and the code of its diagnostic. The walk gives
+# the same result in both cases, but for the diagnostic.
+NOT_RUN = pytest.mark.parametrize("way, code", [("broken", "state_not_readable"), ("breaking", "state_not_calculated")])
+
+
+@NOT_RUN
+def test_state_zero_that_does_not_run_stops_the_walk(linear, way, code):
     world, older, newer = linear
-    done = run_walk(world, older, newer, WalkStub(broken={"w0"}))
+    done = run_walk(world, older, newer, WalkStub(**{way: {"w0"}}))
     result = done.result
     assert not done.attributed and [s["outcome"] for s in result["states"]] == ["error"]
     assert result["ends"]["zero"] == {"state": 0, "outcome": "not_run"}
     assert [f["code"] for f in result["findings"]] == ["state_did_not_run"]
-    assert result["findings"][0]["diagnostic"]["code"] == "state_not_readable"
+    assert result["findings"][0]["diagnostic"]["code"] == code
     assert result["unattributed"] == ["w1", "w2", "w3", "w4"]
+    assert [path.name for path in sorted((world / "walk").glob("state-*"))] == ["state-00"]
 
 
-def test_an_intermediate_state_that_does_not_run_is_carried_by_the_next_step(linear, monkeypatch, capsys):
+@NOT_RUN
+def test_an_intermediate_state_that_does_not_run_is_carried_by_the_next_step(linear, monkeypatch, capsys, way, code):
     world, older, newer = linear
-    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: WalkStub(broken={"w2"}))
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: WalkStub(**{way: {"w2"}}))
     assert main(["walk", str(older), str(newer), "--output", str(world / "walk"), "--repositories", str(world)]) == 0
     assert "finding: state_did_not_run (state 2)" in capsys.readouterr().out
     result = assert_walk_folder_valid(world / "walk")
     assert [s["outcome"] for s in result["states"]] == ["succeeded", "succeeded", "error", "succeeded", "succeeded"]
     assert [(s["from_state"], s["to_state"], s["revisions"]) for s in result["steps"]] == [
         (0, 1, ["w1"]), (1, 3, ["w2", "w3"]), (3, 4, ["w4"])]
-    assert result["findings"][0]["revisions"] == ["w2"] and result["unattributed"] == []
+    (finding,) = result["findings"]
+    assert finding["revisions"] == ["w2"] and result["unattributed"] == []
+    assert finding["diagnostic"]["code"] == code
     assert (world / "walk" / "step-03.compare.result.json").exists()
+    # The folder keeps the run of every state, that of state 2 without an export.
+    for k in range(5):
+        files = {path.name for path in (world / "walk" / f"state-{k:02d}").iterdir()}
+        assert {"response.json", "run-record.json"} < files and ("results.csv" in files) == (k != 2), k
 
 
 @pytest.mark.parametrize("outcome, code", [("failed", "model_point_failed"), ("rejected", "unknown_model_point")])
@@ -278,16 +292,20 @@ def test_an_intermediate_state_that_fails_or_is_rejected_is_carried_by_the_next_
     assert result["unattributed"] == []
 
 
-@pytest.mark.parametrize("case", ["last-does-not-run", "last-not-reproduced"])
+@pytest.mark.parametrize("case", ["last-does-not-open", "last-breaks-off", "last-not-reproduced"])
 def test_a_last_state_that_does_not_run_or_reproduce_leaves_the_walk_unattributed(linear, case):
     world, older, newer = linear
-    engine = WalkStub(broken={"w4"}) if case == "last-does-not-run" else WalkStub(drift={"w4": 1})
+    engine = {"last-does-not-open": WalkStub(broken={"w4"}), "last-breaks-off": WalkStub(breaking={"w4"}),
+              "last-not-reproduced": WalkStub(drift={"w4": 1})}[case]
     done = run_walk(world, older, newer, engine)
     result = done.result
     assert not done.attributed
-    if case == "last-does-not-run":
+    if case != "last-not-reproduced":
         assert result["ends"]["n"] == {"state": 4, "outcome": "not_run"}
         assert result["unattributed"] == ["w4"] and result["findings"][-1]["code"] == "state_did_not_run"
+        assert result["findings"][-1]["diagnostic"]["code"] == (
+            "state_not_readable" if case == "last-does-not-open" else "state_not_calculated")
+        assert [(s["from_state"], s["to_state"]) for s in result["steps"]] == [(0, 1), (1, 2), (2, 3)]
     else:
         assert result["ends"]["n"]["outcome"] == "not_reproduced" and result["unattributed"] == []
         assert result["findings"][-1]["code"] == "state_n_not_reproduced"
@@ -583,18 +601,13 @@ def test_what_derive_refuses_the_walk_refuses_and_no_command_overwrites(world, m
     assert folder_hashes(world) == before and (world / "walk").exists() == (case == "existing-output")
 
 
-def test_an_interrupted_walk_leaves_no_folder(linear):
+@pytest.mark.parametrize("while_it", INTERRUPTED)
+def test_an_interrupted_walk_leaves_no_folder(linear, while_it):
     world, older, newer = linear
-
-    class Interrupting(WalkStub):
-        def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
-            if len(enabled) == 2:
-                raise KeyboardInterrupt
-            return super().open(stage, release, enabled, manifest_dir, repositories, hold)
-
+    before = folder_hashes(world)
     with pytest.raises(KeyboardInterrupt):
-        run_walk(world, older, newer, Interrupting())
-    assert not (world / "walk").exists()
+        run_walk(world, older, newer, interrupted(WalkStub(), while_it, 2))
+    assert folder_hashes(world) == before and not (world / "walk").exists()
 
 
 def test_a_tolerance_file_is_copied_listed_and_applied_to_the_ends_and_the_steps(linear):

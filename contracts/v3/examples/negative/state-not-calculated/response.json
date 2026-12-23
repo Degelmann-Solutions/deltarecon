@@ -1,0 +1,36 @@
+{
+  "document": "run_response",
+  "contract_version": "3.7",
+  "stage": "liability_cashflow",
+  "domain_reference": {
+    "id": "liability_cashflow",
+    "version": "3"
+  },
+  "run_id": "run-state-not-calculated",
+  "outcome": "error",
+  "release": {
+    "label": "N",
+    "references": [
+      {
+        "kind": "code_state",
+        "value": "revision 1047"
+      },
+      {
+        "kind": "input_data",
+        "value": "extract 2026-09-30"
+      }
+    ]
+  },
+  "changes": {
+    "enabled": []
+  },
+  "selection": {
+    "mode": "full"
+  },
+  "diagnostics": [
+    {
+      "code": "state_not_calculated",
+      "message": "RuleError: the rule <scratch>/rules/lapse_rate.txt uses a name that the state does not define"
+    }
+  ]
+}

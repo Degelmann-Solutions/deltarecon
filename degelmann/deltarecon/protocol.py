@@ -8,6 +8,7 @@ imported from.
 """
 from __future__ import annotations
 
+import copyreg
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ContextManager, Mapping, Protocol
@@ -26,6 +27,11 @@ class Rejection(Exception):
         self.message = message
         self.model_point_ids = list(model_point_ids or [])
         self.change_ids = list(change_ids or [])
+
+    def __reduce__(self):
+        # Rebuilt from what it holds, not through ``__init__``: an exception keeps its text alone, which is not
+        # what ``__init__`` takes. So a rejection raised in a worker process arrives in the parent.
+        return copyreg.__newobj__, (type(self), *self.args), vars(self)
 
     def diagnostic(self) -> dict:
         entry = {"code": self.code, "message": self.message}
@@ -67,13 +73,17 @@ class Session(Protocol):
     def project(self, model_point_id: str) -> list[tuple[int, list[float]]]:
         """The periods of one model point with one value per quantity.
 
-        Raises :class:`ModelPointFailure` when the model point cannot be calculated.
+        Raises :class:`ModelPointFailure` when the model point cannot be calculated. A
+        :class:`Rejection` rejects the request, and a :class:`UsageError` ends the command. Any other
+        exception ends the run with the outcome ``error``, as one of :meth:`Engine.open` does.
         """
 
     # A session may also offer ``project_many(model_point_ids)``: the outcome of each id in
     # the given order, its periods as ``project`` returns them or the ModelPointFailure that
-    # ``project`` would raise. Any other exception propagates. A session without it is
-    # projected point by point through ``project``.
+    # ``project`` would raise. An exception it raises, also while its outcomes are read, means
+    # what it means in ``project``, but for a ModelPointFailure: as an outcome it fails its model
+    # point, raised by the call it names none and ends the run with the outcome ``error``. A
+    # session without it is projected point by point through ``project``.
     #
     # A session that computes a target offers ``project_target(model_point_ids, quantities,
     # periods)``: ``quantities`` are names the session declares, in its declared order, and
@@ -82,7 +92,8 @@ class Session(Protocol):
     # value per name of ``quantities``: from the period of its valuation date s plus ``first`` to
     # the lesser of s plus ``last`` and its last period, or every period without ``periods``. A
     # point whose window is empty has no period. No model check is evaluated: a point fails only
-    # when a target value cannot be calculated. A session without it cannot run a target.
+    # when a target value cannot be calculated. An exception it raises means what it means in
+    # ``project_many``. A session without it cannot run a target.
 
     def parameters(self) -> list[dict]:
         """The parameter inventory of the release state, in the form of the run record.
@@ -320,8 +331,9 @@ class Engine(Protocol):
         anything (rule 11 of ``contracts/v3/changes.md``).
 
         Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
-        Any other exception, here or from a call of the session other than ``project``,
-        ends the run with the outcome ``error``.
+        Any other exception, here or from a call of the session, ends the run with the outcome
+        ``error``, apart from a :class:`UsageError`, which ends the command, and from the
+        :class:`ModelPointFailure` of a model point, which fails that point.
         """
 
     def history(self, older: dict, newer: dict, repositories: Path) -> History:

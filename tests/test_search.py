@@ -26,11 +26,12 @@ from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
-from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, LAPSE_TABLE, LINE,
-                      PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
-                      STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub, build,
-                      clone_state, commit, export_coordinates, folder_hashes, newest_first, projection_periods, record,
-                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway, write_files,
+from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
+                      LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED,
+                      STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
+                      TwoStages, Unresolved, WalkStub, build, clone_state, commit, export_coordinates,
+                      folder_hashes, interrupted, newest_first, projection_periods, record, set_back,
+                      staged_records, stored, stub_request, text_digest, through_main, throwaway, write_files,
                       written_under)
 
 COUNT = "Anzahl Verträge"
@@ -863,12 +864,17 @@ def test_a_sub_tolerance_pair_is_not_resolved_and_not_missed(history):
     assert not {"h5", "h6"} & {m["revision"] for m in result["missed"]}
 
 
-def test_a_midpoint_that_does_not_run_is_replaced_by_the_nearest_state_that_runs(world, monkeypatch, capsys):
+@pytest.mark.parametrize("way, code, options", [
+    ("broken", "state_not_readable", []), ("breaking", "state_not_calculated", []),
+    ("breaking", "state_not_calculated", ["--quantity", COUNT, "--quantity", CASH, "--periods", "0-479", "--target-only"]),
+], ids=["does-not-open", "breaks-off", "breaks-off-on-the-target-alone"])
+def test_a_midpoint_that_does_not_run_is_replaced_by_the_nearest_state_that_runs(world, monkeypatch, capsys, way, code,
+                                                                                 options):
     build(world)
     older, newer = record(world, "w0", label="N"), record(world, "w4", label="N+1")
-    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: WalkStub(broken={"w2"}))
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: WalkStub(**{way: {"w2"}}))
     assert main(["search", str(older), str(newer), "--output", str(world / "search"),
-                 "--repositories", str(world)]) == 0
+                 "--repositories", str(world), *options]) == 0
     assert "finding: state_did_not_run (state 2)" in capsys.readouterr().out
     result = assert_search_folder_valid(world / "search")
     assert [(s["state"], s["outcome"]) for s in result["states"]] == [
@@ -876,7 +882,12 @@ def test_a_midpoint_that_does_not_run_is_replaced_by_the_nearest_state_that_runs
     assert [(i["from_state"], i["to_state"]) for i in result["intervals"]] == [(0, 4), (0, 3), (0, 1), (1, 3), (3, 4)]
     # State 2 is known not to run and is not requested again: the interval (1, 3) is carried.
     assert [c["revisions"] for c in result["contributions"]] == [["w1"], ["w2", "w3"], ["w4"]]
-    assert [f["code"] for f in result["findings"]] == ["state_did_not_run"]
+    assert [(f["code"], f["diagnostic"]["code"]) for f in result["findings"]] == [("state_did_not_run", code)]
+    assert ("target" in stored(world / "search" / "state-02" / "request.json")) == bool(options)
+    # The folder keeps the run of every state, that of state 2 without an export.
+    for k in range(5):
+        files = {path.name for path in (world / "search" / f"state-{k:02d}").iterdir()}
+        assert {"response.json", "run-record.json"} < files and ("results.csv" in files) == (k != 2), k
 
 
 def test_an_interval_without_an_inner_state_that_runs_is_one_contribution(world):
@@ -904,12 +915,13 @@ def test_one_revision_checks_state_zero_against_both_records(world):
 
 
 @pytest.mark.parametrize("case", ["zero-not-reproduced", "n-not-reproduced", "zero-does-not-run",
-                                  "n-does-not-run"])
+                                  "n-does-not-run", "zero-breaks-off", "n-breaks-off"])
 def test_an_end_that_does_not_run_or_reproduce_stops_the_search(world, monkeypatch, capsys, case):
     build(world)
     older, newer = record(world, "w0", label="N"), record(world, "w4", label="N+1")
     engine = {"zero-not-reproduced": WalkStub(drift={"w0": 1}), "n-not-reproduced": WalkStub(drift={"w4": 1}),
-              "zero-does-not-run": WalkStub(broken={"w0"}), "n-does-not-run": WalkStub(broken={"w4"})}[case]
+              "zero-does-not-run": WalkStub(broken={"w0"}), "n-does-not-run": WalkStub(broken={"w4"}),
+              "zero-breaks-off": WalkStub(breaking={"w0"}), "n-breaks-off": WalkStub(breaking={"w4"})}[case]
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
     assert main(["search", str(older), str(newer), "--output", str(world / "search"),
                  "--repositories", str(world)]) == 1
@@ -920,7 +932,11 @@ def test_an_end_that_does_not_run_or_reproduce_stops_the_search(world, monkeypat
     code = {"zero-not-reproduced": "state_zero_not_reproduced", "n-not-reproduced": "state_n_not_reproduced"}.get(
         case, "state_did_not_run")
     assert result["findings"][-1]["code"] == code
+    if case.endswith("breaks-off"):
+        assert result["findings"][-1]["diagnostic"]["code"] == "state_not_calculated"
     assert [s["state"] for s in result["states"]] == ([0] if case.startswith("zero") else [0, 4])
+    assert {path.name for path in (world / "search").glob("state-*") if path.is_dir()} == {
+        f"state-{s['state']:02d}" for s in result["states"]}
 
 
 # --- target isolation ---------------------------------------------------------------
@@ -1561,18 +1577,13 @@ def test_a_walk_of_another_engine_version_is_refused_although_its_ends_agree(can
     assert run_search(world, older, newer, Versioned(CANCEL, "1"), walk=world / "walk").searched
 
 
-def test_an_interrupted_search_leaves_no_folder(cancel):
+@pytest.mark.parametrize("while_it", INTERRUPTED)
+def test_an_interrupted_search_leaves_no_folder(cancel, while_it):
     world, older, newer = cancel
-
-    class Interrupting(WalkStub):
-        def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
-            if len(enabled) == 2:
-                raise KeyboardInterrupt
-            return super().open(stage, release, enabled, manifest_dir, repositories, hold)
-
-    with pytest.raises(KeyboardInterrupt):
-        run_search(world, older, newer, Interrupting(CANCEL))
-    assert not (world / "search").exists()
+    before = folder_hashes(world)
+    with pytest.raises(KeyboardInterrupt):  # at the third state it opens: its first midpoint
+        run_search(world, older, newer, interrupted(WalkStub(CANCEL), while_it, 2))
+    assert folder_hashes(world) == before and not (world / "search").exists()
 
 
 def test_search_names_no_kind_of_reference_and_starts_no_process():

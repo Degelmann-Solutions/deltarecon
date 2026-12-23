@@ -1199,6 +1199,29 @@
       "exports": []
     },
     {
+      "id": "state-not-calculated",
+      "expected": "error",
+      "diagnostic": "state_not_calculated",
+      "matrix_rows": [
+        "engine-error"
+      ],
+      "rules": [
+        "run.md#error-outcome"
+      ],
+      "shows": "The engine has read the restored state, and an error ends the calculation of the model points: a rule of the state uses a name that the state does not define. The engine reports it as an error of the state and not of a model point, so the outcome is error and not failed. The message is formed as for a state that cannot be read. Documents of version 3.7.",
+      "documents": [
+        {
+          "path": "negative/state-not-calculated/request.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "negative/state-not-calculated/response.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
       "id": "unit-mismatch",
       "expected": "incompatible",
       "diagnostic": "unit_mismatch",

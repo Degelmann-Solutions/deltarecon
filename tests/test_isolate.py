@@ -32,8 +32,8 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, deviates, export_coordinates,
-                      folder_hashes, projection_periods, record, stored)
+from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, deviates,
+                      export_coordinates, folder_hashes, interrupted, projection_periods, record, stored)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -99,17 +99,19 @@ def rules(folder: Path) -> dict[str, float]:
 
 class ElementSession(WalkSession):
     """A state of :class:`ElementStub`: the points and the parameters of the stub, and the rules; ``factor``
-    scales the Netto-Cashflow, and a negative one fails every model point; ``offset`` is added to the count."""
+    scales the Netto-Cashflow, and a negative one fails every model point; ``divisor`` divides it, and zero breaks
+    the projection off; ``offset`` is added to the count."""
 
     def __init__(self, folder: Path):
         super().__init__(folder)
         named = rules(folder)  # an unknown name raises: the run ends with an error
         self.factor, self.offset = named.get("factor", 1.0), named.get("offset", 0.0)
+        self.divisor = named.get("divisor", 1.0)
 
     def project(self, model_point_id):
         if self.factor < 0:
             raise ModelPointFailure("The factor is negative.")
-        return [(period, [values[0] + self.offset, values[1] * self.factor])
+        return [(period, [values[0] + self.offset, values[1] * self.factor / self.divisor])
                 for period, values in super().project(model_point_id)]
 
 
@@ -425,6 +427,8 @@ def test_one_hunk_among_three_is_selected_and_brute_force_agrees(world, monkeypa
 
 # The factor reads a shift that its own revision changes: alone the factor is negative and every point fails.
 TOGETHER = {"rules.txt": rules_text(_10="factor = 3 + shift", _25="shift = -1")}
+# The divisor reads a shift that its own revision changes: alone it is zero, and the projection breaks off.
+DIVIDED = {"rules.txt": rules_text(_10="divisor = 5 + shift", _25="shift = -3")}
 # A parameter and a rule each carry a part of the deviation.
 INDEPENDENT = {"rules.txt": rules_text(_10="factor = 2"), "params.csv": PARAMS.replace("rate,0.01", "rate,0.02")}
 # The file lib/extra becomes the folder of lib/extra/one, which the factor reads: the addition names the deletion as
@@ -435,10 +439,11 @@ BLOCKED = {"lib/extra": None, "lib/extra/one": "bonus = 1\n", "rules.txt": rules
 
 @pytest.mark.parametrize("revisions, selected, counts", [
     ((TOGETHER,), ["r1:rules.txt:1", "r1:rules.txt:2"], {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}),
+    ((DIVIDED,), ["r1:rules.txt:1", "r1:rules.txt:2"], {"succeeded": 1, "does_not_apply": 0, "fails_in_core": 1}),
     ((INDEPENDENT,), ["r1:params.csv:1", "r1:rules.txt:1"], {"succeeded": 2, "does_not_apply": 0, "fails_in_core": 0}),
     ((EXTRA, BLOCKED), ["r2:lib/extra:1", "r2:lib/extra/one:1", "r2:rules.txt:1"],
      {"succeeded": 3, "does_not_apply": 2, "fails_in_core": 1}),
-], ids=["a-name-another-hunk-defines", "two-independent-parts", "a-blocking-deletion"])
+], ids=["a-name-another-hunk-defines", "a-hunk-that-breaks-off-alone", "two-independent-parts", "a-blocking-deletion"])
 def test_elements_that_reproduce_only_together_are_selected_together(world, revisions, selected, counts):
     names = build_line(world, *revisions)
     folder = walked(world, names[-2], names[-1])
@@ -452,6 +457,31 @@ def test_elements_that_reproduce_only_together_are_selected_together(world, revi
     assert all("run" in entry for entry in result["without"])
     outcomes = {entry["outcome"] for entry in result["runs"]}
     assert ("rejected" in outcomes) == bool(counts["does_not_apply"])
+
+
+def test_a_subset_that_breaks_off_fails_in_the_core_and_its_run_is_kept(world):
+    build_line(world, DIVIDED)
+    result = run_isolate(world, walked(world, "r0", "r1"), "r1").result
+    assert [(entry["elements"], entry["outcome"], entry["reproduces"]) for entry in result["runs"]] == [
+        (["r1:rules.txt:1"], "error", False), (["r1:rules.txt:2"], "succeeded", False)]
+    broken = result["runs"][0]
+    assert "compare" not in broken and "export" not in broken
+    (diagnostic,) = stored(world / "isolate" / broken["response"]["path"])["diagnostics"]
+    assert diagnostic["code"] == "state_not_calculated" and diagnostic["message"].startswith("ZeroDivisionError: ")
+    for entry in result["runs"]:
+        files = {path.name for path in (world / "isolate" / entry["response"]["path"]).parent.iterdir()}
+        assert {"response.json", "run-record.json"} < files
+        assert ("results.csv" in files) == (entry["outcome"] == "succeeded")
+
+
+@pytest.mark.parametrize("while_it", INTERRUPTED)
+def test_an_interrupted_isolation_leaves_no_folder(world, while_it):
+    build_line(world, CAUSE)
+    folder = walked(world, "r0", "r1")
+    before = folder_hashes(world)
+    with pytest.raises(KeyboardInterrupt):  # at the second subset it runs
+        isolate(folder, "r1", world / "isolate", interrupted(ElementStub(), while_it, 1), repositories=world)
+    assert folder_hashes(world) == before and not (world / "isolate").exists()
 
 
 def test_runs_that_do_not_apply_and_that_fail_in_the_core_are_counted_apart(world):

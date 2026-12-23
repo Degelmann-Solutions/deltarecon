@@ -14,11 +14,13 @@ import pytest
 
 from degelmann.deltarecon import workers
 from degelmann.deltarecon.engines.reference_model import PATHS
+from degelmann.deltarecon.replay import replay
 from degelmann.deltarecon.run import ModelPointFailure, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
-from conftest import (POINTS, ROOT, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project, _stub_start, cli, commit,
-                      edit_file, model_request, run_stub, stored, text, throwaway, with_columns, without_volatile, _environment_of, _no_start)
+from conftest import (POINTS, ROOT, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
+                      _stub_start, cli, commit, edit_file, model_request, run_stub, stored, text, throwaway,
+                      with_columns, without_volatile, _environment_of, _no_start)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -52,13 +54,76 @@ def test_a_failed_stub_point_and_a_repeated_id_fail_as_in_the_loop(world):
         {"model_point_id": "MP-D", "message": "The release holds this model point id more than once."}]
 
 
-def test_an_error_in_a_worker_reaches_the_caller(world, monkeypatch):
+def with_base(world, base: str) -> None:
+    """Give MP-C the base ``base``, which names what its projection raises or does."""
+    (world / "rel" / "points.csv").write_text(POINTS.replace("MP-C,0,0,1e-05", f"MP-C,0,0,{base}"), "utf-8")
+
+
+@pytest.mark.parametrize("base, outcome, diagnostic", [
+    ("crash", "error", {"code": "state_not_calculated", "message": "RuntimeError: the projection breaks off"}),
+    ("two-arguments", "error", {"code": "state_not_calculated",
+                                "message": "TwoArguments: the table lapse has no column policy_year"}),
+    ("worded", "error", {"code": "state_not_calculated", "message": "Worded: there is no rate for the age 37"}),
+    ("with-a-function", "error", {"code": "state_not_calculated",
+                                  "message": "ValueError: the cell lapse_rate is not defined"}),
+    ("exhausted", "error", {"code": "state_not_calculated", "message": "StopIteration: no further period"}),
+    ("reject", "rejected", {"code": "invalid_manifest", "message": "The change does not apply.",
+                            "model_point_ids": ["MP-C"], "change_ids": ["chg-a"]}),
+])
+def test_an_error_in_a_worker_ends_the_run_as_in_the_loop(world, monkeypatch, base, outcome, diagnostic):
+    """Also one that pickle refuses, cannot rebuild, or rebuilds with another text: a worker count changes no byte."""
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
-    (world / "rel" / "points.csv").write_text(POINTS.replace("MP-C,0,0,1e-05", "MP-C,0,0,crash"), "utf-8")
-    with pytest.raises(RuntimeError, match="the stub worker crashes"):
-        run_stub(world, engine=WorkerStub(2))
+    with_base(world, base)
+    for folder, engine in (("loop", StubEngine()), ("one", WorkerStub(1)), ("three", WorkerStub(3))):
+        result, _ = run_stub(world, engine=engine, folder=folder)
+        assert result.outcome == outcome and result.response["diagnostics"] == [diagnostic], folder
+        assert not (world / folder / "results.csv").exists()
+        assert (world / folder / "response.json").read_bytes() == (world / "loop" / "response.json").read_bytes()
+        assert without_volatile(stored(world / folder / "run-record.json")) == \
+            without_volatile(stored(world / "loop" / "run-record.json"))
     assert workers.os.environ["OPENBLAS_NUM_THREADS"] == "8"  # restored when the pool raised
-    assert sorted(p.name for p in (world / "run").iterdir()) == ["request.json"]
+
+
+@pytest.mark.parametrize("base, message", [
+    ("die", "BrokenProcessPool: a worker process ended before it returned its results"),
+    ("exit", "SystemExit: no licence"),
+    ("foreign", "Foreign: the parent cannot import this class")])
+def test_a_worker_that_ends_or_raises_what_the_parent_does_not_know_ends_the_run(world, base, message):
+    with_base(world, base)
+    result, _ = run_stub(world, engine=WorkerStub(2))
+    assert result.outcome == "error"
+    assert result.response["diagnostics"] == [{"code": "state_not_calculated", "message": message}]
+    assert replay(world / "run" / "run-record.json", WorkerStub(3), repositories=world).outcome == "reproduced_exactly"
+
+
+@pytest.mark.parametrize("base, error", [("usage", UsageError), ("interrupt", KeyboardInterrupt)])
+def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, base, error):
+    with_base(world, base)
+    for folder, engine in (("loop", StubEngine()), ("workers", WorkerStub(2))):
+        with pytest.raises(error, match="^the history of the clone is cut off$" if base == "usage" else "^$"):
+            run_stub(world, engine=engine, folder=folder)
+        assert sorted(p.name for p in (world / folder).iterdir()) == ["request.json"]
+
+
+def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(world):
+    """An engine that catches its own error around ``ordered_map`` still catches it."""
+    with_base(world, "worded")
+    with pytest.raises(Worded, match="^there is no rate for the age 37$") as raised:
+        ordered_map(_stub_start, (str(world / "rel"),), _stub_project, ["MP-C"], 1)
+    assert "in _stub_project" in str(raised.value.__cause__)  # the traceback of the worker
+
+
+@pytest.mark.parametrize("told", [
+    "A process in the process pool was terminated abruptly while the future was running or pending.",
+    "A child process terminated abruptly, the process pool is not usable anymore"])
+def test_a_broken_pool_has_one_text_whatever_the_moment_python_notices_it(monkeypatch, told):
+    class Broken(futures.ProcessPoolExecutor):
+        def map(self, *arguments, **options):
+            raise futures.process.BrokenProcessPool(told)
+
+    monkeypatch.setattr(futures, "ProcessPoolExecutor", Broken)
+    with pytest.raises(futures.process.BrokenProcessPool, match="^a worker process ended before it returned its results$"):
+        ordered_map(_no_start, (), _environment_of, ["PATH"], 1)
 
 
 def test_the_pool_has_no_more_processes_than_points(world, monkeypatch):

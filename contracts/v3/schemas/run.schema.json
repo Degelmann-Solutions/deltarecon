@@ -103,7 +103,7 @@
       }
     },
     "run_response_error": {
-      "description": "The engine accepted the request and could not restore or read the state it names.",
+      "description": "The engine accepted the request and could not restore, read, or calculate the state it names.",
       "type": "object",
       "additionalProperties": false,
       "required": [

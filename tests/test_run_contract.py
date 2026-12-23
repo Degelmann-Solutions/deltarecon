@@ -36,10 +36,10 @@ from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageErr
 
 from conftest import (CLONE, CLONE_NAME, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
-                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, change, cli,
+                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, breaking_off, change, cli,
                       clone_state, commit, committed, deviation_rows, edit_file, expected_deviations,
-                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, set_back_deep, stored,
-                      stub_regression, stub_release, stub_request, text, throwaway, with_columns, with_manifest,
+                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, set_back_deep, store,
+                      stored, stub_regression, stub_release, stub_request, text, throwaway, with_columns, with_manifest,
                       model_request, without_volatile, written_under)
 
 CORE_MODULES = ["errors", "documents", "export", "changes", "run", "compare", "signature", "replay", "regression",
@@ -626,6 +626,8 @@ def assert_error_run(world: Path, result, code: str, folder: str = "run") -> dic
     assert [d["code"] for d in response["diagnostics"]] == [code]
     for member in ("stage", "run_id", "release", "changes", "selection"):
         assert response[member] == request[member]
+    assert response.get("target") == request.get("target")
+    assert response["domain_reference"] == {"id": "liability_cashflow", "version": "3"}
     assert "failed_model_points" not in response and "export" not in response
     record = stored(path / "run-record.json")
     assert record["outcome"] == "error" and roles(record["outputs"]) == {"response": "response.json"}
@@ -733,6 +735,134 @@ def test_a_rejection_and_a_usage_error_of_the_engine_keep_their_meaning(world):
     assert sorted(p.name for p in (world / "usage").iterdir()) == ["request.json"]
 
 
+class ProjectionBreaks(ScratchEngine):
+    """Raises ``error`` while it projects the state through ``method``: in ``project`` for the second model point,
+    in ``project_many`` and ``project_target`` at the call or, with ``read``, after the first outcome was read."""
+
+    def __init__(self, method: str, read: bool = False, error=OSError):
+        super().__init__("projection", error)
+        self.method, self.read = method, read
+
+    @contextmanager
+    def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        with super().open(stage, release, enabled, manifest_dir, repositories, hold) as session:
+            project = session.project
+
+            def at_the_second(model_point_id):
+                if model_point_id != "MP-A":
+                    self.fail("projection", repositories)
+                return project(model_point_id)
+
+            def at_the_call(model_point_ids, *target):
+                self.fail("projection", repositories)
+
+            def while_read(model_point_ids, *target):
+                yield project(model_point_ids[0])
+                self.fail("projection", repositories)
+
+            setattr(session, self.method, at_the_second if self.method == "project" else
+                    while_read if self.read else at_the_call)
+            yield session
+
+
+# Each way a session projects a state: point by point, the selection at once, and a target, the last two also with
+# their outcomes read one by one.
+PROJECTIONS = [("project", False), ("project_many", False), ("project_many", True), ("project_target", False),
+               ("project_target", True)]
+each_projection = pytest.mark.parametrize("method, read", PROJECTIONS, ids=[
+    method + (" read one by one" if read else "") for method, read in PROJECTIONS])
+
+
+def projected_by(world: Path, method: str) -> dict:
+    """The stub request that makes a session project through ``method``."""
+    return stub_request(world, **({"target": {"quantities": ["Anzahl Verträge"]}} if method == "project_target" else {}))
+
+
+@each_projection
+def test_an_engine_that_raises_while_it_projects_the_state_ends_with_the_outcome_error(world, method, read):
+    result, _ = run_stub(world, projected_by(world, method), ProjectionBreaks(method, read))
+    # The kind of error and the last line of its message; no folder of this machine.
+    assert assert_error_run(world, result, "state_not_calculated") == {
+        "code": "state_not_calculated",
+        "message": "OSError: cannot read <scratch>/rel/points.csv beside <repositories>/rel/params.csv"}
+    # The inventory was read before the state was projected, so the record holds it.
+    assert [p["name"] for p in stored(world / "run" / "run-record.json")["parameters"]] == ["label", "rate"]
+
+
+def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world):
+    class ClosingFails(ProjectionBreaks):
+        @contextmanager
+        def open(self, *arguments):
+            with super().open(*arguments) as session:
+                try:
+                    yield session
+                finally:
+                    raise PermissionError("the scratch folder is in use")
+
+    result, _ = run_stub(world, engine=ClosingFails("project", error=lambda message: ValueError("no rate for age 37")))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == "ValueError: no rate for age 37"
+
+
+def test_the_command_reports_a_run_whose_projection_broke_off(world, monkeypatch, capsys):
+    path = store(world, stub_request(world))
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine",
+                        lambda: ProjectionBreaks("project", error=lambda message: ValueError("no rate for age 37")))
+    assert main(["run", str(path), "--repositories", str(world)]) == 1
+    output = capsys.readouterr()
+    assert "outcome: error" in output.out and output.err == ""
+    assert "state_not_calculated: ValueError: no rate for age 37" in output.out
+
+
+@each_projection
+def test_a_rejection_and_a_usage_error_while_the_state_is_projected_keep_their_meaning(world, method, read,
+                                                                                       monkeypatch, capsys):
+    request = projected_by(world, method)
+    rejecting = ProjectionBreaks(method, read, lambda message: Rejection("invalid_manifest", message))
+    result, _ = run_stub(world, request, rejecting)
+    assert result.outcome == "rejected" and result.response["diagnostics"][0]["code"] == "invalid_manifest"
+    assert stored(world / "run" / "run-record.json")["parameters"] == []
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks(method, read, UsageError))
+    path = store(world, request, "usage")
+    assert main(["run", str(path), "--repositories", str(world)]) == 2
+    assert capsys.readouterr().err.startswith("error: first line")
+    assert sorted(p.name for p in path.parent.iterdir()) == ["request.json"]
+
+
+def answered(method: str, answer):
+    """The stub engine whose session gives ``answer(outcomes)`` in the place of the outcomes of ``method``."""
+    class Answering(StubEngine):
+        @contextmanager
+        def open(self, *arguments):
+            with super().open(*arguments) as session:
+                outcomes = session.project_target if method == "project_target" else (
+                    lambda model_point_ids: [session.project(point) for point in model_point_ids])
+                setattr(session, method, lambda *arguments: answer(outcomes(*arguments)))
+                yield session
+    return Answering()
+
+
+@pytest.mark.parametrize("method", ["project_many", "project_target"])
+def test_an_answer_that_is_no_list_of_outcomes_is_an_error_and_a_list_of_another_length_stops_the_run(world, method):
+    request = projected_by(world, method)
+    result, _ = run_stub(world, request, answered(method, lambda outcomes: None))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == \
+        "TypeError: 'NoneType' object is not iterable"
+    # A failure of no model point: ``failed`` has to name one, so the call that raises it breaks the run off.
+    result, _ = run_stub(world, request, ProjectionBreaks(method, error=ModelPointFailure), folder="unnamed")
+    assert assert_error_run(world, result, "state_not_calculated", folder="unnamed")["message"].startswith(
+        "ModelPointFailure: cannot read <scratch>")
+    # As the outcome of its model point it fails that point.
+    result, _ = run_stub(world, request, folder="named", engine=answered(
+        method, lambda outcomes: outcomes[:3] + [ModelPointFailure("no lapse rate")]))
+    assert result.outcome == "failed"
+    assert result.response["failed_model_points"] == [{"model_point_id": "MP-D", "message": "no lapse rate"}]
+    for count, answer in ((3, lambda outcomes: outcomes[:3]), (5, lambda outcomes: outcomes + outcomes[:1])):
+        folder = f"count-{count}"
+        with pytest.raises(RuntimeError, match=f"^the engine returns {count} outcomes for 4 model points$"):
+            run_stub(world, request, answered(method, answer), folder=folder)
+        assert sorted(p.name for p in (world / folder).iterdir()) == ["request.json"]
+
+
 def test_a_model_point_failure_stays_failed_and_an_error_of_the_core_stops_the_run(world, monkeypatch):
     monkeypatch.setattr(StubSession, "project", lambda self, model_point_id: (_ for _ in ()).throw(
         ModelPointFailure("no lapse rate")))
@@ -784,16 +914,33 @@ def test_a_run_whose_engine_raised_is_reproduced_with_another_scratch_folder(wor
         "reproduced_exactly"
 
 
+def test_a_run_whose_projection_broke_off_is_replayed_by_its_response(world, monkeypatch, capsys):
+    run_stub(world, engine=ProjectionBreaks("project"))
+    folder = world / "run"
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks("project"))
+    assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 0
+    assert "replay: reproduced_exactly" in capsys.readouterr().out
+    assert (folder / "replay" / "response.json").read_bytes() == (folder / "response.json").read_bytes()
+    # The same error while the state is read, another error, and no error write another response.
+    for engine in (ScratchEngine("parameters"), ProjectionBreaks("project", error=ValueError), StubEngine()):
+        remove_replay(folder)
+        assert replay(folder / "run-record.json", engine, repositories=world).outcome == "not_reproduced"
+
+
 class ReadError(Exception):
     """The kind of error of the example ``state-not-readable``."""
+
+
+class RuleError(Exception):
+    """The kind of error of the example ``state-not-calculated``."""
 
 
 class AnyRelease(StubEngine):
     """Restores the stub folder ``rel`` for any release identity, as the examples name opaque ones."""
 
-    def __init__(self, points: str | None = None, raises: bool = False):
+    def __init__(self, points: str | None = None, raises: bool = False, breaks_off: bool = False):
         super().__init__()
-        self.points, self.raises = points, raises
+        self.points, self.raises, self.breaks_off = points, raises, breaks_off
 
     def _folder(self, release, repositories) -> Path:
         folder = Path(repositories) / "rel"
@@ -807,18 +954,23 @@ class AnyRelease(StubEngine):
             if self.raises:
                 raise ReadError(f"the table {scratch}/tables/lapse_table.csv has no column policy_year")
             with super().open(stage, release, enabled, manifest_dir, repositories, hold) as session:
+                if self.breaks_off:
+                    session.project = breaking_off(session, RuleError(
+                        f"the rule {scratch}/rules/lapse_rate.txt uses a name that the state does not define"))
                 yield session
 
 
-@pytest.mark.parametrize("case, engine", [
-    ("no-model-point", lambda: AnyRelease("id,first,last,base\n")),
-    ("invalid-model-point-id", lambda: AnyRelease(POINTS + ",0,0,1\n")),
-    ("state-not-readable", lambda: AnyRelease(raises=True)),
+@pytest.mark.parametrize("case, engine, version", [
+    ("no-model-point", lambda: AnyRelease("id,first,last,base\n"), "3.0"),
+    ("invalid-model-point-id", lambda: AnyRelease(POINTS + ",0,0,1\n"), "3.0"),
+    ("state-not-readable", lambda: AnyRelease(raises=True), "3.0"),
+    ("state-not-calculated", lambda: AnyRelease(breaks_off=True), "3.7"),
 ])
-def test_the_error_examples_of_the_pack_are_written_by_the_core(world, case, engine):
+def test_the_error_examples_of_the_pack_are_written_by_the_core(world, case, engine, version):
     example = ROOT / "contracts" / "v3" / "examples" / "negative" / case
     shutil.copyfile(example / "request.json", world / "run" / "request.json")
-    with written_under("3.0"):  # the examples are 3.0 documents
+    assert stored(example / "request.json")["contract_version"] == version
+    with written_under(version):
         result = run_request(world / "run" / "request.json", engine(), repositories=world)
     assert result.outcome == "error"
     assert (world / "run" / "response.json").read_bytes() == (example / "response.json").read_bytes()
@@ -1301,6 +1453,21 @@ def test_a_repeated_run_that_does_not_succeed_is_not_reproduced(world, monkeypat
     assert compared["outcome"] == "rejected" and compared["diagnostics"][0]["code"] == "model_point_failed"
 
 
+def test_a_repeated_run_that_breaks_off_is_not_reproduced(world, monkeypatch, capsys):
+    """As for a repeated run whose state cannot be opened; under 3.6 the command ended with the engine's error."""
+    recorded_run(world)
+    folder = world / "run"
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks("project"))
+    assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 1
+    output = capsys.readouterr().out
+    assert "replay: not_reproduced" in output and "comparison: rejected" in output
+    assert "state_not_calculated" in output
+    assert stored(folder / "replay-record.json")["outcome"] == "not_reproduced"
+    assert stored(folder / "replay" / "response.json")["outcome"] == "error"
+    (diagnostic,) = stored(folder / "replay-compare.result.json")["diagnostics"]
+    assert diagnostic["code"] == "state_not_calculated"
+
+
 def test_not_reproduced_replay_prints_the_coordinates_and_exits_non_zero(world, monkeypatch, capsys):
     recorded_run(world)
     folder = world / "run"
@@ -1500,6 +1667,17 @@ def test_regression_whose_run_does_not_succeed_compares_nothing_and_keeps_the_ru
     recorded_run(world)
     done = stub_regression(world, stub_release(world, "rel-new", POINTS.replace("MP-B,0,2,2", "MP-B,0,2,raise")))
     assert done.run.outcome == "failed" and done.comparison is None and not done.no_deviation
+    out = world / "out"
+    assert sorted(p.name for p in out.iterdir()) == ["recorded", "run"]
+    assert sorted(p.name for p in (out / "run").iterdir()) == ["request.json", "response.json", "run-record.json"]
+    assert_documents_valid(out / "run")
+
+
+def test_regression_whose_run_breaks_off_compares_nothing_and_keeps_the_run(world):
+    recorded_run(world)
+    done = stub_regression(world, stub_release(world, "rel-new"), ProjectionBreaks("project"))
+    assert done.run.outcome == "error" and done.comparison is None and not done.no_deviation
+    assert [d["code"] for d in done.run.response["diagnostics"]] == ["state_not_calculated"]
     out = world / "out"
     assert sorted(p.name for p in out.iterdir()) == ["recorded", "run"]
     assert sorted(p.name for p in (out / "run").iterdir()) == ["request.json", "response.json", "run-record.json"]
