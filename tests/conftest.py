@@ -726,6 +726,34 @@ def _interrupt_and_wait(item: int) -> None:
     time.sleep(60)
 
 
+def _deaf(item: int) -> None:
+    """A call that does not see Ctrl+C, as a long one of a native library; it takes a minute."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    print("item", item, flush=True)
+    time.sleep(60)
+
+
+def _leaves_a_thread(item: int) -> None:
+    """The first call leaves a thread behind for which its worker waits before it ends, a minute."""
+    if item == 0:
+        threading.Thread(target=time.sleep, args=(60,)).start()
+        print("item", item, flush=True)
+
+
+def _killed_while_sending() -> None:
+    """The start of a worker that the system kills when it has sent a part of a large result."""
+    from multiprocessing.connection import Connection
+    plain = Connection._send
+
+    def send(self, buffer, *arguments):
+        if len(buffer) < 100_000:
+            return plain(self, buffer, *arguments)
+        plain(self, buffer[:50_000], *arguments)
+        print("killed", flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+    Connection._send = send
+
+
 def _interrupt_the_command(item: tuple[int, str]) -> None:
     """The first call sends Ctrl+C to the command alone, as ``kill`` does; each leaves a file at its end."""
     command, file = item

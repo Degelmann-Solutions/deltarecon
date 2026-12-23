@@ -27,6 +27,7 @@ import os
 import pickle
 import re
 import sys
+import threading
 from typing import Callable, Iterable, Sequence
 
 from . import interruption
@@ -139,6 +140,21 @@ def _part_called(call: Callable, items: Sequence) -> list[bytes]:
     return [_called(call, item) for item in items]
 
 
+def _shut_down(executor) -> None:
+    """End the pool and its processes. A worker in a long call of a native library does not see Ctrl+C, so a second
+    one kills the workers that are left."""
+    # Not with ``executor.kill_workers``: it waits for a lock that the pool holds while a worker does not end.
+    processes = list(executor._processes.values())
+    ending = threading.Thread(target=executor.shutdown, kwargs={"cancel_futures": True}, daemon=True)
+    ending.start()
+    while ending.is_alive() and not interruption.repeated():
+        ending.join(0.1)
+    if ending.is_alive():
+        for process in processes:
+            process.kill()
+        ending.join(1)  # and no longer: after a worker that died while it sent a result the pool does not end
+
+
 def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, items: Iterable, workers: int,
                 preload: Sequence[str] = ()) -> list:
     """``call(item)`` for every item, in the order of ``items`` whatever order the workers finish in.
@@ -154,10 +170,11 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     command, and arrives as such an error. A worker that ends before it returns its results breaks
     the pool, which raises ``BrokenProcessPool`` with one text, whichever Python has for it. One that
     is killed while it sends a result, a matter of milliseconds, leaves a part of it behind, and
-    Python's pool waits for the rest without end.
+    Python's pool waits for the rest until Ctrl+C is pressed a third time.
 
     Ctrl+C interrupts the calls that run in the workers, no further one starts, and the function
-    raises ``KeyboardInterrupt`` when the workers have ended.
+    raises ``KeyboardInterrupt`` when the workers have ended. Pressed again, it kills the workers that
+    still run, for example in a long call of a native library.
     """
     from concurrent.futures import ProcessPoolExecutor, wait
     from concurrent.futures.process import BrokenProcessPool
@@ -186,7 +203,7 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
             except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
                 raise BrokenProcessPool("a worker process ended before it returned its results") from broken
             finally:
-                executor.shutdown(wait=True, cancel_futures=True)
+                _shut_down(executor)
                 interruption.check()
     finally:
         for name, value in former.items():

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 from concurrent import futures
-from contextlib import nullcontext, suppress
+from contextlib import contextmanager, nullcontext, suppress
 
 import pytest
 
@@ -89,7 +89,7 @@ def test_an_interruption_stays_noted_until_the_command_ends_and_not_for_the_next
         lose_an_interruption()
         assert is_noted() and is_noted()
     assert not is_noted()
-    monkeypatch.setattr(interruption, "_noted", True)  # a second one arrived before the first command had forgotten it
+    monkeypatch.setattr(interruption, "_noted", 1)  # a second one arrived before the first command had forgotten it
     with at_a_terminal():
         assert not is_noted()
 
@@ -145,7 +145,7 @@ def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, int
     class Interrupted(futures.ProcessPoolExecutor):
         def submit(self, *arguments):
             submitted.append(super().submit(*arguments))
-            if interrupted_in == "submit":
+            if interrupted_in == "submit" and len(submitted) == 1:
                 signal.raise_signal(signal.SIGINT)
             return submitted[-1]
 
@@ -176,21 +176,32 @@ def test_an_interruption_of_the_command_alone_starts_no_further_part_of_the_poin
     assert 0 < len(list(tmp_path.iterdir())) < 8 and not multiprocessing.active_children()
 
 
-def run_interrupted_worker(start: str, call: str, handler) -> tuple[int, str, str]:
-    """Four calls in a worker of a process with ``handler`` for Ctrl+C: its status, its output and its errors."""
-    code = ("import sys; sys.path[:0] = sys.argv[1:]\n"
+@contextmanager
+def a_worker(start: str, call: str, handler=signal.default_int_handler):
+    """A process with ``handler`` for Ctrl+C, and in a group of its own, that has a worker do four calls and prints
+    how many workers are left after that."""
+    code = ("import multiprocessing, sys; sys.path[:0] = sys.argv[1:]\n"
             f"from conftest import {start}, {call}\n"
             "from degelmann.deltarecon.workers import ordered_map\n"
-            f"ordered_map({start}, (), {call}, range(4), 1)\n"
-            "print('a result')\n")
+            "try:\n"
+            f"    ordered_map({start}, (), {call}, range(4), 1)\n"
+            "    print('a result')\n"
+            "finally:\n"
+            "    print(len(multiprocessing.active_children()), 'workers left')\n")
     process = subprocess.Popen([sys.executable, "-c", code, str(ROOT / "tests"), str(ROOT)], cwd=ROOT, text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                                preexec_fn=lambda: signal.signal(signal.SIGINT, handler))
     try:
-        out, err = process.communicate(timeout=15)
+        yield process
     finally:
         with suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)  # the command and its workers, if they still wait
+
+
+def run_interrupted_worker(start: str, call: str, handler) -> tuple[int, str, str]:
+    """The status, the output and the errors of the process of :func:`a_worker`, which its worker interrupts."""
+    with a_worker(start, call, handler) as process:
+        out, err = process.communicate(timeout=15)
     return process.returncode, out, err
 
 
@@ -204,11 +215,32 @@ def test_an_interrupted_worker_ends_its_call_and_its_message_and_starts_no_furth
     Interrupted between two parts of a message, it left the command waiting for the second one."""
     status, out, err = run_interrupted_worker(start, call, signal.default_int_handler)
     assert status == -signal.SIGINT and err.rstrip().endswith("KeyboardInterrupt"), err
-    assert out == printed and "Exception in initializer" not in err  # what the pool prints of a worker it lost
+    assert out == printed + "0 workers left\n"
+    assert "Exception in initializer" not in err  # what the pool prints of a worker it lost
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
 def test_a_worker_of_a_command_that_ignores_ctrl_c_ignores_it_as_well():
     """A script starts a command in the background so; Ctrl+C is then meant for the command in front."""
     status, out, err = run_interrupted_worker("_interrupt_the_sending", "_first_large", signal.SIG_IGN)
-    assert status == 0 and out.endswith("item 3\na result\n"), err
+    assert status == 0 and out.endswith("item 3\na result\n0 workers left\n"), err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+@pytest.mark.parametrize("start, call, printed, presses", [
+    ("_no_start", "_deaf", "item 0\n", 2), ("_no_start", "_leaves_a_thread", "item 0\n", 2),
+    ("_killed_while_sending", "_first_large", "item 0\nkilled\n", 3)],
+    ids=["that does not see the signal", "that does not end after its calls", "that was killed while it sent a result"])
+def test_ctrl_c_pressed_again_ends_a_command_that_waits_for_a_worker(start, call, printed, presses):
+    """The first one waits for the calls that run, the second kills their workers. For the rest of a result that a
+    dead worker began to send, Python waits once more when the command ends, and a third one ends that."""
+    with a_worker(start, call) as process:
+        assert "".join(process.stdout.readline() for _ in printed.splitlines()) == printed
+        pressed = 0
+        while process.poll() is None and pressed < 5:
+            os.killpg(process.pid, signal.SIGINT)
+            pressed += 1
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=0.5 if pressed == 1 else 3)
+        assert process.returncode == -signal.SIGINT and pressed == presses
+        assert process.stdout.read() == "0 workers left\n"

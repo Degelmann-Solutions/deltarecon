@@ -9,7 +9,8 @@ an export.
 
 The pool of worker processes holds locks and starts processes, and an exception at any place in its code
 would leave a lock held, for which the command would wait for ever, or a process nobody ends. So the
-signal raises nothing there (:func:`held`); the command asks for it while it waits for the results.
+signal raises nothing there (:func:`held`); the command asks for it while it waits for the results, and
+for a second one (:func:`repeated`) while it waits for workers that may not see the signal.
 
 A worker process receives the signal as well. Raised while the worker takes an item or sends a result,
 the exception would leave a part of a message behind, and the command would wait for the rest for ever.
@@ -24,13 +25,13 @@ import threading
 from contextlib import contextmanager
 from typing import Callable
 
-_noted = False  # the signal has arrived
+_noted = 0  # how often the signal has arrived
 _raises = True  # it raises where it arrives: in the command but while its pool works, in a worker while a call runs
 
 
 def _note(signal_number, frame) -> None:
     global _noted
-    _noted = True
+    _noted += 1
     if _raises:
         raise KeyboardInterrupt
 
@@ -49,13 +50,13 @@ def noted():
     if not _at_hand():
         yield
         return
-    _noted = False
+    _noted = 0
     signal.signal(signal.SIGINT, _note)
     try:
         yield
     finally:
         signal.signal(signal.SIGINT, signal.default_int_handler)
-        _noted = False
+        _noted = 0
 
 
 @contextmanager
@@ -74,6 +75,11 @@ def check() -> None:
     """Raise ``KeyboardInterrupt`` when Ctrl+C has arrived, wherever it was lost."""
     if _noted:
         raise KeyboardInterrupt
+
+
+def repeated() -> bool:
+    """Whether Ctrl+C has arrived more than once: the user does not wait for an orderly end."""
+    return _noted > 1
 
 
 def start_worker(start: Callable, *arguments) -> None:
