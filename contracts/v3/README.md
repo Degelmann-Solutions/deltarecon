@@ -220,18 +220,19 @@ every run with that outcome:
   [Diagnostics](#diagnostics). Its message follows the rule of the message of
   `state_not_readable`, whose definition is unchanged; an error while the engine
   closes the state after the calculation gives `state_not_readable`, as before.
-- The rule of that message says what it promises: the message names neither of the
-  two folders, any other path stands as the error words it, and a character that
-  UTF-8 cannot encode is written as its escape. Up to 3.6 it promised a message
-  without a path of one machine.
+- The rule of that message says what it promises: an absolute path of one of the
+  two folders does not stand in it, any other path stands as the error words it,
+  and a character that UTF-8 cannot encode is written as its escape. Up to 3.6 it
+  promised a message without a path of one machine.
 - The rules of the walk, the search, and the isolation are unchanged and cover such
   a run as every one that ends `error`: a state is the finding `state_did_not_run`,
   and the next state that runs carries its revision; a subset of elements fails in
   the core. So is the replay criterion: a succeeded run whose repetition ends so is
   not reproduced.
 - An error can pass, so the same inputs give the same walk, search, or isolation
-  result, byte for byte, when every run ends as it did. Up to 3.6 `localise.md`
-  named no such condition.
+  result, byte for byte, when every run ends as it did, and the switch
+  `reuse_walk` changes no value when every run of the walk ended as it would end
+  again. Up to 3.6 `localise.md` named no such condition.
 - The example
   [negative/state-not-calculated/](examples/negative/state-not-calculated/). The
   row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the

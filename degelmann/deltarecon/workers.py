@@ -94,7 +94,7 @@ def _arrived(pickled: bytes, kind: str, text: str) -> Exception:
     which would end the parent."""
     try:
         error = pickle.loads(pickled)
-        if isinstance(error, Exception):
+        if isinstance(error, Exception) and type(error).__name__ == kind:
             error.__cause__ = RuntimeError()  # the pool puts the traceback of the worker there: the text may name it
             if error_text(error) != text:  # its class words the text from its argument and has worded it anew
                 error.args = (text,)

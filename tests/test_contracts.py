@@ -1059,8 +1059,12 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
                   "The message of `state_not_readable` and of `state_not_calculated` is the kind of error and the last "
                   "line of its own message",
                   "a character that UTF-8 cannot encode is written as its escape, such as `\\udce9`",
-                  "So the message names neither folder, and a repeated run that ends with the same error writes the same "
-                  "message. Any other path stands as the error words it.",
+                  "Where it names, by an absolute path, the folder the state was restored to or the folder that holds "
+                  "what the engine restores a release from, these folders are written as `<scratch>` and "
+                  "`<repositories>`",
+                  "So a repeated run that ends with the same error writes the same message, also with other folders, as "
+                  "long as an absolute path names them. Any other path, a relative one included, stands as the error "
+                  "words it.",
                   "A model point the engine reports as one it cannot calculate still gives `failed`, and a request the "
                   "engine does not accept still gives `rejected`.",
                   "or whose calculation breaks off with any other error, also one that arises at a single model point",
@@ -1075,6 +1079,9 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
                                "run ends as it did"), ("search result", ", when every run ends as it did"),
                               ("isolation result", ", when every run ends as it did")):
         assert f"give the same {result}, byte for byte{condition}" in localise, result
+    assert "The switch changes no value when every run of the walk ended as it would end again." in localise
+    assert ("An error can pass, see [run.md](run.md#error-outcome): a state that ended with `error` in the walk is taken "
+            "as it ended, also when a run of the search would succeed.") in localise
     assert set(re.findall(r"^\| `(\w+)` \|", run_text.split("\n## Error outcome\n")[1].split("\n## ")[0], re.MULTILINE)
                ) == {"no_model_point", "invalid_model_point_id", "state_not_readable", "state_not_calculated"}
     for row in ("| `state_not_readable` | The engine has accepted the request and cannot restore or read the state. "
@@ -1108,10 +1115,12 @@ def test_readme_states_the_changes_from_3_6():
                   "Such an error decides the outcome also when a model point has failed before it",
                   "The diagnostic `state_not_calculated` of such a run",
                   "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged;",
-                  "The rule of that message says what it promises",
+                  "The rule of that message says what it promises: an absolute path of one of the two folders does not "
+                  "stand in it, any other path stands as the error words it",
                   "The rules of the walk, the search, and the isolation are unchanged",
                   "the same inputs give the same walk, search, or isolation result, byte for byte, when every run ends "
-                  "as it did",
+                  "as it did, and the switch `reuse_walk` changes no value when every run of the walk ended as it would "
+                  "end again.",
                   "a succeeded run whose repetition ends so is not reproduced",
                   "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
                   "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",

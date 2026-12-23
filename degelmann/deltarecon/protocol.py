@@ -9,6 +9,7 @@ imported from.
 from __future__ import annotations
 
 import copyreg
+import pickle
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ContextManager, Mapping, Protocol
@@ -32,13 +33,24 @@ def error_text(error: BaseException) -> str:
         return ""
 
 
+def _travels(value) -> bool:
+    """Whether pickle can send ``value`` to another process and rebuild it there."""
+    try:
+        pickle.loads(pickle.dumps(value))
+    except Exception:  # noqa: BLE001  (whatever the class of the value raises)
+        return False
+    return True
+
+
 class _Report(Exception):
     """What an engine reports to the core by an exception of its own kind. It arrives as that kind also when a worker
-    process raises it or returns it, whatever its class takes: it is rebuilt from what it holds, not through
-    ``__init__``, since an exception keeps its text alone."""
+    process raises it or returns it, whatever its class takes and whatever it holds: it is rebuilt, not through
+    ``__init__``, from its arguments, or its text where they cannot travel, and from the attributes that can."""
 
     def __reduce__(self):
-        return copyreg.__newobj__, (type(self), *self.args), vars(self)
+        arguments = self.args if _travels(self.args) else (error_text(self),)
+        attributes = {name: value for name, value in vars(self).items() if _travels(value)}
+        return copyreg.__newobj__, (type(self), *arguments), attributes
 
 
 class Rejection(_Report):

@@ -112,7 +112,8 @@ or read on an engine that does not offer ``stage_classes``, fits when the held k
 other members, and the search result names the member as the present engine gives it;
 an unknown quantity or an empty period range is a usage error. ``--reuse-walk`` (with ``--walk``
 only) takes every state the search needs from the copied walk instead of running it, with the
-same findings; a reused state is no run, and the result and the run record name the switch.
+same findings unless a state of the walk ended with an error that passes; a reused state is no run,
+and the result and the run record name the switch.
 Together with ``--target-only`` it refuses a walk folder with a state that succeeded under contract
 version 1.0 or 2.0 with ``unsupported_version``, since no target view of such a state is a document.
 ``--target-only`` (only with a narrowed target: ``--quantity`` for a proper subset of the

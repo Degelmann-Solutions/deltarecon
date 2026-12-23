@@ -429,11 +429,19 @@ def _caused() -> Exception:
     return error
 
 
+class Renamed(Exception):
+    """An error that pickle rebuilds, with its text, as one of another class, as some libraries have it."""
+
+    def __reduce__(self):
+        return ValueError, self.args
+
+
 class NoRate(ModelPointFailure):
     """A failure of a model point whose class takes more than its text."""
 
     def __init__(self, table: str, age: int):
         super().__init__(f"{table} has no rate for the age {age}")
+        self.age = age
 
 
 class NoHistory(UsageError):
@@ -455,9 +463,8 @@ class Wordless(Exception):
         raise AttributeError("the table has no name")
 
 
-def _with_a_function() -> Exception:
-    """An error that holds a function without a name, as one may hold a cell of a model: pickle refuses it."""
-    error = ValueError("the cell lapse_rate is not defined")
+def _with_a_function(error: Exception) -> Exception:
+    """``error``, which holds a function without a name, as one may hold a cell of a model: pickle refuses it."""
     error.cell = lambda: None
     return error
 
@@ -467,7 +474,8 @@ ERRORS = {
     "crash": lambda: RuntimeError("the projection breaks off"),
     "two-arguments": lambda: TwoArguments("lapse", "policy_year"),
     "worded": lambda: Worded(37),
-    "with-a-function": _with_a_function,
+    "with-a-function": lambda: _with_a_function(ValueError("the cell lapse_rate is not defined")),
+    "renamed": lambda: Renamed("no rate for age 37"),
     "exhausted": lambda: StopIteration("no further period"),
     "no-utf-8": lambda: OSError("cannot read caf\udce9.csv"),  # a file name that is not UTF-8, as Python reads it
     "wordless": Wordless,
@@ -476,8 +484,8 @@ ERRORS = {
     "caused": _caused,
     "without-a-cause": lambda: Caused("no rate for age 37"),
     "panic": _panic,
-    "reject": lambda: Rejection("invalid_manifest", "The change does not apply.", model_point_ids=["MP-C"],
-                                change_ids=["chg-a"]),
+    "reject": lambda: _with_a_function(Rejection("invalid_manifest", "The change does not apply.",
+                                                 model_point_ids=["MP-C"], change_ids=["chg-a"])),
     "usage": lambda: UsageError("the history of the clone is cut off"),
     "usage-two-arguments": lambda: NoHistory("models", "r7"),
     "interrupt": KeyboardInterrupt,
@@ -727,9 +735,15 @@ def _interrupt_the_command(item: tuple[int, str]) -> None:
     Path(file).touch()
 
 
-def _no_rate(how: str) -> NoRate:
+# Failures of a model point that pickle refuses or cannot rebuild: the second as an engine raises one from an error.
+FAILURES = {"of a class of its own": lambda: _with_a_function(NoRate("lapse_table.csv", 37)),
+            "that holds an error": lambda: ModelPointFailure(TwoArguments("lapse", "policy_year"))}
+
+
+def _fails(item: tuple[str, str]) -> ModelPointFailure:
     """Raises a failure of a model point, or returns it as its outcome."""
-    failure = NoRate("lapse_table.csv", 37)
+    kind, how = item
+    failure = FAILURES[kind]()
     if how == "raised":
         raise failure
     return failure

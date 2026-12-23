@@ -203,7 +203,7 @@ class _StateError(Exception):
 
 
 # What ends the command and not the run of a state: Ctrl+C, and a ``sys.exit`` in the command's own process.
-_ENDS_THE_COMMAND = (KeyboardInterrupt, SystemExit)
+ENDS_THE_COMMAND = (KeyboardInterrupt, SystemExit)
 
 
 def _engine(call, *arguments, code: str = "state_not_readable"):
@@ -212,7 +212,7 @@ def _engine(call, *arguments, code: str = "state_not_readable"):
     extension written in Rust raises it when it panics."""
     try:
         return call(*arguments)
-    except (Rejection, UsageError, *_ENDS_THE_COMMAND):
+    except (Rejection, UsageError, *ENDS_THE_COMMAND):
         raise
     except BaseException as error:
         raise _EngineError(error, code) from error
@@ -233,7 +233,7 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
     except BaseException as inside:
         try:
             context.__exit__(type(inside), inside, inside.__traceback__)
-        except _ENDS_THE_COMMAND:
+        except ENDS_THE_COMMAND:
             raise
         except BaseException:  # noqa: BLE001  (the exception of the body is raised below)
             pass
@@ -254,8 +254,8 @@ def _without_the_folder(text: str, folder: str, placeholder: str, rest: str = ""
 def error_message(error: BaseException, repositories: Path) -> str:
     """``<kind>: <last line>`` of an exception, with the scratch and repositories folders as placeholders.
 
-    The message names neither folder, so a repeated run that ends with the same error writes the same text.
-    Only absolute forms of the two folders are replaced; any other path stands as the error words it.
+    So a repeated run that ends with the same error writes the same text, also with other folders. Only absolute
+    forms of the two folders are replaced; any other path, a relative one included, stands as the error words it.
     """
     lines = error_text(error).strip().splitlines()
     text = type(error).__name__ + (f": {lines[-1].strip()}" if lines else "")

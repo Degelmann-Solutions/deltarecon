@@ -458,11 +458,14 @@ and nothing is written. A walk the search refuses, see
 [Check against a walk](#check-against-a-walk), is refused under the switch as
 well, before anything runs.
 
-The switch changes no value. The environment rule, see
-[Same environment](#same-environment), has established before anything runs that
-every state of the walk ran on the request the search would send on the present
-engine. A state of the walk is therefore the run the search would make, and
-reading it instead of running it changes only who ran it.
+The switch changes no value when every run of the walk ended as it would end
+again. The environment rule, see [Same environment](#same-environment), has
+established before anything runs that every state of the walk ran on the request
+the search would send on the present engine. A state of the walk is therefore the
+run the search would make, and reading it instead of running it changes only who
+ran it. An error can pass, see [run.md](run.md#error-outcome): a state that ended
+with `error` in the walk is taken as it ended, also when a run of the search
+would succeed.
 
 A **reused** state is no run of the search. It is read from the copy of the walk
 under `walk/` in the search folder: its request `request.json`, its response,

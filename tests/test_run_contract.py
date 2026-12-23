@@ -966,12 +966,21 @@ def test_a_run_whose_engine_raised_is_reproduced_with_another_scratch_folder(wor
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ScratchEngine("parameters", ValueError))
     assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 1
     assert "replay: not_reproduced" in capsys.readouterr().out
-    # An engine that raises while it resolves a recorded error run leaves it to the repeated run.
+    # An engine that raises while it resolves a recorded error run leaves it to the repeated run, also when what it
+    # raises is no ``Exception``.
+    for error in (OSError, lambda message: ERRORS["panic"]()):
+        shutil.rmtree(world / "run")
+        run_stub(world, engine=ScratchEngine("resolve", error))
+        assert replay(folder / "run-record.json", ScratchEngine("resolve", error), repositories=world).outcome == \
+            "reproduced_exactly"
+    # What ends the command ends it there as well: it is not left to the repeated run, in which the engine panics.
     remove_replay(folder)
-    shutil.rmtree(world / "run")
-    run_stub(world, engine=ScratchEngine("resolve"))
-    assert replay(folder / "run-record.json", ScratchEngine("resolve"), repositories=world).outcome == \
-        "reproduced_exactly"
+    for ends in (KeyboardInterrupt, SystemExit, UsageError):
+        raises = iter([ends])
+        with pytest.raises(ends):
+            replay(folder / "run-record.json", ScratchEngine("resolve", lambda message: next(raises, error)(message)),
+                   repositories=world)
+        assert not (folder / "replay").exists()
 
 
 def test_a_run_whose_projection_broke_off_is_replayed_by_its_response(world, monkeypatch, capsys):

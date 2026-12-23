@@ -330,12 +330,13 @@ to cannot be removed.
 
 - The message of `state_not_readable` and of `state_not_calculated` is the kind of
   error and the last line of its own message, `<kind>: <last line>`; an error with
-  an empty message gives `<kind>` alone. Where it names the folder the state was
-  restored to or the folder that holds what the engine restores a release from,
-  these folders are written as `<scratch>` and `<repositories>`, and a character
-  that UTF-8 cannot encode is written as its escape, such as `\udce9`. So the
-  message names neither folder, and a repeated run that ends with the same error
-  writes the same message. Any other path stands as the error words it.
+  an empty message gives `<kind>` alone. Where it names, by an absolute path, the
+  folder the state was restored to or the folder that holds what the engine
+  restores a release from, these folders are written as `<scratch>` and
+  `<repositories>`, and a character that UTF-8 cannot encode is written as its
+  escape, such as `\udce9`. So a repeated run that ends with the same error writes
+  the same message, also with other folders, as long as an absolute path names
+  them. Any other path, a relative one included, stands as the error words it.
 - A model point the engine reports as one it cannot calculate still gives
   `failed`, and a request the engine does not accept still gives `rejected`.
   `error` is for a state that was accepted and cannot be read, or whose

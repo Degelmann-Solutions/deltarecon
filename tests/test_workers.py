@@ -22,7 +22,7 @@ from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordere
 
 from conftest import (POINTS, ROOT, NoRate, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
                       _stub_start, at_a_terminal, cli, commit, edit_file, model_request, run_stub, stored, text,
-                      throwaway, with_columns, without_volatile, _environment_of, _no_rate, _no_start)
+                      throwaway, with_columns, without_volatile, _environment_of, _fails, _no_start)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -68,6 +68,7 @@ def with_base(world, base: str) -> None:
     ("worded", "error", {"code": "state_not_calculated", "message": "Worded: there is no rate for the age 37"}),
     ("with-a-function", "error", {"code": "state_not_calculated",
                                   "message": "ValueError: the cell lapse_rate is not defined"}),
+    ("renamed", "error", {"code": "state_not_calculated", "message": "Renamed: no rate for age 37"}),
     ("exhausted", "error", {"code": "state_not_calculated", "message": "StopIteration: no further period"}),
     ("no-utf-8", "error", {"code": "state_not_calculated", "message": "OSError: cannot read caf\\udce9.csv"}),
     ("wordless", "error", {"code": "state_not_calculated", "message": "Wordless"}),
@@ -140,18 +141,21 @@ def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(wo
     assert "in _stub_project" in str(raised.value.__cause__)  # the traceback of the worker
 
 
-def test_a_failure_of_a_model_point_arrives_as_one_whatever_its_class_takes():
+@pytest.mark.parametrize("kind, of_class, text, holds", [
+    ("of a class of its own", NoRate, "lapse_table.csv has no rate for the age 37", {"age": 37}),
+    ("that holds an error", ModelPointFailure, "the table lapse has no column policy_year", {})])
+def test_a_failure_of_a_model_point_arrives_as_one_whatever_it_holds(kind, of_class, text, holds):
     """An engine may raise it in the call or return it as the outcome of the point."""
-    text = "lapse_table.csv has no rate for the age 37"
-    with pytest.raises(NoRate, match=f"^{text}$"):
-        ordered_map(_no_start, (), _no_rate, ["raised"], 1)
-    [failure] = ordered_map(_no_start, (), _no_rate, ["returned"], 1)
-    assert type(failure) is NoRate and str(failure) == text
+    with pytest.raises(ModelPointFailure) as raised:
+        ordered_map(_no_start, (), _fails, [(kind, "raised")], 1)
+    [returned] = ordered_map(_no_start, (), _fails, [(kind, "returned")], 1)
+    for failure in (raised.value, returned):
+        assert (type(failure), str(failure), vars(failure)) == (of_class, text, holds)
 
 
 def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
     """Not as the end of a worker, which would hide why the state could not be opened there."""
-    with pytest.raises(FileNotFoundError, match="gone.points.csv"):
+    with pytest.raises(FileNotFoundError, match=r"gone.+points\.csv"):
         ordered_map(_stub_start, (str(tmp_path / "gone"),), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
 
 
