@@ -4,7 +4,12 @@ Python raises ``KeyboardInterrupt`` in the code that runs when the signal arrive
 lose it: Python prints and drops an exception of a callback of the garbage collector, and an engine may
 catch every exception, or turn it into an error of its own, which would end the run of one state and
 not the command. So the command line also notes the signal (:func:`noted`), and the core asks for it
-(:func:`check`) before it has a state projected and before it writes a file.
+(:func:`check`) before it has a state or a further point projected and before it writes a document or
+an export.
+
+The pool of worker processes holds locks and starts processes, and an exception at any place in its code
+would leave a lock held, for which the command would wait for ever, or a process nobody ends. So the
+signal raises nothing there (:func:`held`); the command asks for it while it waits for the results.
 
 A worker process receives the signal as well. Raised while the worker takes an item or sends a result,
 the exception would leave a part of a message behind, and the command would wait for the rest for ever.
@@ -20,7 +25,7 @@ from contextlib import contextmanager
 from typing import Callable
 
 _noted = False  # the signal has arrived
-_raises = True  # it raises where it arrives: always in the command, in a worker while a call runs
+_raises = True  # it raises where it arrives: in the command but while its pool works, in a worker while a call runs
 
 
 def _note(signal_number, frame) -> None:
@@ -44,12 +49,25 @@ def noted():
     if not _at_hand():
         yield
         return
+    _noted = False
     signal.signal(signal.SIGINT, _note)
     try:
         yield
     finally:
         signal.signal(signal.SIGINT, signal.default_int_handler)
         _noted = False
+
+
+@contextmanager
+def held():
+    """While the block runs, Ctrl+C raises in :func:`check` alone."""
+    global _raises
+    with noted():
+        former, _raises = _raises, False
+        try:
+            yield
+        finally:
+            _raises = former
 
 
 def check() -> None:

@@ -206,6 +206,7 @@ from dulwich.objectspec import AmbiguousShortId, parse_commit
 from dulwich.repo import Repo
 
 from .. import changes as changes_contract
+from .. import interruption
 from ..compare import target_window
 from ..elements import REVISION_ELEMENT, subset_contents
 from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, ChangedFile, History, ModelPointFailure, ModelPointTable,
@@ -1029,6 +1030,7 @@ class ReferenceModelSession:
                 outcomes[model_point_id] = failure
         if self._workers <= 1 or len(rows) <= 1 or self._state is None:
             for model_point_id, index in rows.items():
+                interruption.check()  # modelx takes Ctrl+C for an error of a formula, which fails the point before
                 try:
                     outcomes[model_point_id] = getattr(self, projector)(index, *arguments)
                 except ModelPointFailure as failure:

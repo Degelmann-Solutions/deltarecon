@@ -7,6 +7,7 @@ the reference model use one throw-away commit with a point of unknown sex and th
 from __future__ import annotations
 
 import multiprocessing
+import signal
 import subprocess
 import sys
 from concurrent import futures
@@ -20,7 +21,7 @@ from degelmann.deltarecon.run import ModelPointFailure, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
 from conftest import (POINTS, ROOT, NoRate, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
-                      _stub_start, cli, commit, edit_file, model_request, run_stub, stored, text,
+                      _stub_start, at_a_terminal, cli, commit, edit_file, model_request, run_stub, stored, text,
                       throwaway, with_columns, without_volatile, _environment_of, _no_rate, _no_start)
 
 
@@ -159,7 +160,7 @@ def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
     "A child process terminated abruptly, the process pool is not usable anymore"])
 def test_a_broken_pool_has_one_text_whatever_the_moment_python_notices_it(monkeypatch, told):
     class Broken(futures.ProcessPoolExecutor):
-        def map(self, *arguments, **options):
+        def submit(self, *arguments):
             raise futures.process.BrokenProcessPool(told)
 
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Broken)
@@ -181,6 +182,10 @@ def test_the_pool_has_no_more_processes_than_points(world, monkeypatch):
         ("ok", [(0, [2.0, 2.0]), (1, [2.0, 4.0]), (2, [2.0, 6.0])]), ("ok", [(12, [1.5, 19.5]), (13, [1.5, 21.0])])]
     assert sizes == [2] and not multiprocessing.active_children()  # they have ended when the results are there
     assert ordered_map(_stub_start, (folder,), _stub_project, [], 8) == [] and sizes == [2]
+
+
+def test_a_worker_takes_several_points_at_once_and_none_is_lost():
+    assert ordered_map(_no_start, (), str, range(25), 2) == [str(item) for item in range(25)]
 
 
 def test_the_pool_has_no_more_processes_than_python_starts_on_windows(monkeypatch):
@@ -330,3 +335,24 @@ def test_one_worker_projects_in_the_parent_without_a_pool(monkeypatch, unknown_s
     assert [isinstance(outcome, ModelPointFailure) for outcome in outcomes] == [False, False, True]
     assert all(outcomes[:2])
     assert str(outcomes[2]) == f"result_cf raised ValueError: invalid sex in RLV_DE_S.Projection[{index}].sex()"
+
+
+def test_one_worker_projects_no_further_point_once_modelx_took_ctrl_c_for_an_error(monkeypatch, unknown_sex):
+    """modelx catches every exception of a formula, so the interrupted point fails as one it cannot calculate."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel, release_references
+    repositories, revision, ids, _ = unknown_sex
+    projected = []
+
+    def project(index):
+        projected.append(index)
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except KeyboardInterrupt:
+            raise ModelPointFailure("result_cf raised KeyboardInterrupt") from None
+
+    release = {"label": "N", "references": release_references(revision)}
+    with ReferenceModel(workers=1).open("liability_cashflow", release, [], None, repositories) as session:
+        monkeypatch.setattr(session, "_project_index", project)
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            session.project_many(ids)
+    assert len(projected) == 1

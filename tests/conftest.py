@@ -699,6 +699,12 @@ def _interrupt_the_sending() -> None:
     Connection._send = send
 
 
+def _interrupt_the_start() -> None:
+    """The user presses Ctrl+C while this start of a worker runs, which takes a minute."""
+    os.killpg(0, signal.SIGINT)
+    time.sleep(60)
+
+
 def _first_large(item: int) -> bytes:
     """A large result for the first item, a small one for the others."""
     print("item", item, flush=True)
@@ -710,6 +716,15 @@ def _interrupt_and_wait(item: int) -> None:
     print("item", item, flush=True)
     os.killpg(0, signal.SIGINT)
     time.sleep(60)
+
+
+def _interrupt_the_command(item: tuple[int, str]) -> None:
+    """The first call sends Ctrl+C to the command alone, as ``kill`` does; each leaves a file at its end."""
+    command, file = item
+    if file.endswith("0"):
+        os.kill(command, signal.SIGINT)
+    time.sleep(0.3)
+    Path(file).touch()
 
 
 def _no_rate(how: str) -> NoRate:

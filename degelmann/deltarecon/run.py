@@ -327,6 +327,7 @@ def project_selection(session: Session, model_point_ids: list[str]) -> list:
     def one_by_one(model_point_ids: list[str]) -> list:
         outcomes = []
         for model_point_id in model_point_ids:
+            interruption.check()  # the engine may have taken Ctrl+C for a failure of the point before
             try:
                 outcomes.append(session.project(model_point_id))
             except ModelPointFailure as failure:

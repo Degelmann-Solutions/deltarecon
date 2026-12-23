@@ -27,7 +27,6 @@ import os
 import pickle
 import re
 import sys
-from functools import partial
 from typing import Callable, Iterable, Sequence
 
 from . import interruption
@@ -91,11 +90,11 @@ class _Carried(Exception):
 
 def _arrived(pickled: bytes, kind: str, text: str) -> Exception:
     """The exception of a call as its worker raised it, rebuilt in the parent; an error of the same kind and
-    text where its class cannot be rebuilt here, for one that is no ``Exception``, such as a ``SystemExit``,
-    which would end the parent, and for a ``StopIteration``, which would end the iteration over the results."""
+    text where its class cannot be rebuilt here, and for one that is no ``Exception``, such as a ``SystemExit``,
+    which would end the parent."""
     try:
         error = pickle.loads(pickled)
-        if isinstance(error, Exception) and not isinstance(error, StopIteration):
+        if isinstance(error, Exception):
             error.__cause__ = RuntimeError()  # the pool puts the traceback of the worker there: the text may name it
             if error_text(error) != text:  # its class words the text from its argument and has worded it anew
                 error.args = (text,)
@@ -136,6 +135,10 @@ def _called(call: Callable, item) -> bytes:
         raise _Carried(pickled, type(error).__name__, error_text(error)) from error
 
 
+def _part_called(call: Callable, items: Sequence) -> list[bytes]:
+    return [_called(call, item) for item in items]
+
+
 def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, items: Iterable, workers: int,
                 preload: Sequence[str] = ()) -> list:
     """``call(item)`` for every item, in the order of ``items`` whatever order the workers finish in.
@@ -152,9 +155,11 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     the pool, which raises ``BrokenProcessPool`` with one text, whichever Python has for it. One that
     is killed while it sends a result, a matter of milliseconds, leaves a part of it behind, and
     Python's pool waits for the rest without end.
-    Ctrl+C interrupts the calls that run in the workers, and no further one starts.
+
+    Ctrl+C interrupts the calls that run in the workers, no further one starts, and the function
+    raises ``KeyboardInterrupt`` when the workers have ended.
     """
-    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, wait
     from concurrent.futures.process import BrokenProcessPool
     items = list(items)
     if not items:
@@ -162,19 +167,27 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     processes = max(1, min(workers, len(items)))
     if sys.platform == "win32":
         processes = min(processes, WINDOWS_WORKERS)
+    size = max(1, len(items) // (4 * processes))
     former = {name: os.environ.get(name) for name in SINGLE_THREAD}
     os.environ.update(dict.fromkeys(SINGLE_THREAD, "1"))
     try:
-        executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
-                                       initializer=_started, initargs=(start, *start_arguments))
-        try:
-            results = executor.map(partial(_called, call), items, chunksize=max(1, len(items) // (4 * processes)))
-            # Rebuilt here: a result the pool cannot rebuild would break it, as a dead worker does.
-            return [pickle.loads(result) for result in results]
-        except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
-            raise BrokenProcessPool("a worker process ended before it returned its results") from broken
-        finally:
-            executor.shutdown(wait=True, cancel_futures=True)
+        with interruption.held():
+            executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
+                                           initializer=_started, initargs=(start, *start_arguments))
+            try:
+                parts = [executor.submit(_part_called, call, items[i:i + size]) for i in range(0, len(items), size)]
+                results = []
+                while parts:
+                    while not wait(parts[:1], timeout=0.1).done:
+                        interruption.check()
+                    # Rebuilt here: a result the pool cannot rebuild would break it, as a dead worker does.
+                    results += [pickle.loads(result) for result in parts.pop(0).result()]
+                return results
+            except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
+                raise BrokenProcessPool("a worker process ended before it returned its results") from broken
+            finally:
+                executor.shutdown(wait=True, cancel_futures=True)
+                interruption.check()
     finally:
         for name, value in former.items():
             if value is None:
