@@ -37,7 +37,7 @@ rejected with ``unsupported_stage``, and nothing is written.
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
 ``run`` ends with the outcome ``error`` when the engine cannot restore or read the state
-the request names, or when an error that is no failed model point ends its projection; the
+the request names, or when the projection of its model points breaks off with an error; the
 response and the run record are written as for every outcome.
 
 ``replay`` repeats a recorded run in ``replay/`` beside the record, compares the recorded
@@ -231,9 +231,10 @@ is written then.
 ``run``, ``replay``, ``regression``, ``walk``, ``search``, and ``isolate`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
-computes with single-threaded BLAS. The count changes no byte of any document and is not
-recorded. ``request``, ``derive``, ``elements``, ``model-points``, and ``breakdown`` project no
-point and do not read the variable.
+computes with single-threaded BLAS. The count is not recorded, and changes no byte of any
+document as long as no worker process dies and the code of a state does not call ``sys.exit``, which
+ends the run in a worker process and the whole command in the parent. ``request``, ``derive``,
+``elements``, ``model-points``, and ``breakdown`` project no point and do not read the variable.
 
 ``quickstart`` is the guided quick start: it runs ``request``, ``run``, ``regression``, ``derive``
 and ``search`` of the quick start, without ``replay``, on the same two revisions in the new folder

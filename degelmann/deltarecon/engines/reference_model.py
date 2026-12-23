@@ -106,9 +106,11 @@ reads the model with ``mx.read_model``. It computes with single-threaded BLAS (s
 ``workers.ordered_map``). It projects a point by its row and returns the
 periods or the message of its failure; the parent keeps the order of the selection. The
 pool ends with the session call, before the scratch folder is removed. With one worker the
-points are projected in the parent, one after the other. The worker count changes no byte of
-any document and is not recorded. A worker that ends before it returns its results, as one the
-system stops for want of memory, ends the run with the outcome ``error``.
+points are projected in the parent, one after the other. The worker count is not recorded, and
+changes no byte of any document as long as no worker dies and the code of the state does not call
+``sys.exit``: in a worker it ends the run with the outcome ``error``, in the parent the command. A
+worker that ends before it returns its results, as one the system stops for want of memory, ends the
+run with the outcome ``error``; ``workers.ordered_map`` names the one moment at which it does not.
 
 Changes
 -------

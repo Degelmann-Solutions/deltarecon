@@ -7,7 +7,8 @@ module-level functions of the engine, so a worker can import them by name.
 
 The number of workers is ``--workers N``, else the environment variable
 ``DELTARECON_WORKERS``, else the number of processors the process may use. It is never
-written to a document: every worker count gives the same bytes.
+written to a document: every worker count gives the same bytes, as long as no worker dies and
+no call leaves its process through ``sys.exit``.
 
 Each worker computes with single-threaded BLAS: while a pool runs, ``OPENBLAS_NUM_THREADS``,
 ``OMP_NUM_THREADS`` and ``MKL_NUM_THREADS`` are ``1`` in this process's environment, so every
@@ -25,15 +26,17 @@ from __future__ import annotations
 import os
 import pickle
 import re
+import sys
 from functools import partial
 from typing import Callable, Iterable, Sequence
 
 from . import interruption
-from .errors import UsageError
+from .errors import UsageError, error_text
 
 WORKERS_VARIABLE = "DELTARECON_WORKERS"
 _WHOLE = re.compile(r"[0-9]+")
 SINGLE_THREAD = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+WINDOWS_WORKERS = 61  # the most processes Python's pool takes on Windows
 
 
 def whole_number(text: str) -> int | None:
@@ -88,46 +91,67 @@ class _Carried(Exception):
 
 def _arrived(pickled: bytes, kind: str, text: str) -> Exception:
     """The exception of a call as its worker raised it, rebuilt in the parent; an error of the same kind and
-    text where its class cannot be rebuilt here, for a ``SystemExit``, which would end the parent, and for a
-    ``StopIteration``, which would end the iteration over the results."""
+    text where its class cannot be rebuilt here, for one that is no ``Exception``, such as a ``SystemExit``,
+    which would end the parent, and for a ``StopIteration``, which would end the iteration over the results."""
     try:
         error = pickle.loads(pickled)
         if isinstance(error, Exception) and not isinstance(error, StopIteration):
-            if str(error) != text:  # its class words the text from its argument and has worded it anew
+            error.__cause__ = RuntimeError()  # the pool puts the traceback of the worker there: the text may name it
+            if error_text(error) != text:  # its class words the text from its argument and has worded it anew
                 error.args = (text,)
-            return error
+            if error_text(error) == text:
+                return error
     except Exception:  # noqa: BLE001  (whatever the class of the engine raises when it is rebuilt)
         pass
     return type(kind, (RuntimeError,), {})(text)
 
 
-def _called(call: Callable, item):
-    """``call(item)`` in a worker, with an exception in a form that arrives whatever its class is. An
-    interruption passes as it is."""
+_start_error: BaseException | None = None  # what the start of this worker process raised
+
+
+def _started(start: Callable, *arguments) -> None:
+    """``start(*arguments)`` in a new worker. What it raises waits for the first call, which carries it to the
+    parent: raised here, it would end the worker, and the parent would not learn why."""
+    global _start_error
     try:
-        return interruption.interruptible(call, item)
-    except (Exception, SystemExit) as error:
+        interruption.start_worker(start, *arguments)
+    except BaseException as error:
+        _start_error = error
+
+
+def _called(call: Callable, item) -> bytes:
+    """``call(item)`` in a worker, pickled, with an exception of it or of the start in a form that arrives whatever
+    its class is. An interruption passes as it is."""
+    try:
+        if _start_error is not None:
+            raise _start_error
+        return pickle.dumps(interruption.interruptible(call, item))
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
         try:
             pickled = pickle.dumps(error)
         except Exception:  # noqa: BLE001  (an attribute of the exception may hold anything)
             pickled = b""
-        raise _Carried(pickled, type(error).__name__, str(error)) from error
+        raise _Carried(pickled, type(error).__name__, error_text(error)) from error
 
 
 def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, items: Iterable, workers: int,
                 preload: Sequence[str] = ()) -> list:
     """``call(item)`` for every item, in the order of ``items`` whatever order the workers finish in.
 
-    The pool has ``min(workers, len(items))`` processes; each runs ``start(*start_arguments)``
-    once before its first call, with the variables of ``SINGLE_THREAD`` at ``1``. The pool is shut
-    down, its processes ended, and the former values of those variables restored before this
-    function returns or raises.
+    The pool has ``min(workers, len(items))`` processes, on Windows at most ``WINDOWS_WORKERS``;
+    each runs ``start(*start_arguments)`` once before its first call, with the variables of
+    ``SINGLE_THREAD`` at ``1``. The pool is shut down, its processes ended, and the former values of
+    those variables restored before this function returns or raises.
 
-    An exception of a call is raised here with its kind and its text, as ``call`` would raise it in
+    An exception of a call or of ``start`` is raised here with its kind and its text, as it would be in
     this process: the first in the order of ``items``. Where the parent cannot rebuild its class,
     it is a ``RuntimeError`` of that name. A ``sys.exit`` in a call leaves the worker, not the
     command, and arrives as such an error. A worker that ends before it returns its results breaks
-    the pool, which raises ``BrokenProcessPool`` with one text, whatever the moment it is noticed.
+    the pool, which raises ``BrokenProcessPool`` with one text, whichever Python has for it. One that
+    is killed while it sends a result, a matter of milliseconds, leaves a part of it behind, and
+    Python's pool waits for the rest without end.
     Ctrl+C interrupts the calls that run in the workers, and no further one starts.
     """
     from concurrent.futures import ProcessPoolExecutor
@@ -136,13 +160,17 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     if not items:
         return []
     processes = max(1, min(workers, len(items)))
+    if sys.platform == "win32":
+        processes = min(processes, WINDOWS_WORKERS)
     former = {name: os.environ.get(name) for name in SINGLE_THREAD}
     os.environ.update(dict.fromkeys(SINGLE_THREAD, "1"))
     try:
         executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
-                                       initializer=interruption.start_worker, initargs=(start, *start_arguments))
+                                       initializer=_started, initargs=(start, *start_arguments))
         try:
-            return list(executor.map(partial(_called, call), items, chunksize=max(1, len(items) // (4 * processes))))
+            results = executor.map(partial(_called, call), items, chunksize=max(1, len(items) // (4 * processes)))
+            # Rebuilt here: a result the pool cannot rebuild would break it, as a dead worker does.
+            return [pickle.loads(result) for result in results]
         except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
             raise BrokenProcessPool("a worker process ended before it returned its results") from broken
         finally:

@@ -288,7 +288,8 @@ If the engine cannot calculate a selected model point, the run has failed:
 - A failed response carries no export. Results of the model points that did not
   fail are not returned.
 - An engine may stop at the first failing model point or go on to find them all.
-  It names at least one.
+  It names at least one. When it goes on and an error ends the calculation, the
+  outcome is `error`, see [Error outcome](#error-outcome).
 
 ## Error outcome
 
@@ -321,20 +322,31 @@ state the request names, the run ends with the outcome `error`:
 | `no_model_point` | The state holds no model point. A subset selection is checked first: an id the state does not hold gives `unknown_model_point` and a rejection. |
 | `invalid_model_point_id` | The state yields a model point id that the schema of an id forbids: an empty string or one with a control character. It is checked before the export is written. The id cannot be named in `model_point_ids`; the message describes it. |
 | `state_not_readable` | Anything else goes wrong while the engine restores the state, applies the enabled changes, or reads the model points, the parameters, the quantities, or the time basis. |
-| `state_not_calculated` | Since 3.7: the engine has read the state, and something goes wrong while it calculates the selected model points, other than that it cannot calculate one of them: for example, the process that calculates them ends. |
+| `state_not_calculated` | Since 3.7: the engine has read the state, and an error ends the calculation of the selected model points, other than the engine's report that it cannot calculate one of them: for example, the process that calculates them ends. |
+
+An error while the engine closes the state after the calculation gives
+`state_not_readable`, as before 3.7: for example, the folder the state was restored
+to cannot be removed.
 
 - The message of `state_not_readable` and of `state_not_calculated` is the kind of
   error and the last line of its own message, `<kind>: <last line>`; an error with
   an empty message gives `<kind>` alone. Where it names the folder the state was
   restored to or the folder that holds what the engine restores a release from,
-  these folders are written as `<scratch>` and `<repositories>`. So the message
-  holds no path of one machine, and a repeated run of the same state writes the
-  same message.
-- A model point the engine cannot calculate still gives `failed`, and a request
-  the engine does not accept still gives `rejected`. `error` is for a state that
-  was accepted and cannot be read, or whose calculation breaks off with an error.
-  That error decides the outcome also when a model point has failed before it, and
-  the response then names no failed model point.
+  these folders are written as `<scratch>` and `<repositories>`, and a character
+  that UTF-8 cannot encode is written as its escape, such as `\udce9`. So the
+  message names neither folder, and a repeated run that ends with the same error
+  writes the same message. Any other path stands as the error words it.
+- A model point the engine reports as one it cannot calculate still gives
+  `failed`, and a request the engine does not accept still gives `rejected`.
+  `error` is for a state that was accepted and cannot be read, or whose
+  calculation breaks off with any other error, also one that arises at a single
+  model point. That error decides the outcome also when a model point has failed
+  before it, and the response then names no failed model point.
+- An error can pass: for example, the system ends a process for want of memory. A
+  repeated run of the same state can then succeed. A walk, a search, and an
+  isolation repeat no run. Their result names the outcome of every run, and
+  repeated on the same inputs they can give another result; an isolation may have
+  kept an element it could leave out.
 - The example [negative/state-not-calculated/](examples/negative/state-not-calculated/)
   shows a response with the code `state_not_calculated`.
 

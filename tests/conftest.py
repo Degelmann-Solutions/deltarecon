@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import errno
 import hashlib
 import io
 import json
@@ -407,6 +408,53 @@ class Worded(Exception):
         super().__init__(f"there is no rate for the age {age}")
 
 
+class MissingTable(FileNotFoundError):
+    """An error of the system whose class words its text from its argument: its text does not come from ``args``."""
+
+    def __init__(self, table: str, code: int = errno.ENOENT):
+        super().__init__(code, f"the table {table} is missing")
+
+
+class Caused(Exception):
+    """An error whose text names its cause, where it has one. The cause does not travel with it, and the pool gives an
+    error that arrives a cause of its own."""
+
+    def __str__(self):
+        return self.args[0] + (f": {self.__cause__}" if self.__cause__ else "")
+
+
+def _caused() -> Exception:
+    error = Caused("no rate for age 37")
+    error.__cause__ = ValueError("the table is empty")
+    return error
+
+
+class NoRate(ModelPointFailure):
+    """A failure of a model point whose class takes more than its text."""
+
+    def __init__(self, table: str, age: int):
+        super().__init__(f"{table} has no rate for the age {age}")
+
+
+class NoHistory(UsageError):
+    """A usage error whose class takes more than its text."""
+
+    def __init__(self, clone: str, revision: str):
+        super().__init__(f"the clone {clone} holds no history of {revision}")
+
+
+def _panic() -> BaseException:
+    """What an extension written in Rust raises when it panics: no ``Exception``, of a module no import finds."""
+    return type("PanicException", (BaseException,), {"__module__": "pyo3_runtime"})("index out of bounds")
+
+
+class Wordless(Exception):
+    """An error that raises another one when it is asked for its text."""
+
+    def __str__(self):
+        raise AttributeError("the table has no name")
+
+
 def _with_a_function() -> Exception:
     """An error that holds a function without a name, as one may hold a cell of a model: pickle refuses it."""
     error = ValueError("the cell lapse_rate is not defined")
@@ -421,9 +469,17 @@ ERRORS = {
     "worded": lambda: Worded(37),
     "with-a-function": _with_a_function,
     "exhausted": lambda: StopIteration("no further period"),
+    "no-utf-8": lambda: OSError("cannot read caf\udce9.csv"),  # a file name that is not UTF-8, as Python reads it
+    "wordless": Wordless,
+    "several-lines": lambda: Worded("37\nValueError: invalid sex"),
+    "missing-table": lambda: MissingTable("lapse_table.csv"),
+    "caused": _caused,
+    "without-a-cause": lambda: Caused("no rate for age 37"),
+    "panic": _panic,
     "reject": lambda: Rejection("invalid_manifest", "The change does not apply.", model_point_ids=["MP-C"],
                                 change_ids=["chg-a"]),
     "usage": lambda: UsageError("the history of the clone is cut off"),
+    "usage-two-arguments": lambda: NoHistory("models", "r7"),
     "interrupt": KeyboardInterrupt,
 }
 
@@ -656,22 +712,34 @@ def _interrupt_and_wait(item: int) -> None:
     time.sleep(60)
 
 
+def _no_rate(how: str) -> NoRate:
+    """Raises a failure of a model point, or returns it as its outcome."""
+    failure = NoRate("lapse_table.csv", 37)
+    if how == "raised":
+        raise failure
+    return failure
+
+
 def _environment_of(name: str) -> str | None:
     """The value of the variable ``name`` in a worker process."""
     return os.environ.get(name)
 
 
-def _foreign():
-    """Raises an error of a module that only this process holds, as a worker holds the package of an exported model."""
-    module = types.ModuleType("held_by_the_worker_alone")
-    module.Foreign = type("Foreign", (Exception,), {"__module__": module.__name__})
-    sys.modules[module.__name__] = module
-    raise module.Foreign("the parent cannot import this class")
+def _foreign(name: str, base: type) -> type:
+    """A class of a module that only this process holds, as a worker holds the package of an exported model."""
+    module = sys.modules.setdefault("held_by_the_worker_alone", types.ModuleType("held_by_the_worker_alone"))
+    setattr(module, name, type(name, (base,), {"__module__": module.__name__}))
+    return getattr(module, name)
 
 
-# A base of ``points.csv`` for a worker alone: one that ends its process, one that asks to leave it, and an error
-# whose class the parent cannot import.
-IN_A_WORKER = {"die": lambda: os._exit(3), "exit": lambda: sys.exit("no licence"), "foreign": _foreign}
+def _foreign_error():
+    raise _foreign("Foreign", Exception)("the parent cannot import this class")
+
+
+# A base of ``points.csv`` for a worker alone: one that ends its process, one that asks to leave it, and an error and
+# a result whose class the parent cannot import.
+IN_A_WORKER = {"die": lambda: os._exit(3), "exit": lambda: sys.exit("no licence"), "foreign": _foreign_error,
+               "foreign-result": lambda: ("ok", [_foreign("Row", tuple)((0, [1.0, 1.0]))])}
 
 
 def _stub_project(model_point_id: str):
@@ -681,7 +749,7 @@ def _stub_project(model_point_id: str):
     time.sleep(0.05 * (len(ids) - ids.index(model_point_id)))
     base = next(p for p in _stub_session.points if p[0] == model_point_id)[3]
     if base in IN_A_WORKER:
-        IN_A_WORKER[base]()
+        return IN_A_WORKER[base]()
     return worker_outcome(_stub_session.project, model_point_id)
 
 

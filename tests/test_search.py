@@ -890,6 +890,14 @@ def test_a_midpoint_that_does_not_run_is_replaced_by_the_nearest_state_that_runs
         assert {"response.json", "run-record.json"} < files and ("results.csv" in files) == (k != 2), k
 
 
+def test_a_midpoint_is_replaced_by_a_state_below_it_when_the_one_above_breaks_off_as_well(world):
+    build(world)
+    older, newer = record(world, "w0", label="N"), record(world, "w4", label="N+1")
+    result = run_search(world, older, newer, WalkStub(breaking={"w2", "w3"})).result
+    assert [(i["from_state"], i["to_state"]) for i in result["intervals"]] == [(0, 4), (0, 1), (1, 4)]
+    assert [c["revisions"] for c in result["contributions"]] == [["w1"], ["w2", "w3", "w4"]]
+
+
 def test_an_interval_without_an_inner_state_that_runs_is_one_contribution(world):
     build(world)
     line = LINE[:4]

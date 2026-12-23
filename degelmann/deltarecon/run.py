@@ -10,17 +10,17 @@ Order of the request checks: JSON profile, contract version, schema, stage, rele
 references, manifest and patch artifacts, manifest rules, combination rules, the held kinds
 of ``changes.hold``, parameter inventory, selection.
 
-An exception that an engine call raises while the engine resolves the release, restores
-it, or reads the model points, the parameters, the quantities, or the time basis ends the
-run with the outcome ``error`` and the diagnostic ``state_not_readable``; one it raises while
-it projects the state, or while the outcomes of the projection are read, with the diagnostic
-``state_not_calculated``. A :class:`~degelmann.deltarecon.documents.Rejection` and a
-:class:`UsageError` keep their meaning. A state without a model point gives ``no_model_point``,
-an id the schema forbids ``invalid_model_point_id``. A :class:`ModelPointFailure` as the outcome
-of a model point still fails that point, and an error of the core, such as another number of
-outcomes than model points, still stops the procedure. A session may project the
-selection at once through ``project_many``; its outcomes are checked in writer order as
-those of ``project``.
+An exception that an engine call raises while the engine resolves the release, restores it, reads
+the model points, the parameters, the quantities, or the time basis, or closes it after the
+projection ends the run with the outcome ``error`` and the diagnostic ``state_not_readable``; one
+it raises while it projects the state, or while the outcomes of the projection are read, with the
+diagnostic ``state_not_calculated``. A :class:`~degelmann.deltarecon.documents.Rejection` and a
+:class:`UsageError` keep their meaning, and Ctrl+C and ``sys.exit`` end the command. A state without a
+model point gives ``no_model_point``, an id the schema forbids ``invalid_model_point_id``. A
+:class:`ModelPointFailure` as the outcome of a model point still fails that point, and an error of the
+core, such as another number of outcomes than model points, still stops the procedure. A session
+may project the selection at once through ``project_many``; its outcomes are checked in writer order
+as those of ``project``.
 
 Every response that repeats a stage the engine declares, whatever its outcome, names after ``stage``
 the domain reference the engine declares for it, ``domain_reference``; a rejection with
@@ -55,7 +55,7 @@ from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQ
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
-                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError)
+                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError, error_text)
 
 RESPONSE_NAME = "response.json"
 EXPORT_NAME = "results.csv"
@@ -189,8 +189,8 @@ def check_parameters(parameters: list[dict]) -> None:
 class _EngineError(Exception):
     """An exception an engine call raised. The run ends with the outcome ``error`` and the diagnostic ``code``."""
 
-    def __init__(self, error: Exception, code: str):
-        super().__init__(f"{type(error).__name__}: {error}")
+    def __init__(self, error: BaseException, code: str):
+        super().__init__(f"{type(error).__name__}: {error_text(error)}")
         self.error, self.code = error, code
 
 
@@ -202,14 +202,19 @@ class _StateError(Exception):
         self.rejection = Rejection(code, message)
 
 
+# What ends the command and not the run of a state: Ctrl+C, and a ``sys.exit`` in the command's own process.
+_ENDS_THE_COMMAND = (KeyboardInterrupt, SystemExit)
+
+
 def _engine(call, *arguments, code: str = "state_not_readable"):
-    """Call the engine. A rejection and a usage error pass; any other exception is an engine error, which ends
-    the run with the diagnostic ``code``."""
+    """Call the engine. A rejection and a usage error pass, and what ends the command; any other exception is an
+    engine error, which ends the run with the diagnostic ``code``, also one that is no ``Exception``, as an
+    extension written in Rust raises it when it panics."""
     try:
         return call(*arguments)
-    except (Rejection, UsageError):
+    except (Rejection, UsageError, *_ENDS_THE_COMMAND):
         raise
-    except Exception as error:
+    except BaseException as error:
         raise _EngineError(error, code) from error
 
 
@@ -228,28 +233,39 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
     except BaseException as inside:
         try:
             context.__exit__(type(inside), inside, inside.__traceback__)
-        except Exception:  # noqa: BLE001  (the exception of the body is raised below)
+        except _ENDS_THE_COMMAND:
+            raise
+        except BaseException:  # noqa: BLE001  (the exception of the body is raised below)
             pass
         raise
     else:
         _engine(context.__exit__, None, None, None)
 
 
+def _without_the_folder(text: str, folder: str, placeholder: str, rest: str = "") -> str:
+    """``text`` with ``placeholder`` in the place of ``folder`` and of what the pattern ``rest`` matches after it: first
+    as the system writes the folder, then with any separators, as a file error on Windows doubles every backslash."""
+    any_separators = r"[/\\]+".join(re.escape(part) for part in re.split(r"[/\\]+", folder))
+    for pattern in (re.escape(folder), any_separators):
+        text = re.sub(pattern + rest, placeholder, text)
+    return text
+
+
 def error_message(error: BaseException, repositories: Path) -> str:
     """``<kind>: <last line>`` of an exception, with the scratch and repositories folders as placeholders.
 
-    The message names no folder of one machine, so a repeated run writes the same text.
-    Only absolute forms of the two folders are replaced.
+    The message names neither folder, so a repeated run that ends with the same error writes the same text.
+    Only absolute forms of the two folders are replaced; any other path stands as the error words it.
     """
-    lines = str(error).strip().splitlines()
+    lines = error_text(error).strip().splitlines()
     text = type(error).__name__ + (f": {lines[-1].strip()}" if lines else "")
     temporary = {tempfile.gettempdir(), str(Path(tempfile.gettempdir()).resolve())}
     for folder in sorted(temporary, key=len, reverse=True):
-        scratch = re.escape(folder.rstrip("/\\")) + r"[/\\]" + re.escape(SCRATCH_PREFIX) + r"[^/\\\s'\"]*"
-        text = re.sub(scratch, "<scratch>", text)
+        text = _without_the_folder(text, str(Path(folder) / SCRATCH_PREFIX), "<scratch>", r"[^/\\\s'\"]*")
     places = {str(Path(repositories).resolve()), str(Path(repositories).absolute())}
     for folder in sorted(places, key=len, reverse=True):
-        text = text.replace(folder.rstrip("/\\"), "<repositories>")
+        if folder.strip("/"):  # the root of the system has no name
+            text = _without_the_folder(text, folder.rstrip("/\\"), "<repositories>")
     return text
 
 
@@ -377,7 +393,7 @@ def calculate(session: Session, domain: Sequence[str], selected: list[str], avai
                         raise ModelPointFailure(f"The value of {name} in period {period} is not finite.")
         except ModelPointFailure as failure:
             failures.append({"model_point_id": model_point_id,
-                             "message": str(failure) or "The model point could not be calculated."})
+                             "message": error_text(failure) or "The model point could not be calculated."})
             continue
         rows.extend((model_point_id, period, values) for period, values in periods)
         ranges.append({"model_point_id": model_point_id, "first_period": first,

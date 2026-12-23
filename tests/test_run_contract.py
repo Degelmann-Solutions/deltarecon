@@ -32,9 +32,9 @@ from degelmann.deltarecon.compare import COMPARE_SCHEMA
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, StageDeclaration
 from degelmann.deltarecon.regression import read_regression_input, regression
 from degelmann.deltarecon.replay import check_response, replay
-from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageError, run_request
+from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageError, error_message, run_request
 
-from conftest import (CLONE, CLONE_NAME, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
+from conftest import (CLONE, CLONE_NAME, ERRORS, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
                       REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, breaking_off, change, cli,
                       clone_state, commit, committed, deviation_rows, edit_file, expected_deviations,
@@ -785,22 +785,82 @@ def test_an_engine_that_raises_while_it_projects_the_state_ends_with_the_outcome
     assert assert_error_run(world, result, "state_not_calculated") == {
         "code": "state_not_calculated",
         "message": "OSError: cannot read <scratch>/rel/points.csv beside <repositories>/rel/params.csv"}
-    # The inventory was read before the state was projected, so the record holds it.
-    assert [p["name"] for p in stored(world / "run" / "run-record.json")["parameters"]] == ["label", "rate"]
+    # The inventory was read before the state was projected, so the record holds it, as that of a succeeded run.
+    run_stub(world, projected_by(world, method), folder="succeeded")
+    broken_off, succeeded = (stored(world / folder / "run-record.json") for folder in ("run", "succeeded"))
+    assert succeeded["outcome"] == "succeeded" and broken_off["parameters"] == succeeded["parameters"] != []
 
 
-def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world):
-    class ClosingFails(ProjectionBreaks):
-        @contextmanager
-        def open(self, *arguments):
-            with super().open(*arguments) as session:
-                try:
-                    yield session
-                finally:
-                    raise PermissionError("the scratch folder is in use")
+@pytest.mark.parametrize("engine, outcome, message", [
+    (ScratchEngine("enter", lambda message: OSError("no table caf\udce9.csv")), "error", "OSError: no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: OSError("no table caf\udce9.csv")), "error",
+     "OSError: no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: ModelPointFailure("no table caf\udce9.csv")), "failed",
+     "no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: Rejection("invalid_manifest", "no table caf\udce9.csv")), "rejected",
+     "no table caf\\udce9.csv"),
+], ids=["read", "calculated", "failed", "rejected"])
+def test_a_message_writes_a_character_utf_8_cannot_encode_as_its_escape(world, engine, outcome, message):
+    """A text may name a file whose name is not UTF-8; no document can hold that character."""
+    result, _ = run_stub(world, engine=engine)
+    assert_documents_valid(world / "run")
+    response = stored(world / "run" / "response.json")
+    assert response["outcome"] == result.outcome == outcome
+    assert {entry["message"] for entry in response.get("diagnostics") or response["failed_model_points"]} == {message}
 
-    result, _ = run_stub(world, engine=ClosingFails("project", error=lambda message: ValueError("no rate for age 37")))
+
+def test_a_message_names_neither_folder_however_the_error_writes_the_path(monkeypatch, tmp_path):
+    """On Windows the text of a file error doubles every backslash of its path."""
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "C:\\Users\\someone\\Temp")
+    path = f"C:\\Users\\someone\\Temp\\{SCRATCH_PREFIX}ab12\\rel\\points.csv"
+    assert error_message(FileNotFoundError(2, "No such file", path), tmp_path) == \
+        "FileNotFoundError: [Errno 2] No such file: '<scratch>\\\\rel\\\\points.csv'"
+    assert error_message(ValueError(f"cannot read {path}"), tmp_path) == "ValueError: cannot read <scratch>\\rel\\points.csv"
+    assert error_message(ValueError("cannot read " + path.replace("\\", "/")), tmp_path) == \
+        "ValueError: cannot read <scratch>/rel/points.csv"
+    doubled = str(tmp_path).replace("/", "//").replace("\\", "\\\\")
+    assert error_message(ValueError(f"cannot read {doubled}/rel"), tmp_path) == "ValueError: cannot read <repositories>/rel"
+    # The slashes before the path stay, as in every message before contract 3.7.
+    assert error_message(ValueError(f"no repository file://{tmp_path.as_posix()}/rel"), tmp_path) == \
+        "ValueError: no repository file://<repositories>/rel"
+    # A container may hold the clone at the root of its system, which has no name.
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "/")
+    assert error_message(ValueError(f"cannot read /{SCRATCH_PREFIX}ab12/rel beside /rel/params.csv"), Path("/")) == \
+        "ValueError: cannot read <scratch>/rel beside /rel/params.csv"
+
+
+class ClosingFails(ProjectionBreaks):
+    """Raises ``closing`` while a state is closed whose projection broke off."""
+
+    def __init__(self, closing: BaseException):
+        super().__init__("project", error=lambda message: ValueError("no rate for age 37"))
+        self.closing = closing
+
+    @contextmanager
+    def open(self, *arguments):
+        with super().open(*arguments) as session:
+            try:
+                yield session
+            finally:
+                raise self.closing
+
+
+@pytest.mark.parametrize("closing", [PermissionError("the scratch folder is in use"), ERRORS["panic"]()],
+                         ids=["error", "panic"])
+def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world, closing):
+    result, _ = run_stub(world, engine=ClosingFails(closing))
     assert assert_error_run(world, result, "state_not_calculated")["message"] == "ValueError: no rate for age 37"
+
+
+@pytest.mark.parametrize("engine", [
+    ScratchEngine("enter", lambda message: SystemExit("no licence")),
+    ProjectionBreaks("project", error=lambda message: SystemExit("no licence")),
+    ClosingFails(SystemExit("no licence"))], ids=["opened", "projected", "closed"])
+def test_an_engine_that_calls_sys_exit_in_the_process_of_the_command_ends_the_command(world, engine):
+    """In a worker process it ends the run of the state (``tests/test_workers.py``)."""
+    with pytest.raises(SystemExit, match="^no licence$"):
+        run_stub(world, engine=engine)
+    assert sorted(p.name for p in (world / "run").iterdir()) == ["request.json"]
 
 
 def test_the_command_reports_a_run_whose_projection_broke_off(world, monkeypatch, capsys):

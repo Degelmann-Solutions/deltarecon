@@ -205,22 +205,33 @@ and 3.6:
 
 ### Changes from 3.6
 
-Version 3.7 is a minor version. It gives a run whose calculation an error ends the
-outcome `error`, so a walk, a search, and an isolation go on after it:
+Version 3.7 is a minor version. A run whose calculation breaks off with an error
+ends with the outcome `error`, and a walk, a search, and an isolation treat it as
+every run with that outcome:
 
 - The outcome `error`, see [run.md](run.md#error-outcome), also covers an error
   the engine raises while it calculates the selected model points, other than its
   report that it cannot calculate one of them, which gives `failed` as before. Up
-  to 3.6 the outcome was for a state that cannot be restored or read, and the
-  contract named no outcome for such an error.
+  to 3.6 `run.md` named the outcome only for a state that cannot be restored or
+  read, and the contract had no diagnostic for such an error.
+- Such an error decides the outcome also when a model point has failed before it;
+  the response then names no failed model point.
 - The diagnostic `state_not_calculated` of such a run, see
   [Diagnostics](#diagnostics). Its message follows the rule of the message of
-  `state_not_readable`, whose definition is unchanged.
-- The text of the walk, the search, and the isolation is unchanged and covers such
+  `state_not_readable`, whose definition is unchanged; an error while the engine
+  closes the state after the calculation gives `state_not_readable`, as before.
+- The rule of that message says what it promises: the message names neither of the
+  two folders, any other path stands as the error words it, and a character that
+  UTF-8 cannot encode is written as its escape. Up to 3.6 it promised a message
+  without a path of one machine.
+- The rules of the walk, the search, and the isolation are unchanged and cover such
   a run as every one that ends `error`: a state is the finding `state_did_not_run`,
   and the next state that runs carries its revision; a subset of elements fails in
   the core. So is the replay criterion: a succeeded run whose repetition ends so is
   not reproduced.
+- An error can pass, so the same inputs give the same walk, search, or isolation
+  result, byte for byte, when every run ends as it did. Up to 3.6 `localise.md`
+  named no such condition.
 - The example
   [negative/state-not-calculated/](examples/negative/state-not-calculated/). The
   row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the
@@ -1186,7 +1197,7 @@ first broken rule in that order.
 | `no_model_point` | The engine has accepted the request and the state it restored holds no model point. Outcome `error`. |
 | `invalid_model_point_id` | The engine has accepted the request and the state yields a model point id that the schema of an id forbids. Outcome `error`. |
 | `state_not_readable` | The engine has accepted the request and cannot restore or read the state. Outcome `error`. |
-| `state_not_calculated` | The engine has accepted the request and read the state, and an error ends the calculation of the selected model points, other than that it cannot calculate one of them. Outcome `error`. |
+| `state_not_calculated` | The engine has accepted the request and read the state, and an error ends the calculation of the selected model points, other than the engine's report that it cannot calculate one of them. Outcome `error`. |
 | `number_format` | A number in an export cannot be read under the reader grammar of the number format. |
 | `non_finite_value` | A value is not a finite number. |
 | `export_format` | An export or a deviation file violates the CSV profile or has the wrong header, or the rows of a deviation file stand in another order than stated. |

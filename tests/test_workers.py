@@ -6,6 +6,7 @@ the reference model use one throw-away commit with a point of unknown sex and th
 """
 from __future__ import annotations
 
+import multiprocessing
 import subprocess
 import sys
 from concurrent import futures
@@ -18,9 +19,9 @@ from degelmann.deltarecon.replay import replay
 from degelmann.deltarecon.run import ModelPointFailure, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
-from conftest import (POINTS, ROOT, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
-                      _stub_start, cli, commit, edit_file, model_request, run_stub, stored, text, throwaway,
-                      with_columns, without_volatile, _environment_of, _no_start)
+from conftest import (POINTS, ROOT, NoRate, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
+                      _stub_start, cli, commit, edit_file, model_request, run_stub, stored, text,
+                      throwaway, with_columns, without_volatile, _environment_of, _no_rate, _no_start)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -67,6 +68,15 @@ def with_base(world, base: str) -> None:
     ("with-a-function", "error", {"code": "state_not_calculated",
                                   "message": "ValueError: the cell lapse_rate is not defined"}),
     ("exhausted", "error", {"code": "state_not_calculated", "message": "StopIteration: no further period"}),
+    ("no-utf-8", "error", {"code": "state_not_calculated", "message": "OSError: cannot read caf\\udce9.csv"}),
+    ("wordless", "error", {"code": "state_not_calculated", "message": "Wordless"}),
+    ("several-lines", "error", {"code": "state_not_calculated", "message": "Worded: ValueError: invalid sex"}),
+    ("missing-table", "error", {"code": "state_not_calculated",
+                                "message": "MissingTable: [Errno 2] the table lapse_table.csv is missing"}),
+    ("caused", "error", {"code": "state_not_calculated",
+                         "message": "Caused: no rate for age 37: the table is empty"}),
+    ("without-a-cause", "error", {"code": "state_not_calculated", "message": "Caused: no rate for age 37"}),
+    ("panic", "error", {"code": "state_not_calculated", "message": "PanicException: index out of bounds"}),
     ("reject", "rejected", {"code": "invalid_manifest", "message": "The change does not apply.",
                             "model_point_ids": ["MP-C"], "change_ids": ["chg-a"]}),
 ])
@@ -84,10 +94,24 @@ def test_an_error_in_a_worker_ends_the_run_as_in_the_loop(world, monkeypatch, ba
     assert workers.os.environ["OPENBLAS_NUM_THREADS"] == "8"  # restored when the pool raised
 
 
+@pytest.mark.parametrize("second, third", [("raise", "crash"), ("crash", "worded")],
+                         ids=["after a failed point", "before another error"])
+def test_the_first_error_in_the_order_of_the_points_decides_the_outcome(world, second, third):
+    """Also over a point that failed before it, and whichever worker ends first."""
+    (world / "rel" / "points.csv").write_text(POINTS.replace("MP-B,0,2,2", f"MP-B,0,2,{second}").replace(
+        "MP-C,0,0,1e-05", f"MP-C,0,0,{third}"), "utf-8")
+    for folder, engine in (("loop", StubEngine()), ("one", WorkerStub(1)), ("three", WorkerStub(3))):
+        result, _ = run_stub(world, engine=engine, folder=folder)
+        assert result.outcome == "error" and "failed_model_points" not in result.response, folder
+        assert result.response["diagnostics"] == [
+            {"code": "state_not_calculated", "message": "RuntimeError: the projection breaks off"}], folder
+
+
 @pytest.mark.parametrize("base, message", [
     ("die", "BrokenProcessPool: a worker process ended before it returned its results"),
     ("exit", "SystemExit: no licence"),
-    ("foreign", "Foreign: the parent cannot import this class")])
+    ("foreign", "Foreign: the parent cannot import this class"),
+    ("foreign-result", "ModuleNotFoundError: No module named 'held_by_the_worker_alone'")])
 def test_a_worker_that_ends_or_raises_what_the_parent_does_not_know_ends_the_run(world, base, message):
     with_base(world, base)
     result, _ = run_stub(world, engine=WorkerStub(2))
@@ -96,11 +120,13 @@ def test_a_worker_that_ends_or_raises_what_the_parent_does_not_know_ends_the_run
     assert replay(world / "run" / "run-record.json", WorkerStub(3), repositories=world).outcome == "reproduced_exactly"
 
 
-@pytest.mark.parametrize("base, error", [("usage", UsageError), ("interrupt", KeyboardInterrupt)])
-def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, base, error):
+@pytest.mark.parametrize("base, error, message", [
+    ("usage", UsageError, "the history of the clone is cut off"),
+    ("usage-two-arguments", UsageError, "the clone models holds no history of r7"), ("interrupt", KeyboardInterrupt, "")])
+def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, base, error, message):
     with_base(world, base)
     for folder, engine in (("loop", StubEngine()), ("workers", WorkerStub(2))):
-        with pytest.raises(error, match="^the history of the clone is cut off$" if base == "usage" else "^$"):
+        with pytest.raises(error, match=f"^{message}$"):
             run_stub(world, engine=engine, folder=folder)
         assert sorted(p.name for p in (world / folder).iterdir()) == ["request.json"]
 
@@ -111,6 +137,21 @@ def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(wo
     with pytest.raises(Worded, match="^there is no rate for the age 37$") as raised:
         ordered_map(_stub_start, (str(world / "rel"),), _stub_project, ["MP-C"], 1)
     assert "in _stub_project" in str(raised.value.__cause__)  # the traceback of the worker
+
+
+def test_a_failure_of_a_model_point_arrives_as_one_whatever_its_class_takes():
+    """An engine may raise it in the call or return it as the outcome of the point."""
+    text = "lapse_table.csv has no rate for the age 37"
+    with pytest.raises(NoRate, match=f"^{text}$"):
+        ordered_map(_no_start, (), _no_rate, ["raised"], 1)
+    [failure] = ordered_map(_no_start, (), _no_rate, ["returned"], 1)
+    assert type(failure) is NoRate and str(failure) == text
+
+
+def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
+    """Not as the end of a worker, which would hide why the state could not be opened there."""
+    with pytest.raises(FileNotFoundError, match="gone.points.csv"):
+        ordered_map(_stub_start, (str(tmp_path / "gone"),), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
 
 
 @pytest.mark.parametrize("told", [
@@ -138,8 +179,23 @@ def test_the_pool_has_no_more_processes_than_points(world, monkeypatch):
     folder = str(world / "rel")
     assert ordered_map(_stub_start, (folder,), _stub_project, ["MP-B", "MP-A"], 8) == [
         ("ok", [(0, [2.0, 2.0]), (1, [2.0, 4.0]), (2, [2.0, 6.0])]), ("ok", [(12, [1.5, 19.5]), (13, [1.5, 21.0])])]
-    assert sizes == [2]
+    assert sizes == [2] and not multiprocessing.active_children()  # they have ended when the results are there
     assert ordered_map(_stub_start, (folder,), _stub_project, [], 8) == [] and sizes == [2]
+
+
+def test_the_pool_has_no_more_processes_than_python_starts_on_windows(monkeypatch):
+    """A machine with more processors, or a larger --workers, is no error of the state."""
+    class Refused(Exception):
+        """What stands for the pool: the test starts none."""
+
+    def pool(max_workers, **options):
+        raise Refused(max_workers)
+
+    monkeypatch.setattr(futures, "ProcessPoolExecutor", pool)
+    for platform, processes in (("win32", 61), ("linux", 70)):
+        monkeypatch.setattr(sys, "platform", platform)
+        with pytest.raises(Refused, match=f"^{processes}$"):
+            ordered_map(_no_start, (), _environment_of, ["PATH"] * 100, 70)
 
 
 def test_a_worker_starts_with_single_threaded_blas_and_the_parent_keeps_its_values(monkeypatch):

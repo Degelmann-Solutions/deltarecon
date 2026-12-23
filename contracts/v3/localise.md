@@ -248,7 +248,8 @@ their full content. [examples/walk/](examples/walk/) holds the walk result of a 
 The walk result references the manifest, the responses and exports of the states,
 and the compare results with their deviation files. It references no run record,
 so the same two records and the same history give the same walk result, byte for
-byte, for a writer that writes the same value in the same way.
+byte, for a writer that writes the same value in the same way and when every run
+ends as it did; an error can pass, see [run.md](run.md#error-outcome).
 
 Ids: a state run has the run id `<walk_id>-state-<k>`. A step is numbered by the
 state it ends at; its comparison has the compare id `<walk_id>-step-<k>`. The
@@ -695,7 +696,7 @@ so that every reference of the copied walk resolves inside the search folder.
 
 The search result references no run record, so the same two records, the same
 walk folder or none, the same switches, and the same history give the same search
-result, byte for byte.
+result, byte for byte, when every run ends as it did.
 
 Ids: a state run has the run id `<search_id>-state-<k>`; the comparison kept for
 a contribution the compare id `<search_id>-interval-<a>-<b>`; the checks of the
@@ -1054,7 +1055,8 @@ of the elements, with an order file its copy `order.json`, the comparison of the
 step or the contribution in the copy, the response of every subset run, and the
 comparison of every subset run that succeeded. It references no run record and
 holds no time, so the same folder, the same order file or none, the same
-revision, and the same history give the same isolation result, byte for byte.
+revision, and the same history give the same isolation result, byte for byte,
+when every run ends as it did.
 
 Orders:
 

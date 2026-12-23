@@ -32,8 +32,9 @@ from conftest import (EXAMPLES, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_
                       STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, START, ROOT, Faulty, StageClasses, Staged,
                       StubEngine, TwoStages, Unresolved, WalkStub, at_a_terminal, build, change, cli, clone_state,
                       commit, export_coordinates, folder_hashes, git, interrupted, newest_first, patch_text,
-                      projection_periods, record, revision_manifest, set_back, staged_records, stored, stub_request,
-                      text_digest, through_main, throwaway, walk_held, with_manifest, write_files, written_under)
+                      projection_periods, record, revision_manifest, roles, set_back, staged_records, stored,
+                      stub_request, text_digest, through_main, throwaway, walk_held, with_manifest, write_files,
+                      written_under)
 
 QUANTITIES = ["Anzahl Verträge", "Netto-Cashflow"]
 
@@ -265,6 +266,22 @@ def test_an_intermediate_state_that_does_not_run_is_carried_by_the_next_step(lin
     for k in range(5):
         files = {path.name for path in (world / "walk" / f"state-{k:02d}").iterdir()}
         assert {"response.json", "run-record.json"} < files and ("results.csv" in files) == (k != 2), k
+    # The record of state 2 names the manifest the state enables a part of, so its run can be replayed.
+    path = world / "walk" / "state-02" / "run-record.json"
+    assert list(roles(stored(path)["inputs"])) == ["request", "change_manifest"]
+    assert replay(path, WalkStub(**{way: {"w2"}}), repositories=world).outcome == "reproduced_exactly"
+
+
+@pytest.mark.parametrize("breaking, steps, unattributed", [
+    (["w2", "w3"], [(0, 1, ["w1"]), (1, 4, ["w2", "w3", "w4"])], []),
+    (["w3", "w4"], [(0, 1, ["w1"]), (1, 2, ["w2"])], ["w3", "w4"]),
+], ids=["inner", "last"])
+def test_the_revisions_of_neighbouring_states_that_break_off_are_all_named(linear, breaking, steps, unattributed):
+    world, older, newer = linear
+    result = run_walk(world, older, newer, WalkStub(breaking=set(breaking))).result
+    assert [(s["from_state"], s["to_state"], s["revisions"]) for s in result["steps"]] == steps
+    assert result["unattributed"] == unattributed
+    assert [f["revisions"] for f in result["findings"]] == [[revision] for revision in breaking]
 
 
 @pytest.mark.parametrize("outcome, code", [("failed", "model_point_failed"), ("rejected", "unknown_model_point")])

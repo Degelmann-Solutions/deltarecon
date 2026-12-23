@@ -1051,21 +1051,37 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
                   "`diagnostics` holds one entry with one of four codes",
                   "| `state_not_readable` | Anything else goes wrong while the engine restores the state, applies the "
                   "enabled changes, or reads the model points, the parameters, the quantities, or the time basis. |",
-                  "| `state_not_calculated` | Since 3.7: the engine has read the state, and something goes wrong while "
-                  "it calculates the selected model points, other than that it cannot calculate one of them",
+                  "| `state_not_calculated` | Since 3.7: the engine has read the state, and an error ends the "
+                  "calculation of the selected model points, other than the engine's report that it cannot calculate "
+                  "one of them",
+                  "An error while the engine closes the state after the calculation gives `state_not_readable`, as "
+                  "before 3.7",
                   "The message of `state_not_readable` and of `state_not_calculated` is the kind of error and the last "
                   "line of its own message",
-                  "A model point the engine cannot calculate still gives `failed`, and a request the engine does not "
-                  "accept still gives `rejected`.",
-                  "That error decides the outcome also when a model point has failed before it"):
+                  "a character that UTF-8 cannot encode is written as its escape, such as `\\udce9`",
+                  "So the message names neither folder, and a repeated run that ends with the same error writes the same "
+                  "message. Any other path stands as the error words it.",
+                  "A model point the engine reports as one it cannot calculate still gives `failed`, and a request the "
+                  "engine does not accept still gives `rejected`.",
+                  "or whose calculation breaks off with any other error, also one that arises at a single model point",
+                  "That error decides the outcome also when a model point has failed before it",
+                  "An error can pass", "A walk, a search, and an isolation repeat no run."):
         assert named in section, named
+    failed = " ".join(run_text.split("\n## Failure outcome\n")[1].split("\n## ")[0].split())
+    assert "When it goes on and an error ends the calculation, the outcome is `error`" in failed
+    # An error can pass, so equal inputs give an equal result only when the runs end alike.
+    localise = " ".join((PACK / "localise.md").read_text("utf-8").split())
+    for result, condition in (("walk result", ", for a writer that writes the same value in the same way and when every "
+                               "run ends as it did"), ("search result", ", when every run ends as it did"),
+                              ("isolation result", ", when every run ends as it did")):
+        assert f"give the same {result}, byte for byte{condition}" in localise, result
     assert set(re.findall(r"^\| `(\w+)` \|", run_text.split("\n## Error outcome\n")[1].split("\n## ")[0], re.MULTILINE)
                ) == {"no_model_point", "invalid_model_point_id", "state_not_readable", "state_not_calculated"}
     for row in ("| `state_not_readable` | The engine has accepted the request and cannot restore or read the state. "
                 "Outcome `error`. |",
                 "| `state_not_calculated` | The engine has accepted the request and read the state, and an error ends "
-                "the calculation of the selected model points, other than that it cannot calculate one of them. "
-                "Outcome `error`. |",
+                "the calculation of the selected model points, other than the engine's report that it cannot calculate "
+                "one of them. Outcome `error`. |",
                 "| `engine-error` | The engine has accepted the request and cannot restore, read, or calculate the "
                 "state, or the state holds no model point or a forbidden id |"):
         assert row in readme, row
@@ -1089,9 +1105,13 @@ def test_readme_states_the_changes_from_3_6():
                   "The outcome `error`, see [run.md](run.md#error-outcome), also covers an error the engine raises "
                   "while it calculates the selected model points, other than its report that it cannot calculate one "
                   "of them, which gives `failed` as before.",
+                  "Such an error decides the outcome also when a model point has failed before it",
                   "The diagnostic `state_not_calculated` of such a run",
-                  "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged.",
-                  "The text of the walk, the search, and the isolation is unchanged",
+                  "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged;",
+                  "The rule of that message says what it promises",
+                  "The rules of the walk, the search, and the isolation are unchanged",
+                  "the same inputs give the same walk, search, or isolation result, byte for byte, when every run ends "
+                  "as it did",
                   "a succeeded run whose repetition ends so is not reproduced",
                   "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
                   "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",

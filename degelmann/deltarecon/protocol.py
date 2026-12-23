@@ -18,7 +18,30 @@ from typing import ContextManager, Mapping, Protocol
 SCRATCH_PREFIX = "deltarecon-"
 
 
-class Rejection(Exception):
+def encodable(text: str) -> str:
+    """``text`` as a document can hold it: a character that UTF-8 cannot encode, as Python reads one from the name
+    of a file that is not UTF-8, as its escape, for example ``\\udce9``."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def error_text(error: BaseException) -> str:
+    """The text of an exception as a document can hold it, ``""`` when its class raises while it words it."""
+    try:
+        return encodable(str(error))
+    except Exception:  # noqa: BLE001  (whatever the class of an engine raises)
+        return ""
+
+
+class _Report(Exception):
+    """What an engine reports to the core by an exception of its own kind. It arrives as that kind also when a worker
+    process raises it or returns it, whatever its class takes: it is rebuilt from what it holds, not through
+    ``__init__``, since an exception keeps its text alone."""
+
+    def __reduce__(self):
+        return copyreg.__newobj__, (type(self), *self.args), vars(self)
+
+
+class Rejection(_Report):
     """A broken rule of the contracts, with the diagnostic it leads to."""
 
     def __init__(self, code: str, message: str, *, model_point_ids=None, change_ids=None):
@@ -28,13 +51,8 @@ class Rejection(Exception):
         self.model_point_ids = list(model_point_ids or [])
         self.change_ids = list(change_ids or [])
 
-    def __reduce__(self):
-        # Rebuilt from what it holds, not through ``__init__``: an exception keeps its text alone, which is not
-        # what ``__init__`` takes. So a rejection raised in a worker process arrives in the parent.
-        return copyreg.__newobj__, (type(self), *self.args), vars(self)
-
     def diagnostic(self) -> dict:
-        entry = {"code": self.code, "message": self.message}
+        entry = {"code": self.code, "message": encodable(self.message)}
         if self.model_point_ids:
             entry["model_point_ids"] = self.model_point_ids
         if self.change_ids:
@@ -42,7 +60,7 @@ class Rejection(Exception):
         return entry
 
 
-class UsageError(Exception):
+class UsageError(_Report):
     """The procedure cannot start because of how it was called.
 
     A file or folder it reads is missing or unreadable, or an input it reads is not of the kind
@@ -57,7 +75,7 @@ class UsageError(Exception):
     """
 
 
-class ModelPointFailure(Exception):
+class ModelPointFailure(_Report):
     """The engine could not calculate one model point."""
 
 
@@ -333,7 +351,8 @@ class Engine(Protocol):
         Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
         Any other exception, here or from a call of the session, ends the run with the outcome
         ``error``, apart from a :class:`UsageError`, which ends the command, and from the
-        :class:`ModelPointFailure` of a model point, which fails that point.
+        :class:`ModelPointFailure` of a model point, which fails that point. ``sys.exit`` ends the
+        command when the engine calls it in the process of the command, and the run in a worker process.
         """
 
     def history(self, older: dict, newer: dict, repositories: Path) -> History:
