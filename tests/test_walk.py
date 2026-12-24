@@ -231,8 +231,9 @@ def test_state_zero_that_does_not_reproduce_the_older_record_stops_the_walk(line
 
 
 # A state that does not run: the option of WalkStub that names it, and the code of its diagnostic. The walk gives
-# the same result in both cases, but for the diagnostic.
-NOT_RUN = pytest.mark.parametrize("way, code", [("broken", "state_not_readable"), ("breaking", "state_not_calculated")])
+# the same result in each case, but for the diagnostic.
+NOT_RUN = pytest.mark.parametrize("way, code", [("broken", "state_not_readable"), ("breaking", "state_not_calculated"),
+                                                ("leaving", "state_not_calculated")])
 
 
 @NOT_RUN

@@ -14,13 +14,13 @@ An exception that an engine call raises while the engine resolves the release, r
 the model points, the parameters, the quantities, or the time basis, or closes it after the
 projection ends the run with the outcome ``error`` and the diagnostic ``state_not_readable``; one
 it raises while it projects the state, or while the outcomes of the projection are read, with the
-diagnostic ``state_not_calculated``. A :class:`~degelmann.deltarecon.documents.Rejection` and a
-:class:`UsageError` keep their meaning, and Ctrl+C and ``sys.exit`` end the command. A state without a
-model point gives ``no_model_point``, an id the schema forbids ``invalid_model_point_id``. A
-:class:`ModelPointFailure` as the outcome of a model point still fails that point, and an error of the
-core, such as another number of outcomes than model points, still stops the procedure. A session
-may project the selection at once through ``project_many``; its outcomes are checked in writer order
-as those of ``project``.
+diagnostic ``state_not_calculated``. This holds for a ``sys.exit`` too, whatever status it names. A
+:class:`~degelmann.deltarecon.documents.Rejection` and a :class:`UsageError` keep their meaning, and
+Ctrl+C ends the command. A state without a model point gives ``no_model_point``, an id the schema
+forbids ``invalid_model_point_id``. A :class:`ModelPointFailure` as the outcome of a model point still
+fails that point, and an error of the core, such as another number of outcomes than model points,
+still stops the procedure. A session may project the selection at once through ``project_many``; its
+outcomes are checked in writer order as those of ``project``.
 
 Every response that repeats a stage the engine declares, whatever its outcome, names after ``stage``
 the domain reference the engine declares for it, ``domain_reference``; a rejection with
@@ -202,17 +202,13 @@ class _StateError(Exception):
         self.rejection = Rejection(code, message)
 
 
-# What ends the command and not the run of a state: Ctrl+C, and a ``sys.exit`` in the command's own process.
-ENDS_THE_COMMAND = (KeyboardInterrupt, SystemExit)
-
-
 def _engine(call, *arguments, code: str = "state_not_readable"):
-    """Call the engine. A rejection and a usage error pass, and what ends the command; any other exception is an
-    engine error, which ends the run with the diagnostic ``code``, also one that is no ``Exception``, as an
-    extension written in Rust raises it when it panics."""
+    """Call the engine. A rejection and a usage error pass, and Ctrl+C, which ends the command; any other exception
+    is an engine error, which ends the run with the diagnostic ``code``, also one that is no ``Exception``, as a
+    ``sys.exit`` raises it, or an extension written in Rust when it panics."""
     try:
         return call(*arguments)
-    except (Rejection, UsageError, *ENDS_THE_COMMAND):
+    except (Rejection, UsageError, KeyboardInterrupt):
         raise
     except BaseException as error:
         raise _EngineError(error, code) from error
@@ -233,7 +229,7 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
     except BaseException as inside:
         try:
             context.__exit__(type(inside), inside, inside.__traceback__)
-        except ENDS_THE_COMMAND:
+        except KeyboardInterrupt:
             raise
         except BaseException:  # noqa: BLE001  (the exception of the body is raised below)
             pass

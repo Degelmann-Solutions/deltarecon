@@ -234,9 +234,8 @@ is written then.
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
 computes with single-threaded BLAS. The count is not recorded, and changes no byte of any
-document as long as no worker process dies and the code of a state does not call ``sys.exit``, which
-ends the run in a worker process and the whole command in the parent. ``request``, ``derive``,
-``elements``, ``model-points``, and ``breakdown`` project no point and do not read the variable.
+document as long as no worker process dies. ``request``, ``derive``, ``elements``, ``model-points``,
+and ``breakdown`` project no point and do not read the variable.
 
 ``quickstart`` is the guided quick start: it runs ``request``, ``run``, ``regression``, ``derive``
 and ``search`` of the quick start, without ``replay``, on the same two revisions in the new folder

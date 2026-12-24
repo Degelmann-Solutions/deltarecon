@@ -2,7 +2,8 @@
 
 The rows of order, bytes, crash and count run against a stub engine whose sessions project
 through ``degelmann.deltarecon.workers``, so they need no calculation engine. The rows of
-the reference model use one throw-away commit with a point of unknown sex and three points.
+the reference model use one throw-away commit with a point of unknown sex and three points,
+and one whose formula calls ``sys.exit``.
 """
 from __future__ import annotations
 
@@ -27,10 +28,10 @@ from degelmann.deltarecon.replay import replay
 from degelmann.deltarecon.run import ModelPointFailure, Rejection, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
-from conftest import (POINTS, ROOT, Blamed, FromAnError, Logged, NoRate, NoRateIn, NoRow, Worded, as_bits, POINT_TABLE,
-                      StubEngine, WorkerStub, _broken_solver, _stub_project, _stub_start, at_a_terminal, cli, commit,
-                      edit_file, model_request, run_stub, stored, text, throwaway, with_columns, without_volatile,
-                      _environment_of, _no_start, _reports)
+from conftest import (MODEL_CODE, POINTS, ROOT, Blamed, FromAnError, Logged, NoRate, NoRateIn, NoRow, Worded, as_bits,
+                      POINT_TABLE, StubEngine, WorkerStub, _broken_solver, _stub_project, _stub_start, at_a_terminal,
+                      cli, commit, edit_file, model_request, run_stub, stored, text, throwaway, with_columns,
+                      without_volatile, _environment_of, _no_start, _reports)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -91,6 +92,7 @@ def with_base(world, base: str) -> None:
                                    "message": "CausedByAKind: no rate for age 37 (RuntimeError)"}),
     ("without-a-cause", "error", {"code": "state_not_calculated", "message": "Caused: no rate for age 37"}),
     ("panic", "error", {"code": "state_not_calculated", "message": "PanicException: index out of bounds"}),
+    ("exit", "error", {"code": "state_not_calculated", "message": "SystemExit: no licence"}),
     ("reject", "rejected", {"code": "invalid_manifest", "message": "The change does not apply.",
                             "model_point_ids": ["MP-C"], "change_ids": ["chg-a"]}),
     ("reject-by-enumeration", "rejected", {"code": "invalid_manifest", "message": "The change does not apply."}),
@@ -124,7 +126,6 @@ def test_the_first_error_in_the_order_of_the_points_decides_the_outcome(world, s
 
 @pytest.mark.parametrize("base, message", [
     ("die", "BrokenProcessPool: a worker process ended before it returned its results"),
-    ("exit", "SystemExit: no licence"),
     ("foreign", "Foreign: the parent cannot import this class"),
     ("foreign-result", "ModuleNotFoundError: No module named 'held_by_the_worker_alone'")])
 def test_a_worker_that_ends_or_raises_what_the_parent_does_not_know_ends_the_run(world, base, message):
@@ -151,13 +152,16 @@ def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, ba
 
 @pytest.mark.parametrize("base, of_class, arguments, told", [
     ("worded", Worded, ("there is no rate for the age 37",), "Worded: there is no rate for the age 37"),
-    ("renamed", FileNotFoundError, (2, "no such table"), "Renamed: [Errno 2] no such table: 'lapse.csv'")])
+    ("renamed", FileNotFoundError, (2, "no such table"), "Renamed: [Errno 2] no such table: 'lapse.csv'"),
+    ("exit", SystemExit, ("no licence",), "SystemExit: no licence"),
+    ("panic", BaseException, ("index out of bounds",), "PanicException: index out of bounds")])
 def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(world, base, of_class, arguments, told):
     """An engine that catches its own error around ``ordered_map`` still catches it, as a rule also by the class it
-    travels as."""
+    travels as, and one that catches every ``Exception`` lets pass what is none."""
     with_base(world, base)
     with pytest.raises(of_class) as raised:
         ordered_map(_stub_start, (str(world / "rel"),), _stub_project, ["MP-C"], 1)
+    assert isinstance(raised.value, Exception) == issubclass(of_class, Exception)
     assert raised.value.args == arguments and f"{type(raised.value).__name__}: {raised.value}" == told
     traceback = str(raised.value.__cause__)  # that of the worker
     assert "in _stub_project" in traceback and f"_Carried: {told}\n" in traceback
@@ -479,6 +483,27 @@ def test_the_workers_give_the_bits_and_the_messages_of_the_parent(path, unknown_
     assert [plain(outcome) for outcome in pooled] == [plain(outcome) for outcome in alone]
     assert [kind for kind, _ in map(plain, pooled)] == ["ok", "ok", "failed"]
     assert str(pooled[2]) == f"result_cf raised ValueError: invalid sex in RLV_DE_S.Projection[{index}].sex()"
+
+
+def test_a_formula_that_calls_sys_exit_does_not_end_the_command(monkeypatch, tmp_path, capsys):
+    """Under the export it ends the run of the state, with one worker as with several; modelx takes it for an error
+    of the formula. Raised in the command, it would end it with the status 0 and without a response."""
+    repositories, clone = throwaway(tmp_path)
+    edit_file(clone, MODEL_CODE, "    return lapse_rate_base(t) * shock_lapse_factor(t)\n",
+              "    import sys\n    sys.exit(0)\n")
+    revision = commit(clone, "Leave the program in a formula")
+    line = text(POINT_TABLE).splitlines()
+    ids = [line[row].split(",")[line[0].split(",").index("policy_id")] for row in (1, 2)]
+    responses = {}
+    for path, count, outcome in (("export", "1", "error"), ("export", "2", "error"), ("modelx", "1", "failed")):
+        folder = tmp_path / f"{path}-{count}"
+        request_path = model_request(monkeypatch, folder, *ids, revision=revision, repositories=repositories, path=path)
+        assert cli(monkeypatch, "run", request_path, "--repositories", repositories, "--workers", count) == 1
+        assert f"outcome: {outcome}" in capsys.readouterr().out
+        responses[path, count] = (folder / "response.json").read_bytes()
+    assert responses["export", "1"] == responses["export", "2"]
+    assert json.loads(responses["export", "1"])["diagnostics"] == [
+        {"code": "state_not_calculated", "message": "SystemExit: 0"}]
 
 
 def test_one_worker_projects_in_the_parent_without_a_pool(monkeypatch, unknown_sex):

@@ -627,6 +627,7 @@ ERRORS = {
     "caused-by-a-kind": lambda: _caused(CausedByAKind("no rate for age 37"), RuntimeError()),
     "without-a-cause": lambda: Caused("no rate for age 37"),
     "panic": _panic,
+    "exit": lambda: SystemExit("no licence"),  # what ``sys.exit`` raises
     "reject": lambda: _with_a_function(Rejection("invalid_manifest", "The change does not apply.",
                                                  model_point_ids=["MP-C"], change_ids=["chg-a"])),
     "reject-by-enumeration": lambda: Rejection(Code.INVALID_MANIFEST, "The change does not apply."),
@@ -1079,9 +1080,9 @@ def _foreign_error():
     raise _foreign("Foreign", Exception)("the parent cannot import this class")
 
 
-# A base of ``points.csv`` for a worker alone: one that ends its process, one that asks to leave it, and an error and
-# a result whose class the parent cannot import.
-IN_A_WORKER = {"die": lambda: os._exit(3), "exit": lambda: sys.exit("no licence"), "foreign": _foreign_error,
+# A base of ``points.csv`` for a worker alone: one that ends its process, and an error and a result whose class the
+# parent cannot import.
+IN_A_WORKER = {"die": lambda: os._exit(3), "foreign": _foreign_error,
                "foreign-result": lambda: ("ok", [_foreign("Row", tuple)((0, [1.0, 1.0]))])}
 
 
@@ -1320,13 +1321,15 @@ class WalkStub(StubEngine):
     ``drift`` adds a number to every value of the states of the named folders, ``broken``
     names folders whose state cannot be opened, and ``breaking`` folders whose state opens and
     raises when it projects its last point, as a recorded result may differ from a state or a
-    state may not run.
+    state may not run. A state of a folder ``leaving`` names calls ``sys.exit(0)`` there instead.
     """
 
-    def __init__(self, line=LINE, drift: dict | None = None, broken=(), breaking=()):
+    def __init__(self, line=LINE, drift: dict | None = None, broken=(), breaking=(), leaving=()):
         super().__init__()
         self.line = tuple((name, message, classes) for name, message, classes, *_ in line)
-        self.drift, self.broken, self.breaking = drift or {}, set(broken), set(breaking)
+        self.drift, self.broken = drift or {}, set(broken)
+        self.breaking = {name: RuntimeError(f"the projection of {name} breaks off") for name in breaking}
+        self.breaking |= {name: SystemExit(0) for name in leaving}
 
     def _folder(self, release, repositories):
         kept = [r for r in release["references"] if r["kind"] in self.determines]
@@ -1345,7 +1348,7 @@ class WalkStub(StubEngine):
                 plain = session.project
                 session.project = lambda point: [(p, [v + delta for v in values]) for p, values in plain(point)]
             if name in self.breaking:
-                session.project = breaking_off(session, RuntimeError(f"the projection of {name} breaks off"))
+                session.project = breaking_off(session, self.breaking[name])
             yield session
 
 

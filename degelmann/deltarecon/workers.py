@@ -7,8 +7,7 @@ module-level functions of the engine, so a worker can import them by name.
 
 The number of workers is ``--workers N``, else the environment variable
 ``DELTARECON_WORKERS``, else the number of processors the process may use. It is never
-written to a document: every worker count gives the same bytes, as long as no worker dies and
-no call leaves its process through ``sys.exit``.
+written to a document: every worker count gives the same bytes, as long as no worker dies.
 
 Each worker computes with single-threaded BLAS: while a pool runs, ``OPENBLAS_NUM_THREADS``,
 ``OMP_NUM_THREADS`` and ``MKL_NUM_THREADS`` are ``1`` in this process's environment, so every
@@ -93,15 +92,16 @@ class _Carried(Exception):
         return _arrived, self.args
 
 
-def _arrived(pickled: bytes, kind: str, text: str, base: type, members: dict) -> Exception:
+def _arrived(pickled: bytes, kind: str, text: str, base: type, members: dict) -> BaseException:
     """The exception of a call as its worker raised it, rebuilt in the parent; an error of the same kind and
-    text where its class cannot be rebuilt here with this text, and for one that is no ``Exception``, such as a
-    ``SystemExit``, which would end the parent. A report of an engine stays one, with what it holds."""
+    text where its class cannot be rebuilt here with this text. A report of an engine stays one, with what it
+    holds, and one that is no ``Exception`` stays none, so that an engine that catches every ``Exception`` lets it
+    pass as in one process."""
     from concurrent.futures.process import _RemoteTraceback
     held = {}
     try:
         error = pickle.loads(pickled)
-        if isinstance(error, Exception):
+        if isinstance(error, BaseException):
             held = vars(error)
             if type(error).__name__ != kind:  # it has travelled as one of another class, such as its base
                 # An error of the system holds the name of its file beside its ``args``.
@@ -215,11 +215,11 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
 
     An exception of a call or of ``start`` is raised here with its kind and its text, as it would be in
     this process: the first in the order of ``items``. Where the parent cannot rebuild its class with
-    this text, it is a ``RuntimeError`` of that name; a :class:`UsageError` and the other reports of an
-    engine stay of their kind. A ``sys.exit`` in a call leaves the worker, not the command, and arrives as
-    such an error. A worker that ends before it returns its results, also while it sends one, breaks the pool:
-    the other workers are killed, and ``BrokenProcessPool`` is raised with one text, whichever Python has for
-    it.
+    this text, it is a ``RuntimeError`` of that name, or a ``BaseException`` of that name for one that is no
+    ``Exception``; a :class:`UsageError` and the other reports of an engine stay of their kind. A
+    ``sys.exit`` in a call does not end the worker: it arrives here like every other exception. A worker that
+    ends before it returns its results, also while it sends one, breaks the pool: the other workers are
+    killed, and ``BrokenProcessPool`` is raised with one text, whichever Python has for it.
 
     Ctrl+C interrupts the calls that run in the workers, no further one starts, and the function
     raises ``KeyboardInterrupt`` when the workers have ended. Pressed again, it kills the workers that

@@ -80,7 +80,9 @@ arguments: ``RLV_DE_S.Projection[16].lapse_rate(t=3)``. On the path ``modelx`` i
 the ``FormulaError``, on the path ``export`` from the innermost frame of an exported formula;
 a frame of a library the formula calls does not count. Without a formula the message is
 ``<output> raised <Kind>: <last line of the message>``, or ``<output> raised <Kind>`` for an
-empty message. The problems of one point are joined with ``; ``.
+empty message. The problems of one point are joined with ``; ``. A ``sys.exit`` in a formula fails
+the point on the path ``modelx`` alone, where modelx takes it for an error of the formula; on the
+path ``export`` it ends the run with the outcome ``error``.
 
 Target-only runs
 ----------------
@@ -107,10 +109,8 @@ reads the model with ``mx.read_model``. It computes with single-threaded BLAS (s
 periods or the message of its failure; the parent keeps the order of the selection. The
 pool ends with the session call, before the scratch folder is removed. With one worker the
 points are projected in the parent, one after the other. The worker count is not recorded, and
-changes no byte of any document as long as no worker dies and the code of the state does not call
-``sys.exit``: in a worker it ends the run with the outcome ``error``, in the parent the command. A
-worker that ends before it returns its results, as one the system stops for want of memory, ends the
-run with the outcome ``error``.
+changes no byte of any document as long as no worker dies. A worker that ends before it returns its
+results, as one the system stops for want of memory, ends the run with the outcome ``error``.
 
 Changes
 -------

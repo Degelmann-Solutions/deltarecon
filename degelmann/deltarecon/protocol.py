@@ -37,8 +37,10 @@ def error_text(error: BaseException) -> str:
 
 
 def base_of(error: BaseException) -> type:
-    """The class of this module that a report of an engine is of, ``RuntimeError`` for any other error."""
-    return next((kind for kind in type(error).__mro__ if kind.__module__ == __name__), RuntimeError)
+    """The class of this module that a report of an engine is of; for any other error ``RuntimeError``, and
+    ``BaseException`` for one that is no ``Exception``, such as a ``SystemExit``."""
+    return next((kind for kind in type(error).__mro__ if kind.__module__ == __name__),
+                RuntimeError if isinstance(error, Exception) else BaseException)
 
 
 class _Whole(pickle.Pickler):
@@ -418,9 +420,8 @@ class Engine(Protocol):
 
         Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
         Any other exception, here or from a call of the session, ends the run with the outcome
-        ``error``, apart from a :class:`UsageError`, which ends the command, and from the
-        :class:`ModelPointFailure` of a model point, which fails that point. ``sys.exit`` ends the
-        command when the engine calls it in the process of the command, and the run in a worker process.
+        ``error``, that of a ``sys.exit`` included, apart from a :class:`UsageError`, which ends the
+        command, and from the :class:`ModelPointFailure` of a model point, which fails that point.
         """
 
     def history(self, older: dict, newer: dict, repositories: Path) -> History:

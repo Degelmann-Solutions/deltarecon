@@ -722,9 +722,10 @@ def test_an_engine_that_raises_while_it_restores_or_reads_the_state_ends_with_th
     assert SCRATCH_PREFIX not in diagnostic["message"]
 
 
-def test_an_engine_error_with_an_empty_message_is_named_by_its_kind_alone(world):
-    result, _ = run_stub(world, engine=ScratchEngine("enter", lambda message: RuntimeError()), folder="empty")
-    assert assert_error_run(world, result, "state_not_readable", folder="empty")["message"] == "RuntimeError"
+@pytest.mark.parametrize("kind", [RuntimeError, SystemExit])
+def test_an_engine_error_with_an_empty_message_is_named_by_its_kind_alone(world, kind):
+    result, _ = run_stub(world, engine=ScratchEngine("enter", lambda message: kind()), folder="empty")
+    assert assert_error_run(world, result, "state_not_readable", folder="empty")["message"] == kind.__name__
 
 
 def test_a_rejection_and_a_usage_error_of_the_engine_keep_their_meaning(world):
@@ -860,32 +861,38 @@ class ClosingFails(ProjectionBreaks):
                 raise self.closing
 
 
-@pytest.mark.parametrize("closing", [PermissionError("the scratch folder is in use"), ERRORS["panic"]()],
-                         ids=["error", "panic"])
+@pytest.mark.parametrize("closing", [PermissionError("the scratch folder is in use"), ERRORS["panic"](),
+                                     ERRORS["exit"]()], ids=["error", "panic", "exit"])
 def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world, closing):
     result, _ = run_stub(world, engine=ClosingFails(closing))
     assert assert_error_run(world, result, "state_not_calculated")["message"] == "ValueError: no rate for age 37"
 
 
-@pytest.mark.parametrize("engine", [
-    ScratchEngine("enter", lambda message: SystemExit("no licence")),
-    ProjectionBreaks("project", error=lambda message: SystemExit("no licence")),
-    ClosingFails(SystemExit("no licence"))], ids=["opened", "projected", "closed"])
-def test_an_engine_that_calls_sys_exit_in_the_process_of_the_command_ends_the_command(world, engine):
-    """In a worker process it ends the run of the state (``tests/test_workers.py``)."""
-    with pytest.raises(SystemExit, match="^no licence$"):
-        run_stub(world, engine=engine)
-    assert sorted(p.name for p in (world / "run").iterdir()) == ["request.json"]
+@pytest.mark.parametrize("where", ENGINE_CALLS)
+def test_a_sys_exit_while_the_state_is_restored_or_read_is_an_error_of_that_state(world, where):
+    """In a worker process as well (``tests/test_workers.py``)."""
+    result, _ = run_stub(world, engine=ScratchEngine(where, lambda message: ERRORS["exit"]()))
+    assert assert_error_run(world, result, "state_not_readable")["message"] == "SystemExit: no licence"
 
 
-def test_the_command_reports_a_run_whose_projection_broke_off(world, monkeypatch, capsys):
+@each_projection
+def test_a_sys_exit_while_the_state_is_projected_is_an_error_of_that_state(world, method, read):
+    result, _ = run_stub(world, projected_by(world, method),
+                         ProjectionBreaks(method, read, lambda message: ERRORS["exit"]()))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == "SystemExit: no licence"
+
+
+@pytest.mark.parametrize("error, message", [(ValueError("no rate for age 37"), "ValueError: no rate for age 37"),
+                                            (SystemExit(0), "SystemExit: 0")], ids=["error", "exit"])
+def test_the_command_reports_a_run_whose_projection_broke_off(world, monkeypatch, capsys, error, message):
+    """Its exit status is that of a run with the outcome ``error``, whatever status a ``sys.exit`` names."""
     path = store(world, stub_request(world))
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine",
-                        lambda: ProjectionBreaks("project", error=lambda message: ValueError("no rate for age 37")))
+                        lambda: ProjectionBreaks("project", error=lambda message: error))
     assert main(["run", str(path), "--repositories", str(world)]) == 1
     output = capsys.readouterr()
     assert "outcome: error" in output.out and output.err == ""
-    assert "state_not_calculated: ValueError: no rate for age 37" in output.out
+    assert f"state_not_calculated: {message}" in output.out
 
 
 @each_projection
@@ -983,14 +990,15 @@ def test_a_run_whose_engine_raised_is_reproduced_with_another_scratch_folder(wor
     assert "replay: not_reproduced" in capsys.readouterr().out
     # An engine that raises while it resolves a recorded error run leaves it to the repeated run, also when what it
     # raises is no ``Exception``.
-    for error in (OSError, lambda message: ERRORS["panic"]()):
+    for error in (OSError, lambda message: ERRORS["panic"](), lambda message: ERRORS["exit"]()):
         shutil.rmtree(world / "run")
         run_stub(world, engine=ScratchEngine("resolve", error))
         assert replay(folder / "run-record.json", ScratchEngine("resolve", error), repositories=world).outcome == \
             "reproduced_exactly"
-    # What ends the command ends it there as well: it is not left to the repeated run, in which the engine panics.
+    # What ends the command ends it there as well: it is not left to the repeated run, in which the engine calls
+    # ``sys.exit``.
     remove_replay(folder)
-    for ends in (KeyboardInterrupt, SystemExit, UsageError):
+    for ends in (KeyboardInterrupt, UsageError):
         raises = iter([ends])
         with pytest.raises(ends):
             replay(folder / "run-record.json", ScratchEngine("resolve", lambda message: next(raises, error)(message)),
