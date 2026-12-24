@@ -46,7 +46,8 @@ from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQ
                         parse_document, read_document, same_release, write_document)
 from .export import check_export
 from .protocol import Engine, StageDeclaration, UsageError
-from .run import RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_supported_stage, run_record, run_request
+from .run import (RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_release, check_supported_stage, run_record,
+                  run_request)
 
 # The contract versions of the run records a replay repeats; a 1.0 record is not replayed.
 REPLAY_VERSIONS = ("2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7")
@@ -292,15 +293,8 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     profile = None if failed_before else read_tolerance(tolerance, recorded.response["quantities"])
 
     # What the repeated run needs is checked before anything is written. A rejection
-    # refuses the replay. For a run that ended with an error, any other exception of the
-    # engine is left to the repeated run, which records it as its outcome.
-    try:
-        engine.resolve(request["stage"], request["release"], repositories)
-    except (Rejection, UsageError, KeyboardInterrupt):
-        raise
-    except BaseException:
-        if not failed_before:
-            raise
+    # refuses the replay.
+    check_release(engine, request["stage"], request["release"], repositories)
     copies = [request_ref["path"]]
     if request["changes"]["enabled"]:
         manifest_path = folder / manifest_ref["path"]

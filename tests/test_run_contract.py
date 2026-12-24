@@ -992,8 +992,8 @@ def test_a_run_whose_engine_raised_is_reproduced_with_another_scratch_folder(wor
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ScratchEngine("parameters", ValueError))
     assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 1
     assert "replay: not_reproduced" in capsys.readouterr().out
-    # An engine that raises while it resolves a recorded error run leaves it to the repeated run, also when what it
-    # raises is no ``Exception``.
+    # An engine that raises while it resolves the release leaves it to the repeated run, also when what it raises is no
+    # ``Exception``.
     for error in (OSError, lambda message: ERRORS["panic"](), lambda message: ERRORS["exit"]()):
         shutil.rmtree(world / "run")
         run_stub(world, engine=ScratchEngine("resolve", error))
@@ -1603,12 +1603,14 @@ def test_replay_removes_its_folder_when_the_repeated_run_raises(world, monkeypat
     with pytest.raises(RuntimeError, match="parameter inventory"):
         replay(folder / "run-record.json", CoreBreaker(), repositories=world)
     assert not (folder / "replay").exists() and folder_hashes(folder) == before
-    # An engine that raises is no error of the core: the repeated run ends with an error.
-    done = replay(folder / "run-record.json", OpenBreaks(), repositories=world)
-    assert done.outcome == "not_reproduced"
-    assert stored(folder / "replay" / "response.json")["outcome"] == "error"
-    assert done.compare_result["diagnostics"][0]["code"] == "state_not_readable"
-    remove_replay(folder)
+    # An engine that raises is no error of the core: the repeated run ends with an error, also when the engine asks for
+    # the end of the command with the status of a success.
+    for engine in (OpenBreaks(), ScratchEngine("resolve"), ScratchEngine("resolve", lambda message: SystemExit(0))):
+        done = replay(folder / "run-record.json", engine, repositories=world)
+        assert done.outcome == "not_reproduced"
+        assert stored(folder / "replay" / "response.json")["outcome"] == "error"
+        assert done.compare_result["diagnostics"][0]["code"] == "state_not_readable"
+        remove_replay(folder)
     assert replay(folder / "run-record.json", StubEngine(), repositories=world).outcome == "reproduced_exactly"
     # Neither does a comparison that raises leave a file behind.
     remove_replay(folder)
