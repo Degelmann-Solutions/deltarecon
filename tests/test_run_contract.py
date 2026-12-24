@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -36,11 +37,11 @@ from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageErr
 
 from conftest import (CLONE, CLONE_NAME, ERRORS, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
-                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, breaking_off, change, cli,
-                      clone_state, commit, committed, deviation_rows, edit_file, expected_deviations,
-                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, set_back_deep, store,
-                      stored, stub_regression, stub_release, stub_request, text, throwaway, with_columns, with_manifest,
-                      model_request, without_volatile, written_under)
+                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, at_a_terminal,
+                      breaking_off, change, cli, clone_state, commit, committed, deviation_rows, edit_file,
+                      expected_deviations, folder_hashes, git, goes_on, patch_text, pressed, rehash, require_clone,
+                      roles, run_stub, set_back_deep, stops, store, stored, stub_regression, stub_release, stub_request,
+                      text, throwaway, with_columns, with_manifest, model_request, without_volatile, written_under)
 
 CORE_MODULES = ["errors", "documents", "export", "changes", "run", "compare", "signature", "replay", "regression",
                 "elements", "derive", "walk", "search", "attributes", "workers", "interruption", "engine_selection",
@@ -873,6 +874,10 @@ def test_a_sys_exit_while_the_state_is_restored_or_read_is_an_error_of_that_stat
     """In a worker process as well (``tests/test_workers.py``)."""
     result, _ = run_stub(world, engine=ScratchEngine(where, lambda message: ERRORS["exit"]()))
     assert assert_error_run(world, result, "state_not_readable")["message"] == "SystemExit: no licence"
+    for handler in (stops, goes_on):  # what the engine raises when it has a handler of its own for Ctrl+C is not
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            run_stub(world, engine=ScratchEngine(where, lambda message: pressed(handler)), folder=handler.__name__)
+        assert [p.name for p in (world / handler.__name__).iterdir()] == ["request.json"]
 
 
 @each_projection
@@ -880,6 +885,23 @@ def test_a_sys_exit_while_the_state_is_projected_is_an_error_of_that_state(world
     result, _ = run_stub(world, projected_by(world, method),
                          ProjectionBreaks(method, read, lambda message: ERRORS["exit"]()))
     assert assert_error_run(world, result, "state_not_calculated")["message"] == "SystemExit: no licence"
+    for handler in (stops, goes_on):  # what the engine raises when it has a handler of its own for Ctrl+C is not
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            run_stub(world, projected_by(world, method),
+                     ProjectionBreaks(method, read, lambda message: pressed(handler)), folder=handler.__name__)
+        assert [p.name for p in (world / handler.__name__).iterdir()] == ["request.json"]
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="Windows has no alarm")
+def test_an_alarm_that_limits_the_time_of_a_calculation_is_an_error_of_the_state(world):
+    def late(number, frame):
+        raise TimeoutError("the projection took more than 60 s")
+
+    with at_a_terminal():
+        result, _ = run_stub(world, engine=ProjectionBreaks(
+            "project", error=lambda message: pressed(late, signal.SIGALRM)))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == \
+        "TimeoutError: the projection took more than 60 s"
 
 
 @pytest.mark.parametrize("error, message", [(ValueError("no rate for age 37"), "ValueError: no rate for age 37"),

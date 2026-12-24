@@ -1,6 +1,6 @@
-"""Ctrl+C ends a command wherever the signal arrives: also in code that catches it, and in a worker process that is
-sending a result. The tests of ``walk``, ``search`` and ``isolate`` interrupt each of them while the engine opens,
-projects and closes a state."""
+"""Ctrl+C ends a command wherever the signal arrives: also in code that catches it, in an engine with a handler of its
+own for it, and in a worker process that is sending a result. The tests of ``walk``, ``search`` and ``isolate``
+interrupt each of them while the engine opens, projects and closes a state."""
 from __future__ import annotations
 
 import multiprocessing
@@ -11,6 +11,7 @@ import sys
 import threading
 from concurrent import futures
 from contextlib import contextmanager, nullcontext, suppress
+from functools import partial
 
 import pytest
 
@@ -20,13 +21,28 @@ from degelmann.deltarecon.interruption import check, interruptible, noted
 from degelmann.deltarecon.workers import SINGLE_THREAD, ordered_map
 
 from conftest import (INTERRUPTED, ROOT, StubSession, WalkStub, _environment_of, _interrupt_the_command, _no_start,
-                      at_a_terminal, build, folder_hashes, interrupted, record)
+                      at_a_terminal, build, folder_hashes, goes_on, interrupted, pressed, record, stops)
 
 
 def lose_an_interruption() -> None:
     """Ctrl+C in code that drops it, as Python does in a callback of the garbage collector."""
     with suppress(KeyboardInterrupt):
         signal.raise_signal(signal.SIGINT)
+
+
+def assert_the_walk_ends(world, monkeypatch, older, newer, engine) -> None:
+    """Interrupted, a walk with what ``engine()`` returns has no result and no folder, and leaves the handlers of
+    Ctrl+C as it has found them."""
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", engine)
+    before = folder_hashes(world)
+    former = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            main(["walk", str(older), str(newer), "--output", str(world / "walk"), "--repositories", str(world)])
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, former)
+    assert folder_hashes(world) == before and not (world / "walk").exists()
 
 
 @pytest.mark.parametrize("lost", ["while the engine opens state 2", "while the engine projects a point of state 2",
@@ -58,20 +74,40 @@ def test_a_command_ends_without_a_result_when_the_code_it_interrupts_loses_the_i
                 lose_an_interruption()
             return plain(*arguments)
         monkeypatch.setattr(walk, "exact_sums", exact_sums)
-    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
-    before = folder_hashes(world)
-    former = signal.signal(signal.SIGINT, signal.default_int_handler)
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            main(["walk", str(older), str(newer), "--output", str(world / "walk"), "--repositories", str(world)])
-        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
-    finally:
-        signal.signal(signal.SIGINT, former)
-    assert folder_hashes(world) == before and not (world / "walk").exists()
+    assert_the_walk_ends(world, monkeypatch, older, newer, lambda: engine)
     # Four points of the states 0 to 2, five of the states 3 and 4. After the interruption was lost no further point
     # is projected.
     assert len(projected) == {"while the engine opens state 2": 2 * 4, "while the engine projects a point of state 2":
                               2 * 4 + 1}.get(lost, 3 * 4 + 2 * 5)
+
+
+@pytest.mark.parametrize("while_it", INTERRUPTED)
+def test_a_walk_ends_also_when_the_engine_has_a_handler_of_its_own_for_ctrl_c(world, monkeypatch, while_it):
+    build(world)
+
+    def engine():
+        signal.signal(signal.SIGINT, stops)
+        return interrupted(WalkStub(), while_it, 2, partial(signal.raise_signal, signal.SIGINT))
+    assert_the_walk_ends(world, monkeypatch, record(world, "w0", label="N"), record(world, "w4", label="N+1"), engine)
+
+
+@pytest.mark.parametrize("name", [name for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGBREAK")
+                                  if hasattr(signal, name)])
+@pytest.mark.parametrize("handler", [stops, partial(stops), goes_on], ids=["a function", "an object", "that goes on"])
+def test_a_signal_that_asks_the_process_to_end_is_noted_before_a_handler_of_the_engine_runs(name, handler):
+    number, plain = getattr(signal, name), signal.signal
+    found = signal.getsignal(number)
+    with at_a_terminal():
+        kept = signal.signal  # as an engine that writes ``from signal import signal``
+        kept(number, handler)
+        for repeated in (False, True):
+            with suppress(SystemExit):
+                signal.raise_signal(number)
+            assert is_noted() and interruption.repeated() is repeated
+    assert signal.getsignal(number) is found and signal.signal is plain
+    kept(number, handler)
+    assert signal.getsignal(number) is handler
+    signal.signal(number, found)
 
 
 def is_noted() -> bool:
@@ -104,9 +140,12 @@ def test_a_handler_of_the_caller_an_ignored_signal_and_another_thread_are_left_a
             assert signal.getsignal(signal.SIGINT) is handler
         with at_a_terminal():
             handler = signal.getsignal(signal.SIGINT)
+            signal.signal(signal.SIGINT, handler)  # an engine puts back what it has found
             with noted():  # a command that runs others, as the guided quick start
                 lose_an_interruption()
             assert signal.getsignal(signal.SIGINT) is handler and is_noted()
+            signal.signal(signal.SIGINT, signal.SIG_IGN)  # by the engine, as while it starts processes of its own
+            assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
         signal.signal(signal.SIGINT, signal.default_int_handler)
         failures = []
 
@@ -136,9 +175,31 @@ def test_an_interruption_raises_in_a_worker_while_a_call_runs_and_not_after_one_
             interruptible(lambda: pytest.fail("a further call runs"))
 
 
-@pytest.mark.parametrize("caller", [at_a_terminal, nullcontext], ids=["the command", "a program that uses the package"])
+def test_a_handler_of_the_engine_runs_in_a_worker_while_a_call_runs_and_not_after_it(monkeypatch):
+    monkeypatch.setattr(interruption, "_raises", True)  # restored: this process is no worker
+    with at_a_terminal():
+        interruptible(signal.signal, signal.SIGINT, stops)
+        signal.raise_signal(signal.SIGINT)  # as while the worker sends the result
+        assert not interruption.repeated()
+        with pytest.raises(KeyboardInterrupt):
+            interruptible(lambda: pytest.fail("a further call runs"))
+    for handler in (stops, goes_on):  # neither the ``SystemExit``, an error of the state, nor a result
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            interruptible(pressed, handler)
+
+
+@contextmanager
+def with_a_handler_of_its_own():
+    with at_a_terminal():
+        signal.signal(signal.SIGINT, stops)
+        yield
+
+
+@pytest.mark.parametrize("caller, raised", [
+    (at_a_terminal, KeyboardInterrupt), (nullcontext, KeyboardInterrupt), (with_a_handler_of_its_own, SystemExit)],
+    ids=["the command", "a program that uses the package", "the command and an engine with a handler of its own"])
 @pytest.mark.parametrize("interrupted_in", ["putenv", "submit", "shutdown"])
-def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, interrupted_in):
+def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, raised, interrupted_in):
     """Raised in it, it may leave a lock held, for which the end of the pool waits for ever, a worker nobody ends, or
     a variable of the environment as the workers need it."""
     submitted, variables, plain = [], {name: os.environ.get(name) for name in SINGLE_THREAD}, os.putenv
@@ -164,7 +225,7 @@ def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, int
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Interrupted)
     former = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
-        with caller(), pytest.raises(KeyboardInterrupt):
+        with caller(), pytest.raises(raised):
             ordered_map(_no_start, (), _environment_of, ["PATH"] * 8, 2)
         assert signal.getsignal(signal.SIGINT) is signal.default_int_handler and not is_noted()
         with at_a_terminal(), pytest.raises(KeyboardInterrupt):
@@ -218,9 +279,13 @@ def run_interrupted_worker(start: str, call: str, handler) -> tuple[int, str, st
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
 @pytest.mark.parametrize("start, call, printed", [
-    ("_interrupt_the_start", "_first_large", ""), ("_interrupt_the_sending", "_first_large", "item 0\n"),
-    ("_no_start", "_interrupt_and_wait", "item 0\n")],
-    ids=["while it starts", "while it sends a result", "while it calculates"])
+    ("_interrupt_the_start", "_first_large", ""), ("_lose_an_interruption", "_first_large", ""),
+    ("_interrupt_the_sending", "_first_large", "item 0\n"),
+    ("_interrupt_the_sending_despite_a_handler", "_first_large", "item 0\n"),
+    ("_no_start", "_interrupt_and_wait", "item 0\n"), ("_no_start", "_stops_by_a_flag", "item 0\n")],
+    ids=["while it starts", "while it starts and loses it", "while it sends a result",
+         "while it sends a result and the engine has a handler", "while it calculates",
+         "while it calculates and a handler of the engine goes on"])
 def test_an_interrupted_worker_ends_its_call_and_its_message_and_starts_no_further_call(start, call, printed):
     """A worker ends the call that runs, sends a message it has begun to the end, and calculates nothing after it.
     Interrupted between two parts of a message, it left the command waiting for the second one."""

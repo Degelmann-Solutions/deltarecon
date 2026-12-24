@@ -16,11 +16,12 @@ projection ends the run with the outcome ``error`` and the diagnostic ``state_no
 it raises while it projects the state, or while the outcomes of the projection are read, with the
 diagnostic ``state_not_calculated``. This holds for a ``sys.exit`` too, whatever status it names. A
 :class:`~degelmann.deltarecon.documents.Rejection` and a :class:`UsageError` keep their meaning, and
-Ctrl+C ends the command. A state without a model point gives ``no_model_point``, an id the schema
-forbids ``invalid_model_point_id``. A :class:`ModelPointFailure` as the outcome of a model point still
-fails that point, and an error of the core, such as another number of outcomes than model points,
-still stops the procedure. A session may project the selection at once through ``project_many``; its
-outcomes are checked in writer order as those of ``project``.
+Ctrl+C ends the command, whatever handler the engine has set up for it. A state without a model point
+gives ``no_model_point``, an id the schema forbids ``invalid_model_point_id``. A
+:class:`ModelPointFailure` as the outcome of a model point still fails that point, and an error of the
+core, such as another number of outcomes than model points, still stops the procedure. A session may
+project the selection at once through ``project_many``; its outcomes are checked in writer order as
+those of ``project``.
 
 Every response that repeats a stage the engine declares, whatever its outcome, names after ``stage``
 the domain reference the engine declares for it, ``domain_reference``; a rejection with

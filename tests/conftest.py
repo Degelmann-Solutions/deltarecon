@@ -854,10 +854,26 @@ def _interrupt_the_sending() -> None:
     Connection._send = send
 
 
+_set_up = signal.signal  # as in an engine that writes ``from signal import signal``
+
+
+def _interrupt_the_sending_despite_a_handler() -> None:
+    """The same in a worker whose engine has set up a handler of its own for Ctrl+C."""
+    _set_up(signal.SIGINT, stops)
+    _interrupt_the_sending()
+
+
 def _interrupt_the_start() -> None:
     """The user presses Ctrl+C while this start of a worker runs, which takes a minute."""
     os.killpg(0, signal.SIGINT)
     time.sleep(60)
+
+
+def _lose_an_interruption() -> None:
+    """The user presses Ctrl+C while this start of a worker runs, which catches every exception."""
+    with suppress(BaseException):
+        os.killpg(0, signal.SIGINT)
+        time.sleep(60)
 
 
 def _first_large(item: int) -> bytes:
@@ -871,6 +887,14 @@ def _interrupt_and_wait(item: int) -> None:
     print("item", item, flush=True)
     os.killpg(0, signal.SIGINT)
     time.sleep(60)
+
+
+def _stops_by_a_flag(item: int) -> None:
+    """The user presses Ctrl+C while this call runs, in which the engine has a handler for it that sets a flag."""
+    print("item", item, flush=True)
+    former = signal.signal(signal.SIGINT, goes_on)
+    os.killpg(0, signal.SIGINT)
+    signal.signal(signal.SIGINT, former)
 
 
 def _deaf(item: int) -> None:
@@ -1381,9 +1405,29 @@ def at_a_terminal():
         signal.signal(signal.SIGINT, former)
 
 
-def interrupted(engine, while_it: str, state: int):
+def stops(number, frame):
+    """A handler of Ctrl+C as many scripts have one."""
+    sys.exit(130)
+
+
+def goes_on(number, frame) -> None:
+    """A handler of Ctrl+C that sets a flag, for which the calculation asks at a place of its choice."""
+
+
+def pressed(handler, number: int = signal.SIGINT) -> Exception:
+    """Ctrl+C, or another signal, in an engine that has ``handler`` for it as long as it calculates. Returns what the
+    calculation raises for the flag when the handler goes on."""
+    former = signal.signal(number, handler)
+    try:
+        signal.raise_signal(number)
+    finally:
+        signal.signal(number, former)
+    return RuntimeError("the user has stopped the calculation")
+
+
+def interrupted(engine, while_it: str, state: int, ctrl_c=KeyboardInterrupt):
     """``engine``, interrupted by Ctrl+C at the ``state``-th state it opens, counted from 0, while it does
-    ``while_it``, one of ``INTERRUPTED``, with that state."""
+    ``while_it``, one of ``INTERRUPTED``, with that state. ``ctrl_c`` returns or raises what Ctrl+C raises there."""
     plain, opened = engine.open, []
 
     @contextmanager
@@ -1394,25 +1438,28 @@ def interrupted(engine, while_it: str, state: int):
                 yield session
             return
         if while_it == INTERRUPTED[0]:
-            raise KeyboardInterrupt
+            raise ctrl_c()
         if while_it == INTERRUPTED[3]:
             with suppress(KeyboardInterrupt):
                 signal.raise_signal(signal.SIGINT)
         with plain(*arguments) as session:
             project = session.project
 
+            def ended(model_point_id):
+                raise ctrl_c()
+
             def lost(model_point_id):
                 try:
                     signal.raise_signal(signal.SIGINT)
                 except BaseException as error:
                     raise RuntimeError(f"{type(error).__name__} in lapse_rate(t=3)") from None
-            session.project = {INTERRUPTED[1]: breaking_off(session, KeyboardInterrupt()), INTERRUPTED[3]: project,
+            session.project = {INTERRUPTED[1]: ended, INTERRUPTED[3]: project,
                                INTERRUPTED[4]: lost}.get(while_it) or breaking_off(session, RuntimeError("breaks off"))
             try:
                 yield session
             except Exception:  # the state broke off, and the engine is closing it
                 if while_it == INTERRUPTED[2]:
-                    raise KeyboardInterrupt from None
+                    raise ctrl_c() from None
                 raise
     engine.open = open_state
     return engine
