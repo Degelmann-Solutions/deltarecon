@@ -823,10 +823,25 @@ def test_a_message_names_neither_folder_however_the_error_writes_the_path(monkey
     # The slashes before the path stay, as in every message before contract 3.7.
     assert error_message(ValueError(f"no repository file://{tmp_path.as_posix()}/rel"), tmp_path) == \
         "ValueError: no repository file://<repositories>/rel"
+    # As Python reads the name of a folder that is not UTF-8.
+    latin = tmp_path / "caf\udce9"
+    for error in (FileNotFoundError(2, "No such file", f"{latin}/rel"), ValueError(f"No such file: '{latin}/rel'")):
+        assert error_message(error, latin).endswith("No such file: '<repositories>/rel'")
     # A container may hold the clone at the root of its system, which has no name.
     monkeypatch.setattr(tempfile, "gettempdir", lambda: "/")
     assert error_message(ValueError(f"cannot read /{SCRATCH_PREFIX}ab12/rel beside /rel/params.csv"), Path("/")) == \
         "ValueError: cannot read <scratch>/rel beside /rel/params.csv"
+
+
+def test_a_message_names_a_folder_beside_the_repositories_as_it_is(tmp_path):
+    """Its name may begin as theirs does."""
+    repositories = tmp_path / "repos"
+    for name in ("repos-old", "repos2", "repos_old", "repos.bak", "repos--old"):
+        text = f"cannot read {tmp_path / name}"
+        assert error_message(ValueError(text), repositories) == f"ValueError: {text}"
+    for named in ("{}", "'{}'", "{}.", "{}: it is no folder", "{}, a folder", "{}/rel", "{}->/rel", "{}...failed"):
+        assert error_message(ValueError(named.format(repositories)), repositories) == \
+            "ValueError: " + named.format("<repositories>")
 
 
 class ClosingFails(ProjectionBreaks):

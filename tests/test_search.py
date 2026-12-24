@@ -1861,6 +1861,29 @@ def test_both_switches_run_no_state_and_keep_comparisons_on_target_views(history
         assert stored(folder / entry["compare"]["result"]["path"])["outcome"] == "compared"
 
 
+# State 1 fails in a full run: a model check of a point is false, which concerns no quantity of a target.
+CHECK = (
+    ("k0", "The base.\n", (), POINTS, PARAMS),
+    ("k1", "Raise MP-B; a check fails\n", ("data",), POINTS_B.replace("MP-D,3,4,1e16", "MP-D,3,4,1e16!"), PARAMS),
+    ("k2", "Raise MP-A; the check holds again\n", ("data",), POINTS_B.replace("MP-A,12,13,1.5", "MP-A,12,13,2.5"), PARAMS),
+)
+
+
+def test_a_state_that_failed_outside_the_target_runs_on_the_target_unless_the_walk_is_reused(world):
+    """A state taken from the walk stays the full run it is there, so both switches together find less."""
+    build(world, CHECK)
+    older, newer = record(world, "k0", WalkStub(CHECK), label="N"), record(world, "k2", WalkStub(CHECK), label="N+1")
+    walked = run_walk(world, older, newer, WalkStub(CHECK))
+    assert walked.attributed and [state["outcome"] for state in walked.result["states"]] == [
+        "succeeded", "failed", "succeeded"]
+    options = {"quantities": [COUNT], "periods": "0-1", "walk": world / "walk", "target_only": True}
+    ran = run_search(world, older, newer, WalkStub(CHECK), **options).result
+    assert [entry["revisions"] for entry in ran["contributions"]] == [["k1"], ["k2"]] and ran["findings"] == []
+    reused = run_search(world, older, newer, WalkStub(CHECK), output="reused", reuse=True, **options).result
+    assert [entry["revisions"] for entry in reused["contributions"]] == [["k1", "k2"]]
+    assert [finding["code"] for finding in reused["findings"]] == ["state_did_not_run"]
+
+
 def test_the_switch_target_only_without_a_narrowed_target_is_a_usage_error(history, monkeypatch, capsys):
     world, older, newer = history
     before = folder_hashes(world)

@@ -336,7 +336,8 @@ to cannot be removed.
   `<repositories>`, and a character that UTF-8 cannot encode is written as its
   escape, such as `\udce9`. So a repeated run that ends with the same error writes
   the same message, also with other folders, as long as an absolute path names
-  them. Any other path, a relative one included, stands as the error words it.
+  them. Any other path, a relative one included, may stand in it as the error
+  words it.
 - A model point the engine reports as one it cannot calculate still gives
   `failed`, and a request the engine does not accept still gives `rejected`.
   `error` is for a state that was accepted and cannot be read, or whose

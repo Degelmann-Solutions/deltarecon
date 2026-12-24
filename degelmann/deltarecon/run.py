@@ -55,7 +55,7 @@ from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQ
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
-                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError, error_text)
+                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError, encodable, error_text)
 
 RESPONSE_NAME = "response.json"
 EXPORT_NAME = "results.csv"
@@ -242,9 +242,10 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
         _engine(context.__exit__, None, None, None)
 
 
-def _without_the_folder(text: str, folder: str, placeholder: str, rest: str = "") -> str:
+def _without_the_folder(text: str, folder: str, placeholder: str, rest: str) -> str:
     """``text`` with ``placeholder`` in the place of ``folder`` and of what the pattern ``rest`` matches after it: first
     as the system writes the folder, then with any separators, as a file error on Windows doubles every backslash."""
+    folder = encodable(folder)  # as the text of an error writes it
     any_separators = r"[/\\]+".join(re.escape(part) for part in re.split(r"[/\\]+", folder))
     for pattern in (re.escape(folder), any_separators):
         text = re.sub(pattern + rest, placeholder, text)
@@ -255,7 +256,8 @@ def error_message(error: BaseException, repositories: Path) -> str:
     """``<kind>: <last line>`` of an exception, with the scratch and repositories folders as placeholders.
 
     So a repeated run that ends with the same error writes the same text, also with other folders. Only absolute
-    forms of the two folders are replaced; any other path, a relative one included, stands as the error words it.
+    forms of the two folders are replaced; a relative path stands as the error words it. A text does not tell where a
+    path begins, so the folder is also replaced within a longer one that holds its whole path.
     """
     lines = error_text(error).strip().splitlines()
     text = type(error).__name__ + (f": {lines[-1].strip()}" if lines else "")
@@ -265,7 +267,8 @@ def error_message(error: BaseException, repositories: Path) -> str:
     places = {str(Path(repositories).resolve()), str(Path(repositories).absolute())}
     for folder in sorted(places, key=len, reverse=True):
         if folder.strip("/"):  # the root of the system has no name
-            text = _without_the_folder(text, folder.rstrip("/\\"), "<repositories>")
+            # Not the beginning of another name, such as ``repos-old`` or ``repos.bak`` beside ``repos``.
+            text = _without_the_folder(text, folder.rstrip("/\\"), "<repositories>", r"(?!-*\w|\.\w)")
     return text
 
 

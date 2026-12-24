@@ -12,12 +12,16 @@ from __future__ import annotations
 
 import csv
 import difflib
+import enum
 import errno
+import faulthandler
 import hashlib
 import io
 import json
 import math
+import multiprocessing
 import os
+import pickle
 import re
 import shutil
 import signal
@@ -28,6 +32,7 @@ import threading
 import time
 import types
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -423,17 +428,77 @@ class Caused(Exception):
         return self.args[0] + (f": {self.__cause__}" if self.__cause__ else "")
 
 
-def _caused() -> Exception:
-    error = Caused("no rate for age 37")
-    error.__cause__ = ValueError("the table is empty")
-    return error
+class CausedByAKind(Exception):
+    """An error whose text names the kind of its cause."""
+
+    def __str__(self):
+        return f"{self.args[0]} ({type(self.__cause__).__name__})"
 
 
-class Renamed(Exception):
-    """An error that pickle rebuilds, with its text, as one of another class, as some libraries have it."""
+def _caused(error: Exception, cause: Exception) -> Exception:
+    try:
+        raise error from cause  # which a class that refuses every change allows
+    except type(error):
+        return error
+
+
+class Code(str, enum.Enum):
+    """The codes of an engine's rejections, as the members of an enumeration."""
+    INVALID_MANIFEST = "invalid_manifest"
+
+
+class NoChange(Rejection):
+    """A rejection that has its code as a class and names its cause; the base class does not see its arguments."""
+    code, model_point_ids, change_ids = "invalid_manifest", ("MP-A",), ("r7",)
+
+    def __init__(self, message: str):
+        Exception.__init__(self, message)
+        self.message = message
+
+    def __str__(self):
+        return self.message + (f": {self.__cause__}" if self.__cause__ else "")
+
+
+class Refused(Rejection):
+    """A rejection that words its diagnostic itself and names its cause there, where it has one. Of what the base class
+    sets it has a code alone, one of its own."""
+
+    def __init__(self, change: str, **ids):
+        Exception.__init__(self, change)
+        self.code, self.ids = 37, ids
+
+    def diagnostic(self) -> dict:
+        message = f"no change {self.args[0]}" + (f": {self.__cause__}" if self.__cause__ else "")
+        return {"code": "invalid_manifest", "message": message, **self.ids}
+
+
+class SentByItsArguments(Refused):
+    """A rejection whose class says itself how it travels, without the cause that its diagnostic names."""
 
     def __reduce__(self):
-        return ValueError, self.args
+        return type(self), self.args
+
+
+class ReadInTheCommand(Rejection):
+    """A rejection whose diagnostic takes what the engine holds in the command alone."""
+
+    def diagnostic(self) -> dict:
+        if multiprocessing.parent_process() is not None:
+            raise LookupError("a worker does not know the changes")
+        return super().diagnostic() | {"change_ids": ["r7"]}
+
+
+class InSlots(Rejection):
+    """A rejection that has its members in slots, which its ``vars`` do not hold."""
+    __slots__ = ("code", "message", "model_point_ids", "change_ids")
+
+
+class Renamed(FileNotFoundError):
+    """An error that pickle rebuilds, with its text, as one of another class, as some libraries have it: here as that of
+    the system, whose ``args`` do not hold the name of the file."""
+
+    def __reduce__(self):
+        return FileNotFoundError, (self.errno, self.strerror, self.filename)
 
 
 class NoRate(ModelPointFailure):
@@ -444,11 +509,87 @@ class NoRate(ModelPointFailure):
         self.age = age
 
 
+class SentAsItsBase(ModelPointFailure):
+    """A failure whose class lets it travel as one of the protocol, as an engine may do that its workers raise it."""
+
+    def __reduce__(self):
+        return ModelPointFailure, self.args
+
+
+class NoRateIn(ModelPointFailure):
+    """A failure whose class words its text from its arguments."""
+
+    def __str__(self):
+        return f"{self.args[0]} has no rate for the age {self.args[1]}"
+
+
+class SentAsAnother(NoRateIn):
+    """A failure whose class lets it travel as another one of its engine."""
+
+    def __reduce__(self):
+        return NoRateIn, self.args
+
+
+class NoValue(ModelPointFailure):
+    """A failure whose class words its text from the cell of a model it holds, and which takes no subclass."""
+
+    def __init__(self, cell):
+        super().__init__()
+        self.cell = cell
+
+    def __init_subclass__(cls):
+        raise TypeError(f"{cls.__name__} is a subclass of a class that has none")
+
+    def __str__(self):
+        return f"the cell {self.cell.__name__} has no value"
+
+    def diagnostic(self) -> dict:
+        return {"cell": "lapse_rate"}  # a word of the engine's own: the core reads that of a rejection alone
+
+
+class Blamed(ModelPointFailure):
+    """A failure whose text goes on with that of its cause, where it has one."""
+
+    def __str__(self):
+        return self.args[0] + str(self.__cause__ or "")
+
+
+class Logged(ModelPointFailure):
+    """A failure whose text says whether it has a cause."""
+
+    def __str__(self):
+        return self.args[0] + (", see the log" if self.__cause__ else "")
+
+
+class FromAnError(ModelPointFailure):
+    """A failure of an engine that holds the error it comes from."""
+
+
+@dataclass(frozen=True)
+class NoRow(ModelPointFailure):
+    """A failure that refuses every change, also of its cause."""
+    age: int
+
+    def __str__(self):
+        return f"no row for the age {self.age}"
+
+
+class NoRows(ModelPointFailure, ExceptionGroup):
+    """A failure that is a group of errors: its class takes them when one is made, before ``__init__``."""
+
+
 class NoHistory(UsageError):
     """A usage error whose class takes more than its text."""
 
     def __init__(self, clone: str, revision: str):
         super().__init__(f"the clone {clone} holds no history of {revision}")
+
+
+class SentAsAnError(UsageError):
+    """A usage error whose class lets it travel as an error that is none."""
+
+    def __reduce__(self):
+        return ValueError, self.args
 
 
 def _panic() -> BaseException:
@@ -475,19 +616,24 @@ ERRORS = {
     "two-arguments": lambda: TwoArguments("lapse", "policy_year"),
     "worded": lambda: Worded(37),
     "with-a-function": lambda: _with_a_function(ValueError("the cell lapse_rate is not defined")),
-    "renamed": lambda: Renamed("no rate for age 37"),
+    "renamed": lambda: Renamed(errno.ENOENT, "no such table", "lapse.csv"),
     "exhausted": lambda: StopIteration("no further period"),
     "no-utf-8": lambda: OSError("cannot read caf\udce9.csv"),  # a file name that is not UTF-8, as Python reads it
     "wordless": Wordless,
     "several-lines": lambda: Worded("37\nValueError: invalid sex"),
     "missing-table": lambda: MissingTable("lapse_table.csv"),
-    "caused": _caused,
+    "caused": lambda: _caused(Caused("no rate for age 37"), ValueError("the table is empty")),
+    "caused-by-a-bare-assert": lambda: _caused(Caused("no rate for age 37"), AssertionError()),
+    "caused-by-a-kind": lambda: _caused(CausedByAKind("no rate for age 37"), RuntimeError()),
     "without-a-cause": lambda: Caused("no rate for age 37"),
     "panic": _panic,
     "reject": lambda: _with_a_function(Rejection("invalid_manifest", "The change does not apply.",
                                                  model_point_ids=["MP-C"], change_ids=["chg-a"])),
+    "reject-by-enumeration": lambda: Rejection(Code.INVALID_MANIFEST, "The change does not apply."),
+    "reject-by-an-error": lambda: Rejection("invalid_manifest", KeyError("chg-a")),
     "usage": lambda: UsageError("the history of the clone is cut off"),
     "usage-two-arguments": lambda: NoHistory("models", "r7"),
+    "usage-sent-as-an-error": lambda: SentAsAnError("the clone is no repository"),
     "interrupt": KeyboardInterrupt,
 }
 
@@ -740,8 +886,9 @@ def _leaves_a_thread(item: int) -> None:
         print("item", item, flush=True)
 
 
-def _killed_while_sending() -> None:
-    """The start of a worker that the system kills when it has sent a part of a large result."""
+def _killed_while_sending(status: int | None = None) -> None:
+    """The start of a worker that the system kills, or that ends itself with ``status``, when it has sent a part of a
+    large result."""
     from multiprocessing.connection import Connection
     plain = Connection._send
 
@@ -750,8 +897,91 @@ def _killed_while_sending() -> None:
             return plain(self, buffer, *arguments)
         plain(self, buffer[:50_000], *arguments)
         print("killed", flush=True)
-        os.kill(os.getpid(), signal.SIGKILL)
+        os.kill(os.getpid(), signal.SIGKILL) if status is None else os._exit(status)
     Connection._send = send
+
+
+def _ends_itself_while_sending() -> None:
+    """The start of a worker in which a thread or a handler of the engine ends the process, as if all were done."""
+    _killed_while_sending(0)
+
+
+def _killed_while_it_ends() -> None:
+    """The start of a worker that the system kills when it takes the word to end, after every result has arrived. The
+    workers take their messages in turn, and the next one waits for its turn for ever."""
+    from multiprocessing.connection import Connection
+    plain = Connection._recv
+
+    def receive(self, *arguments):
+        message = plain(self, *arguments)
+        if message.getvalue() == pickle.dumps(None):
+            print("killed", flush=True)
+            os.kill(os.getpid(), signal.SIGKILL)
+        return message
+    Connection._recv = receive
+
+
+def _own_group() -> None:
+    """The start of a worker that Ctrl+C at the terminal shall not reach."""
+    os.setpgid(0, 0)
+
+
+def _does_not_end() -> None:
+    """The start of a worker that does not end when it is asked to, as the pool asks the others when one has died."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def _takes_a_minute(item: int) -> None:
+    print(os.getpid(), flush=True)
+    time.sleep(60)
+
+
+def _first_dies(item: int) -> None:
+    """The worker of the first call dies when the others have started; the other calls take a minute."""
+    time.sleep(60 if item else 0.5)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def _has_a_helper() -> None:
+    """The start of a worker that has a process of its own, as a pool of the engine. It holds the files of the worker
+    open, so that the system takes what is sent to the worker for something that may still be read."""
+    if os.fork() == 0:
+        time.sleep(60)
+        os._exit(0)
+
+
+def _fork_server_dies(item: int) -> None:
+    """The first call ends the process that started the workers, which alone tells whether one has ended; it may do so
+    where the system lets it start no further one. Each call takes a minute."""
+    if item == 0:
+        time.sleep(0.5)
+        os.kill(os.getppid(), signal.SIGKILL)
+    time.sleep(60)
+
+
+def _first_fails_second_dies(item: int) -> None:
+    """The first call raises an error, and shortly after it the worker of the second one dies."""
+    if item == 0:
+        time.sleep(0.5)
+        raise ValueError("no rate for the age 37")
+    time.sleep(0.7 if item == 1 else 60)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def wait_in_the_pool(name: str) -> None:
+    """In a command: once its workers have been started, it goes into the code of the pool for the call ``name`` only
+    when the pool has noticed that one of them has died, and holds its lock."""
+    from concurrent import futures
+
+    def called(self, *arguments, **options):
+        until = time.monotonic() + 10
+        while len(self._processes) == self._max_workers and not self._broken and time.monotonic() < until:
+            self._executor_manager_thread_wakeup.wakeup()  # it may not look at the last worker yet
+            time.sleep(0.01)
+        return getattr(super(Late, self), name)(*arguments, **options)
+
+    Late = type("Late", (futures.ProcessPoolExecutor,), {name: called})
+    futures.ProcessPoolExecutor = Late
 
 
 def _interrupt_the_command(item: tuple[int, str]) -> None:
@@ -763,18 +993,73 @@ def _interrupt_the_command(item: tuple[int, str]) -> None:
     Path(file).touch()
 
 
-# Failures of a model point that pickle refuses or cannot rebuild: the second as an engine raises one from an error.
-FAILURES = {"of a class of its own": lambda: _with_a_function(NoRate("lapse_table.csv", 37)),
-            "that holds an error": lambda: ModelPointFailure(TwoArguments("lapse", "policy_year"))}
-
-
-def _fails(item: tuple[str, str]) -> ModelPointFailure:
-    """Raises a failure of a model point, or returns it as its outcome."""
-    kind, how = item
-    failure = FAILURES[kind]()
-    if how == "raised":
-        raise failure
+def _of_a_session(**members) -> ModelPointFailure:
+    """The last failure of a session that keeps all of them, as each of them keeps the session."""
+    session = types.SimpleNamespace(failures=[], **members)
+    for age in range(18, 38):
+        failure = NoRate("lapse.csv", age)
+        failure.session, failure.table = session, "lapse.csv"  # in this order: one that is lost loses no other
+        session.failures.append(failure)
     return failure
+
+
+# What an engine reports and pickle alone does not bring to the parent as it is: failures that hold what pickle refuses,
+# as a cell of a model; those whose class words them by their cause, which a pool sets, or refuses it; those an engine
+# raises from an error or a group of them, which pickle cannot rebuild, rebuilds with another text, or knows in the
+# worker alone; those that lead back to themselves; and reports of a class that travels as another one, is made in the
+# call, is known in the worker alone or is another one in the command, or that has what the core reads in its class, in
+# slots or in words of its own.
+REPORTS = {"with a cell": lambda: _with_a_function(NoRate("lapse.csv", 37)),
+           "that names its cell": lambda: NoValue(lambda: None),
+           "that may name a cause": lambda: Blamed("no rate for the age 37"),
+           "that names its cause": lambda: _caused(Blamed("no rate for the age 37"), KeyError("lapse")),
+           "that says that it has a cause": lambda: _caused(Logged("no rate for the age 37"), AssertionError()),
+           "that is frozen": lambda: NoRow(37),
+           "that is frozen and has a cause": lambda: _caused(NoRow(37), KeyError("lapse")),
+           "of two arguments": lambda: ModelPointFailure("no rate", 37),
+           "from an error of two arguments": lambda: FromAnError(TwoArguments("lapse", "policy_year")),
+           "from an error that words its text": lambda: FromAnError(Worded(37)),
+           "from an error of the worker": lambda: FromAnError(_foreign("Foreign", Exception)("no row 37")),
+           "from errors of the worker": lambda: NoRows("no rows", [_foreign("Foreign", Exception)("no row 37")]),
+           "of a session": _of_a_session, "of a session with a cell": lambda: _of_a_session(cell=lambda: None),
+           "sent as its base": lambda: SentAsItsBase("no rate for the age 37"),
+           "sent as another one of its engine": lambda: SentAsAnother("lapse.csv", 37),
+           "of a class made in the call": lambda: type("Made", (ModelPointFailure,), {})("no row 37"),
+           "of the worker": lambda: _foreign("Foreign", NoRate)("lapse.csv", 37),
+           "of a class that is another one in the command": lambda: _foreign("Worded", ModelPointFailure, __name__)(
+               "no row 37"),
+           "a rejection of the worker": lambda: _foreign("Foreign", Rejection)(
+               *map(_foreign("Text", str), ("invalid_manifest", "no change r7")),
+               model_point_ids=[_foreign("Text", str)("MP-A")], change_ids=[_foreign("Text", str)("r7")]),
+           "a rejection of the worker with the code of its class": lambda: _foreign("Foreign", NoChange)("no change r7"),
+           "a rejection that names a cause": lambda: _caused(NoChange("no change r7"), KeyError("r7")),
+           "a rejection with a diagnostic of its own": lambda: Refused("r7", model_point_ids=["MP-A"],
+                                                                       change_ids=["r7"]),
+           "a rejection of the worker with a diagnostic of its own": lambda: _foreign("Foreign", Refused)("r7"),
+           "a rejection that travels as its class says": lambda: _caused(SentByItsArguments("r7"), KeyError("r6")),
+           "a rejection with a diagnostic of the command": lambda: ReadInTheCommand(
+               "invalid_manifest", "no change r7", model_point_ids=["MP-A"]),
+           "a rejection with members in slots": lambda: InSlots("invalid_manifest", "no change r7",
+                                                                model_point_ids=["MP-A"], change_ids=["r7"]),
+           "a usage error of the worker": lambda: _foreign("NoClone", UsageError)("the history is cut off")}
+
+
+def _reports(item: tuple[str, str]) -> Exception:
+    """Raises a report of ``REPORTS``, or returns it, as an engine may do with the failure of a model point."""
+    kind, how = item
+    faulthandler.dump_traceback_later(20, exit=True)  # should it never be sent: a worker that ends breaks the pool
+    report = REPORTS[kind]()
+    if how == "raised":
+        raise report
+    return report
+
+
+def _broken_solver(item: int) -> int:
+    """The first call ends with the error of a pool the engine has for itself; the worker stays as it is."""
+    from concurrent.futures.process import BrokenProcessPool
+    if item == 0:
+        raise BrokenProcessPool("the solver broke off")
+    return item
 
 
 def _environment_of(name: str) -> str | None:
@@ -782,9 +1067,10 @@ def _environment_of(name: str) -> str | None:
     return os.environ.get(name)
 
 
-def _foreign(name: str, base: type) -> type:
-    """A class of a module that only this process holds, as a worker holds the package of an exported model."""
-    module = sys.modules.setdefault("held_by_the_worker_alone", types.ModuleType("held_by_the_worker_alone"))
+def _foreign(name: str, base: type, module: str = "held_by_the_worker_alone") -> type:
+    """A class of a module that only this process holds, as a worker holds the package of an exported model; of another
+    ``module``, a class that only this process has there, as when a worker holds this package of another state."""
+    module = sys.modules.setdefault(module, types.ModuleType(module))
     setattr(module, name, type(name, (base,), {"__module__": module.__name__}))
     return getattr(module, name)
 

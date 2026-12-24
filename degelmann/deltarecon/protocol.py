@@ -9,7 +9,10 @@ imported from.
 from __future__ import annotations
 
 import copyreg
+import io
+import json
 import pickle
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ContextManager, Mapping, Protocol
@@ -33,24 +36,77 @@ def error_text(error: BaseException) -> str:
         return ""
 
 
-def _travels(value) -> bool:
-    """Whether pickle can send ``value`` to another process and rebuild it there."""
+def base_of(error: BaseException) -> type:
+    """The class of this module that a report of an engine is of, ``RuntimeError`` for any other error."""
+    return next((kind for kind in type(error).__mro__ if kind.__module__ == __name__), RuntimeError)
+
+
+class _Whole(pickle.Pickler):
+    """Takes every report in a value with all that it holds. Were each taken in its parts, as it is by any other
+    pickler, two that lead to each other would be taken without end."""
+
+    def reducer_override(self, value):
+        if isinstance(value, _Report):
+            return copyreg.__newobj__, (type(value), *value.args), vars(value)  # not through ``__init__``
+        return NotImplemented
+
+
+def _pickled(value) -> bytes:
+    """``value`` by itself, ``b""`` where pickle refuses it."""
+    file = io.BytesIO()
     try:
-        pickle.loads(pickle.dumps(value))
-    except Exception:  # noqa: BLE001  (whatever the class of the value raises)
-        return False
-    return True
+        _Whole(file).dump(value)
+    except Exception:  # noqa: BLE001  (whatever a class raises that does not travel)
+        return b""
+    return file.getvalue()
+
+
+def members_of(error: BaseException) -> dict:
+    """What the core reads of a rejection, its diagnostic, under the names it has in ``Rejection`` and as JSON holds it:
+    the process it goes to may not know the class of a text. ``{}`` for any other error, and where the method of the
+    rejection fails; in the command it may know more, or fails as well."""
+    if not isinstance(error, Rejection):
+        return {}
+    try:
+        return {"model_point_ids": [], "change_ids": []} | json.loads(json.dumps(error.diagnostic()))
+    except Exception:  # noqa: BLE001  (whatever the method of the engine raises)
+        return {}
+
+
+def _rebuilt(base: type, text: str, members: dict, cause: str | None, kind: bytes, arguments: bytes,
+             attributes: list[bytes]) -> Exception:
+    """A report in the process it has come to, with the attributes that can be loaded there: of its class where that
+    gives it its text and its diagnostic, from its arguments or from this text, else of the class ``base`` of this
+    module. For the error it came from, which its class may name, it has one with the text ``cause``."""
+    held = {}
+    for attribute in attributes:
+        with suppress(Exception):  # whatever a class raises that is not rebuilt
+            held.update(pickle.loads(attribute))
+    for taken in (arguments, pickle.dumps((text,))):
+        with suppress(Exception):
+            report = copyreg.__newobj__(pickle.loads(kind), *pickle.loads(taken))  # not through ``__init__``
+            vars(report).update(held)
+            if cause is not None:
+                report.__cause__ = RuntimeError(cause)
+            # Its name may stand for a class of another kind here, where a worker has this package of another state.
+            if isinstance(report, base) and error_text(report) == text and members in ({}, members_of(report)):
+                return report
+    report = base.__new__(base, text)
+    vars(report).update(held | members)
+    return report
 
 
 class _Report(Exception):
-    """What an engine reports to the core by an exception of its own kind. It arrives as that kind also when a worker
-    process raises it or returns it, whatever its class takes and whatever it holds: it is rebuilt, not through
-    ``__init__``, from its arguments, or its text where they cannot travel, and from the attributes that can."""
+    """What an engine reports to the core by an exception of its own kind. It arrives as that kind, with its text and
+    its diagnostic, also when a worker process raises it or returns it, whatever its class takes and whatever it holds:
+    it travels in parts, and what cannot be loaded where it arrives is left out. One that a call returns, and whose
+    class has a ``__reduce__`` of its own, travels as that says."""
 
     def __reduce__(self):
-        arguments = self.args if _travels(self.args) else (error_text(self),)
-        attributes = {name: value for name, value in vars(self).items() if _travels(value)}
-        return copyreg.__newobj__, (type(self), *arguments), attributes
+        cause = self.__cause__
+        return _rebuilt, (base_of(self), error_text(self), members_of(self),
+                          None if cause is None else error_text(cause), _pickled(type(self)), _pickled(self.args),
+                          [_pickled({name: value}) for name, value in vars(self).items()])
 
 
 class Rejection(_Report):

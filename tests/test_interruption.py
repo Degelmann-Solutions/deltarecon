@@ -17,7 +17,7 @@ import pytest
 from degelmann.deltarecon import interruption
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.interruption import check, interruptible, noted
-from degelmann.deltarecon.workers import ordered_map
+from degelmann.deltarecon.workers import SINGLE_THREAD, ordered_map
 
 from conftest import (INTERRUPTED, ROOT, StubSession, WalkStub, _environment_of, _interrupt_the_command, _no_start,
                       at_a_terminal, build, folder_hashes, interrupted, record)
@@ -137,10 +137,16 @@ def test_an_interruption_raises_in_a_worker_while_a_call_runs_and_not_after_one_
 
 
 @pytest.mark.parametrize("caller", [at_a_terminal, nullcontext], ids=["the command", "a program that uses the package"])
-@pytest.mark.parametrize("interrupted_in", ["submit", "shutdown"])
+@pytest.mark.parametrize("interrupted_in", ["putenv", "submit", "shutdown"])
 def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, interrupted_in):
-    """Raised in it, it may leave a lock held, for which the end of the pool waits for ever, or a worker nobody ends."""
-    submitted = []
+    """Raised in it, it may leave a lock held, for which the end of the pool waits for ever, a worker nobody ends, or
+    a variable of the environment as the workers need it."""
+    submitted, variables, plain = [], {name: os.environ.get(name) for name in SINGLE_THREAD}, os.putenv
+
+    def putenv(name, value):
+        plain(name, value)
+        if interrupted_in == "putenv" and os.fsdecode(name) in SINGLE_THREAD and not submitted:
+            signal.raise_signal(signal.SIGINT)
 
     class Interrupted(futures.ProcessPoolExecutor):
         def submit(self, *arguments):
@@ -154,6 +160,7 @@ def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, int
                 signal.raise_signal(signal.SIGINT)
             super().shutdown(*arguments, **options)
 
+    monkeypatch.setattr(os, "putenv", putenv)
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Interrupted)
     former = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
@@ -165,6 +172,7 @@ def test_an_interruption_waits_for_the_code_of_the_pool(monkeypatch, caller, int
     finally:
         signal.signal(signal.SIGINT, former)
     assert len(submitted) == 8 and not multiprocessing.active_children()
+    assert {name: os.environ.get(name) for name in SINGLE_THREAD} == variables
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="os.kill ends the process on Windows")
@@ -177,14 +185,17 @@ def test_an_interruption_of_the_command_alone_starts_no_further_part_of_the_poin
 
 
 @contextmanager
-def a_command(start: str, call: str, handler=signal.default_int_handler, workers: int = 1):
-    """A process with ``handler`` for Ctrl+C, and in a group of its own, that has its workers do four calls and prints
-    how many of them are left after that."""
+def a_command(start: str, call: str, handler=signal.default_int_handler, workers: int = 1, late: str | None = None,
+              items: str = "range(4)"):
+    """A process with ``handler`` for Ctrl+C, and in a group of its own, that has its workers do a call for each of the
+    ``items`` and prints how many of them are left after that. It is ``late`` in a call of the pool, see
+    ``wait_in_the_pool``."""
     code = ("import multiprocessing, sys; sys.path[:0] = sys.argv[1:]\n"
-            f"from conftest import {start}, {call}\n"
+            f"from conftest import {start}, {call}, wait_in_the_pool\n"
+            f"if {late!r} and __name__ == '__main__': wait_in_the_pool({late!r})\n"
             "from degelmann.deltarecon.workers import ordered_map\n"
             "try:\n"
-            f"    ordered_map({start}, (), {call}, range(4), {workers})\n"
+            f"    ordered_map({start}, (), {call}, {items}, {workers})\n"
             "    print('a result')\n"
             "finally:\n"
             "    print(len(multiprocessing.active_children()), 'workers left')\n")
@@ -241,10 +252,61 @@ def test_a_second_interruption_ends_a_command_that_waits_for_a_worker(call):
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
-@pytest.mark.parametrize("workers", [1, 2])
-def test_a_worker_that_is_killed_while_it_sends_a_result_breaks_the_pool_as_every_other(workers):
+@pytest.mark.parametrize("start, workers", [
+    ("_killed_while_sending", 1), ("_killed_while_sending", 2), ("_ends_itself_while_sending", 2)])
+def test_a_worker_that_is_killed_while_it_sends_a_result_breaks_the_pool_as_every_other(start, workers):
     """The pool of Python waits for the rest of the result for ever, and its other workers for their turn to send."""
-    with a_command("_killed_while_sending", "_first_large", workers=workers) as process:
+    with a_command(start, "_first_large", workers=workers) as process:
         out, err = process.communicate(timeout=15)
     assert process.returncode == 1 and "killed\n" in out and out.endswith("\n0 workers left\n"), out
     assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+def test_a_worker_that_is_killed_beside_one_that_does_not_end_breaks_the_pool():
+    with a_command("_does_not_end", "_takes_a_minute", workers=2) as process:
+        first, _ = process.stdout.readline(), process.stdout.readline()  # both have started
+        os.kill(int(first), signal.SIGKILL)
+        out, err = process.communicate(timeout=15)
+    assert process.returncode == 1 and out == "0 workers left\n", out
+    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+@pytest.mark.parametrize("call, late, error", [
+    ("_first_dies", "submit", "BrokenProcessPool: a worker process ended before it returned its results"),
+    ("_first_fails_second_dies", "shutdown", "ValueError: no rate for the age 37")],
+    ids=["while the command hands in the calls", "after the error of another"])
+def test_a_worker_that_is_killed_leaves_no_lock_for_which_the_command_waits(call, late, error):
+    """Python's pool asks the other workers to end and holds its lock until they have; here they never do."""
+    with a_command("_does_not_end", call, workers=3, late=late) as process:
+        out, err = process.communicate(timeout=20)
+    assert process.returncode == 1 and out == "0 workers left\n" and err.rstrip().endswith(error), err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+def test_a_worker_that_is_killed_breaks_the_pool_also_while_a_process_of_its_own_holds_its_files():
+    """The pool of Python waits, with its lock held, until each call that is larger than a pipe takes has been read."""
+    with a_command("_has_a_helper", "_first_dies", workers=2, items="[b'', *[bytes(200_000)] * 3]") as process:
+        assert process.wait(timeout=15) == 1
+        os.killpg(process.pid, signal.SIGKILL)  # the process of the worker holds the output open as well
+        out, err = process.communicate()
+    assert out == "0 workers left\n", out
+    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+
+
+@pytest.mark.skipif("forkserver" not in multiprocessing.get_all_start_methods(), reason="needs the fork server")
+@pytest.mark.parametrize("start, late", [("_no_start", None), ("_own_group", "submit")])
+def test_no_worker_is_left_when_the_fork_server_has_ended(start, late):
+    """Nor one in a process group of its own, when the pool notices it before the command does, as it nearly always does."""
+    with a_command(start, "_fork_server_dies", workers=3, late=late) as process:
+        out, err = process.communicate(timeout=20)  # a worker that is left would hold the output open for a minute
+    assert process.returncode == 1 and out == "0 workers left\n", out
+    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+def test_a_worker_that_is_killed_after_the_last_result_leaves_the_results_as_they_are():
+    with a_command("_killed_while_it_ends", "_first_large", workers=2) as process:
+        out, err = process.communicate(timeout=15)
+    assert process.returncode == 0 and "killed\n" in out and out.endswith("\na result\n0 workers left\n"), (out, err)

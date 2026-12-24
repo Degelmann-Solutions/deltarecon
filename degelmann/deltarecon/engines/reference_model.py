@@ -110,7 +110,7 @@ points are projected in the parent, one after the other. The worker count is not
 changes no byte of any document as long as no worker dies and the code of the state does not call
 ``sys.exit``: in a worker it ends the run with the outcome ``error``, in the parent the command. A
 worker that ends before it returns its results, as one the system stops for want of memory, ends the
-run with the outcome ``error``; ``workers.ordered_map`` names the one moment at which it does not.
+run with the outcome ``error``.
 
 Changes
 -------

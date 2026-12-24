@@ -6,23 +6,31 @@ the reference model use one throw-away commit with a point of unknown sex and th
 """
 from __future__ import annotations
 
+import gc
+import io
+import json
 import multiprocessing
+import os
 import signal
 import subprocess
 import sys
+import threading
+import types
 from concurrent import futures
+from multiprocessing import connection
 
 import pytest
 
 from degelmann.deltarecon import workers
 from degelmann.deltarecon.engines.reference_model import PATHS
 from degelmann.deltarecon.replay import replay
-from degelmann.deltarecon.run import ModelPointFailure, UsageError
+from degelmann.deltarecon.run import ModelPointFailure, Rejection, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
-from conftest import (POINTS, ROOT, NoRate, Worded, as_bits, POINT_TABLE, StubEngine, WorkerStub, _stub_project,
-                      _stub_start, at_a_terminal, cli, commit, edit_file, model_request, run_stub, stored, text,
-                      throwaway, with_columns, without_volatile, _environment_of, _fails, _no_start)
+from conftest import (POINTS, ROOT, Blamed, FromAnError, Logged, NoRate, NoRateIn, NoRow, Worded, as_bits, POINT_TABLE,
+                      StubEngine, WorkerStub, _broken_solver, _stub_project, _stub_start, at_a_terminal, cli, commit,
+                      edit_file, model_request, run_stub, stored, text, throwaway, with_columns, without_volatile,
+                      _environment_of, _no_start, _reports)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -68,7 +76,8 @@ def with_base(world, base: str) -> None:
     ("worded", "error", {"code": "state_not_calculated", "message": "Worded: there is no rate for the age 37"}),
     ("with-a-function", "error", {"code": "state_not_calculated",
                                   "message": "ValueError: the cell lapse_rate is not defined"}),
-    ("renamed", "error", {"code": "state_not_calculated", "message": "Renamed: no rate for age 37"}),
+    ("renamed", "error", {"code": "state_not_calculated",
+                          "message": "Renamed: [Errno 2] no such table: 'lapse.csv'"}),
     ("exhausted", "error", {"code": "state_not_calculated", "message": "StopIteration: no further period"}),
     ("no-utf-8", "error", {"code": "state_not_calculated", "message": "OSError: cannot read caf\\udce9.csv"}),
     ("wordless", "error", {"code": "state_not_calculated", "message": "Wordless"}),
@@ -77,10 +86,14 @@ def with_base(world, base: str) -> None:
                                 "message": "MissingTable: [Errno 2] the table lapse_table.csv is missing"}),
     ("caused", "error", {"code": "state_not_calculated",
                          "message": "Caused: no rate for age 37: the table is empty"}),
+    ("caused-by-a-bare-assert", "error", {"code": "state_not_calculated", "message": "Caused: no rate for age 37:"}),
+    ("caused-by-a-kind", "error", {"code": "state_not_calculated",
+                                   "message": "CausedByAKind: no rate for age 37 (RuntimeError)"}),
     ("without-a-cause", "error", {"code": "state_not_calculated", "message": "Caused: no rate for age 37"}),
     ("panic", "error", {"code": "state_not_calculated", "message": "PanicException: index out of bounds"}),
     ("reject", "rejected", {"code": "invalid_manifest", "message": "The change does not apply.",
                             "model_point_ids": ["MP-C"], "change_ids": ["chg-a"]}),
+    ("reject-by-enumeration", "rejected", {"code": "invalid_manifest", "message": "The change does not apply."}),
 ])
 def test_an_error_in_a_worker_ends_the_run_as_in_the_loop(world, monkeypatch, base, outcome, diagnostic):
     """Also one that pickle refuses, cannot rebuild, or rebuilds with another text: a worker count changes no byte."""
@@ -124,8 +137,11 @@ def test_a_worker_that_ends_or_raises_what_the_parent_does_not_know_ends_the_run
 
 @pytest.mark.parametrize("base, error, message", [
     ("usage", UsageError, "the history of the clone is cut off"),
-    ("usage-two-arguments", UsageError, "the clone models holds no history of r7"), ("interrupt", KeyboardInterrupt, "")])
+    ("usage-two-arguments", UsageError, "the clone models holds no history of r7"),
+    ("usage-sent-as-an-error", UsageError, "the clone is no repository"), ("interrupt", KeyboardInterrupt, ""),
+    ("reject-by-an-error", AttributeError, "'KeyError' object has no attribute 'encode'")])
 def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, base, error, message):
+    """So does a rejection without a diagnostic that the core can read, a fault of the engine."""
     with_base(world, base)
     for folder, engine in (("loop", StubEngine()), ("workers", WorkerStub(2))):
         with pytest.raises(error, match=f"^{message}$"):
@@ -133,24 +149,92 @@ def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, ba
         assert sorted(p.name for p in (world / folder).iterdir()) == ["request.json"]
 
 
-def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(world):
-    """An engine that catches its own error around ``ordered_map`` still catches it."""
-    with_base(world, "worded")
-    with pytest.raises(Worded, match="^there is no rate for the age 37$") as raised:
+@pytest.mark.parametrize("base, of_class, arguments, told", [
+    ("worded", Worded, ("there is no rate for the age 37",), "Worded: there is no rate for the age 37"),
+    ("renamed", FileNotFoundError, (2, "no such table"), "Renamed: [Errno 2] no such table: 'lapse.csv'")])
+def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(world, base, of_class, arguments, told):
+    """An engine that catches its own error around ``ordered_map`` still catches it, as a rule also by the class it
+    travels as."""
+    with_base(world, base)
+    with pytest.raises(of_class) as raised:
         ordered_map(_stub_start, (str(world / "rel"),), _stub_project, ["MP-C"], 1)
-    assert "in _stub_project" in str(raised.value.__cause__)  # the traceback of the worker
+    assert raised.value.args == arguments and f"{type(raised.value).__name__}: {raised.value}" == told
+    traceback = str(raised.value.__cause__)  # that of the worker
+    assert "in _stub_project" in traceback and f"_Carried: {told}\n" in traceback
 
 
-@pytest.mark.parametrize("kind, of_class, text, holds", [
-    ("of a class of its own", NoRate, "lapse_table.csv has no rate for the age 37", {"age": 37}),
-    ("that holds an error", ModelPointFailure, "the table lapse has no column policy_year", {})])
-def test_a_failure_of_a_model_point_arrives_as_one_whatever_it_holds(kind, of_class, text, holds):
+@pytest.mark.parametrize("kind, of_class, text, holds, shown", [
+    ("with a cell", NoRate, "lapse.csv has no rate for the age 37", ["age"],
+     "NoRate('lapse.csv has no rate for the age 37')"),
+    ("that names its cell", ModelPointFailure, "the cell <lambda> has no value", [],
+     "NoValue('the cell <lambda> has no value')"),
+    ("that may name a cause", ModelPointFailure, "no rate for the age 37", [], "Blamed('no rate for the age 37')"),
+    ("that names its cause", ModelPointFailure, "no rate for the age 37'lapse'", [],
+     "Blamed(\"no rate for the age 37'lapse'\")"),
+    ("that says that it has a cause", Logged, "no rate for the age 37, see the log", [],
+     "Logged('no rate for the age 37')"),
+    ("that is frozen", ModelPointFailure, "no row for the age 37", ["age"], "NoRow('no row for the age 37')"),
+    ("that is frozen and has a cause", ModelPointFailure, "no row for the age 37", ["age"],
+     "NoRow('no row for the age 37')"),
+    ("of two arguments", ModelPointFailure, "('no rate', 37)", [], "ModelPointFailure('no rate', 37)"),
+    ("from an error of two arguments", FromAnError, "the table lapse has no column policy_year", [],
+     "FromAnError('the table lapse has no column policy_year')"),
+    ("from an error that words its text", FromAnError, "there is no rate for the age 37", [],
+     "FromAnError('there is no rate for the age 37')"),
+    ("from an error of the worker", FromAnError, "no row 37", [], "FromAnError('no row 37')"),
+    ("from errors of the worker", ModelPointFailure, "no rows (1 sub-exception)", [],
+     "NoRows('no rows (1 sub-exception)')"),
+    ("of a session", NoRate, "lapse.csv has no rate for the age 37", ["age", "session", "table"],
+     "NoRate('lapse.csv has no rate for the age 37')"),
+    ("of a session with a cell", NoRate, "lapse.csv has no rate for the age 37", ["age", "table"],
+     "NoRate('lapse.csv has no rate for the age 37')"),
+    ("sent as its base", ModelPointFailure, "no rate for the age 37", [], "SentAsItsBase('no rate for the age 37')"),
+    ("sent as another one of its engine", NoRateIn, "lapse.csv has no rate for the age 37", [],
+     "SentAsAnother('lapse.csv', 37)"),
+    ("of a class made in the call", ModelPointFailure, "no row 37", [], "Made('no row 37')"),
+    ("of the worker", ModelPointFailure, "lapse.csv has no rate for the age 37", ["age"],
+     "Foreign('lapse.csv has no rate for the age 37')"),
+    ("of a class that is another one in the command", ModelPointFailure, "no row 37", [], "Worded('no row 37')")])
+def test_a_failure_of_a_model_point_arrives_as_one_whatever_it_holds(kind, of_class, text, holds, shown):
     """An engine may raise it in the call or return it as the outcome of the point."""
     with pytest.raises(ModelPointFailure) as raised:
-        ordered_map(_no_start, (), _fails, [(kind, "raised")], 1)
-    [returned] = ordered_map(_no_start, (), _fails, [(kind, "returned")], 1)
+        ordered_map(_no_start, (), _reports, [(kind, "raised")], 1)
+    [returned] = ordered_map(_no_start, (), _reports, [(kind, "returned")], 1)
     for failure in (raised.value, returned):
-        assert (type(failure), str(failure), vars(failure)) == (of_class, text, holds)
+        assert isinstance(failure, of_class) and (str(failure), sorted(vars(failure))) == (text, holds)
+    assert repr(raised.value) == shown
+
+
+def test_a_failure_that_a_call_returns_keeps_its_class_and_the_text_of_its_cause():
+    """The pool gives the traceback in the worker as a cause to one that a call raises, and none to one it returns."""
+    for kind, of_class, cause in (("that may name a cause", Blamed, None), ("that names its cause", Blamed, "'lapse'"),
+                                  ("that says that it has a cause", Logged, ""), ("that is frozen", NoRow, None)):
+        [failure] = ordered_map(_no_start, (), _reports, [(kind, "returned")], 1)
+        assert type(failure) is of_class, kind
+        assert (None if failure.__cause__ is None else str(failure.__cause__)) == cause, kind
+
+
+def test_a_rejection_and_a_usage_error_arrive_as_such_whatever_their_class_is():
+    ids = {"model_point_ids": ["MP-A"], "change_ids": ["r7"]}
+    for kind, further in (("a rejection of the worker", ids),
+                          ("a rejection of the worker with the code of its class", ids),
+                          ("a rejection that names a cause", ids), ("a rejection with a diagnostic of its own", ids),
+                          ("a rejection of the worker with a diagnostic of its own", {}),
+                          ("a rejection with a diagnostic of the command", ids),
+                          ("a rejection with members in slots", ids)):
+        with pytest.raises(Rejection) as raised:
+            ordered_map(_no_start, (), _reports, [(kind, "raised")], 1)
+        [returned] = ordered_map(_no_start, (), _reports, [(kind, "returned")], 1)
+        for rejection in (raised.value, returned):
+            assert json.loads(json.dumps(rejection.diagnostic())) == {
+                "code": "invalid_manifest", "message": "no change r7", **further}, kind
+    with pytest.raises(Rejection) as raised:
+        ordered_map(_no_start, (), _reports, [("a rejection that travels as its class says", "raised")], 1)
+    assert raised.value.diagnostic()["message"] == "no change r7: 'r6'"
+    with pytest.raises(UsageError, match="^the history is cut off$"):
+        ordered_map(_no_start, (), _reports, [("a usage error of the worker", "raised")], 1)
+    [returned] = ordered_map(_no_start, (), _reports, [("a usage error of the worker", "returned")], 1)
+    assert isinstance(returned, UsageError) and str(returned) == "the history is cut off"
 
 
 def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
@@ -159,17 +243,89 @@ def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
         ordered_map(_stub_start, (str(tmp_path / "gone"),), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
 
 
-@pytest.mark.parametrize("told", [
-    "A process in the process pool was terminated abruptly while the future was running or pending.",
-    "A child process terminated abruptly, the process pool is not usable anymore"])
-def test_a_broken_pool_has_one_text_whatever_the_moment_python_notices_it(monkeypatch, told):
+@pytest.mark.parametrize("told, status, noticed", [
+    ("A process in the process pool was terminated abruptly while the future was running or pending.", -9, False),
+    ("A child process terminated abruptly, the process pool is not usable anymore", 0, False),
+    ("A process in the process pool was terminated abruptly while the future was running or pending.", None, True)])
+def test_a_broken_pool_has_one_text_whatever_the_moment_python_notices_it(monkeypatch, told, status, noticed):
+    """A worker that leaves its process within a call may also do so with the status 0, and the pool breaks as well
+    while every worker still runs, when the command has no memory for a result."""
     class Broken(futures.ProcessPoolExecutor):
         def submit(self, *arguments):
+            self._processes[0] = types.SimpleNamespace(exitcode=status, kill=lambda: None)
+            self._broken = noticed
             raise futures.process.BrokenProcessPool(told)
 
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Broken)
     with pytest.raises(futures.process.BrokenProcessPool, match="^a worker process ended before it returned its results$"):
         ordered_map(_no_start, (), _environment_of, ["PATH"], 1)
+
+
+def test_a_broken_pool_of_the_engine_leaves_the_pool_of_the_state_as_it_is(monkeypatch):
+    """Its error arrives as every other one, and the workers of the state end in their own time."""
+    killed = []
+    monkeypatch.setattr(workers, "_kill", lambda *arguments: killed.append(arguments))
+    with pytest.raises(futures.process.BrokenProcessPool, match="^the solver broke off$"):
+        ordered_map(_no_start, (), _broken_solver, range(4), 2)
+    assert not killed
+
+
+@pytest.mark.parametrize("status, kills", [(None, 0), (0, 0), (255, 0), (-9, 1), (1, 1)])
+def test_a_pool_that_ends_kills_its_workers_only_when_one_has_died(monkeypatch, status, kills):
+    """Python reads 255 for a worker that has ended in order, when the main thread and the thread of the pool ask for its
+    status at the same moment. The others may still be at work, such as removing their files."""
+    killed, ended_at_last = [], threading.Event()
+
+    def kill(*arguments):
+        killed.append(arguments)
+        ended_at_last.set()
+
+    monkeypatch.setattr(workers, "_kill", kill)
+    monkeypatch.setattr(workers, "_end", lambda process: None)  # each has ended when the thread of the pool has
+    monkeypatch.setattr(workers.interruption, "repeated", lambda: False)
+    reader = threading.Thread(target=ended_at_last.wait, args=(30 if kills else 0.25,))
+    reader.start()
+    executor = types.SimpleNamespace(_executor_manager_thread=reader, shutdown=lambda **options: None)
+    ended, at_work = types.SimpleNamespace(exitcode=status), types.SimpleNamespace(exitcode=None)
+    workers._shut_down(executor, {1: ended, 2: at_work}, None)
+    assert len(killed) == kills and not reader.is_alive()
+
+
+def test_a_worker_that_has_ended_is_not_killed_by_its_number(monkeypatch):
+    """The system may have given the number to another program while the pool waited for a worker that still ran."""
+    process, killed = workers.start_context().Process(target=_no_start), []
+    process.start()
+    connection.wait([process.sentinel])  # it has ended, and nobody has asked for its status yet
+    monkeypatch.setattr(os, "kill", lambda *arguments: killed.append(arguments))
+    workers._kill({process.pid: process}, types.SimpleNamespace(_writer=io.BytesIO()))
+    assert not killed and process.exitcode == 0
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+@pytest.mark.parametrize("other, status", [(False, -signal.SIGKILL), (True, 0)], ids=["a worker", "another program"])
+def test_a_worker_that_seems_to_have_ended_with_the_fork_server_is_killed(other, status):
+    """The status of every worker is 255 then. The system may have given the number of one that has ended to another
+    program, which is of another group."""
+    program = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"], start_new_session=other)
+    executor = types.SimpleNamespace(_executor_manager_thread=None, shutdown=lambda **options: None)
+    in_order, unknown = types.SimpleNamespace(exitcode=0), types.SimpleNamespace(exitcode=255, pid=program.pid)
+    workers._shut_down(executor, {1: in_order, program.pid: unknown}, None)
+    assert program.wait(20) == status
+    workers._shut_down(executor, {program.pid: unknown}, None)  # the number is that of no program now
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="Linux lists the open files of a process there")
+def test_a_pool_that_has_ended_holds_no_file_open():
+    """A walk has a pool for each state: what waited for the garbage collector would pile up."""
+    ordered_map(_no_start, (), str, range(2), 2)  # the fork server runs now
+    gc.collect()
+    gc.disable()
+    try:
+        before = len(os.listdir("/proc/self/fd"))
+        ordered_map(_no_start, (), str, range(2), 2)
+        assert len(os.listdir("/proc/self/fd")) == before
+    finally:
+        gc.enable()
 
 
 def test_the_pool_has_no_more_processes_than_points(world, monkeypatch):

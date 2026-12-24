@@ -61,7 +61,7 @@ def noted():
 
 @contextmanager
 def held():
-    """While the block runs, Ctrl+C raises in :func:`check` alone."""
+    """While the block runs, Ctrl+C raises in :func:`check` alone, and at the latest when the block ends."""
     global _raises
     with noted():
         former, _raises = _raises, False
@@ -69,6 +69,7 @@ def held():
             yield
         finally:
             _raises = former
+            check()
 
 
 def check() -> None:
