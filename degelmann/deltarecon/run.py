@@ -51,8 +51,8 @@ from . import changes as changes_contract
 from . import interruption
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
                         Rejection, artifact_reference, check_artifact, check_schema, check_version,
-                        document_bytes, key_order, new_record_id, parse_document, read_document, reading,
-                        schema_errors, typed_key, validator, write_document, write_new)
+                        document_bytes, is_file, key_order, new_record_id, parse_document, read_bytes,
+                        read_document, schema_errors, typed_key, validator, write_document, write_new)
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
@@ -526,10 +526,9 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
     changes = {"enabled": list(enable)}
     if manifest is not None:
         manifest = Path(manifest).resolve()
-        if not manifest.is_file() or output.parent not in manifest.parents:
+        if not is_file(manifest) or output.parent not in manifest.parents:
             raise UsageError("the manifest must be a file in the folder of the request or below it")
-        with reading(manifest):
-            changes["manifest"] = artifact_reference(output.parent, manifest)
+        changes["manifest"] = artifact_reference(output.parent, manifest)
     stage = request_stage(stage, engine.stages)
     # The engine is called directly: a usage error and a rejection of it keep their meaning. Without a recorded run
     # it is asked for no input revision, so an engine whose describe takes none still serves.
@@ -567,7 +566,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
     request_path = Path(request_path).resolve()
     repositories = engine.repositories_folder(repositories)
     folder = request_path.parent
-    if not request_path.is_file():
+    if not is_file(request_path):
         raise UsageError(f"no request at {request_path}")
     response_path, export_path, record_path = (
         folder / RESPONSE_NAME, folder / EXPORT_NAME, folder / RECORD_NAME)
@@ -579,7 +578,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
     # no release identity to record, so only the rejected response is written.
     request = None
     try:
-        request = parse_document(request_path.read_bytes())
+        request = parse_document(read_bytes(request_path))
         check_version(request)
         check_schema(request, RUN_REQUEST)
         check_target_periods(request.get("target"))
@@ -649,7 +648,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         # artifact check now, so that a replay can repeat the run; otherwise it is left out.
         try:
             manifest_path = check_artifact(folder, request["changes"]["manifest"])
-        except Rejection:
+        except (Rejection, UsageError):
             pass
     inputs = [{"role": "request", "artifact": artifact_reference(folder, request_path)}]
     if manifest_path is not None:

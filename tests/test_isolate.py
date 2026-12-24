@@ -36,9 +36,10 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, at_a_terminal, deviates,
+from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub,
+                      assert_each_unreadable_file_is_named, at_a_terminal, deviates,
                       export_coordinates, folder_hashes, interrupted, projection_periods, record, stored,
-                      through_main)
+                      through_main, unreadable)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -1672,6 +1673,49 @@ def test_a_faulty_order_file_is_refused_before_any_run(world, monkeypatch, capsy
     out = capsys.readouterr().out
     assert out.startswith("isolate: rejected\n") and f"diagnostic: {code}: " in out
     assert folder_hashes(world) == before and not (world / "isolate").exists()
+
+
+@pytest.mark.parametrize("kind", ["walk", "search"])
+def test_isolate_names_each_file_it_cannot_read_and_writes_nothing(world, monkeypatch, capsys, kind):
+    """The order file and every file the isolation copies from the folder. The contract names the answer for one of
+    them: a folder whose run record cannot be read is refused with its mismatch."""
+    build_line(world, MIXED)
+    folder = {"walk": walked, "search": searched}[kind](world, "r0", "r1")
+    order = order_file(world, [["r1:rules.txt:1"]])
+    copied = run_isolate(world, folder, "r1", "done", order=order).result_path.parent / kind
+    files = [folder / path.relative_to(copied) for path in sorted(copied.rglob("*")) if path.is_file()]
+    record_path = folder / f"{kind}.run-record.json"
+    files.remove(record_path)
+    assert {path.name for path in files} >= {f"{kind}.result.json", "changes.json", "request.json", "response.json",
+                                             "run-record.json", "results.csv"}
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: ElementStub())
+    arguments = ["isolate", folder, "--revision", "r1", "--order", order, "--output", world / "isolate",
+                 "--repositories", world]
+    assert_each_unreadable_file_is_named(world, capsys, [order, *files], *arguments)
+    refusal = (f"isolate: rejected\ndiagnostic: {kind}_mismatch: The run record {record_path.name} of the folder is "
+               f"not readable: the file {record_path} cannot be read: ")
+    with unreadable(record_path):
+        assert main([str(argument) for argument in arguments]) == 1
+    assert capsys.readouterr().out == refusal + "Permission denied\n"
+    record_path.unlink()
+    assert main([str(argument) for argument in arguments]) == 1
+    assert capsys.readouterr().out == refusal + "No such file or directory\n"
+    assert not (world / "isolate").exists()
+
+
+@pytest.mark.parametrize("kind", ["walk", "search"])
+def test_a_folder_that_lacks_a_file_of_a_state_is_refused_and_the_file_is_named(world, monkeypatch, capsys, kind):
+    build_line(world, MIXED)
+    folder = {"walk": walked, "search": searched}[kind](world, "r0", "r1")
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: ElementStub())
+    for name in ("request.json", "run-record.json", "response.json"):
+        (folder / "state-01" / name).rename(world / "aside")
+        assert main(["isolate", str(folder), "--revision", "r1", "--output", str(world / "isolate"),
+                     "--repositories", str(world)]) == 1
+        assert capsys.readouterr().out == (f"isolate: rejected\ndiagnostic: {kind}_mismatch: The {kind} folder holds "
+                                           f"no file state-01/{name}.\n")
+        (world / "aside").rename(folder / "state-01" / name)
+    assert not (world / "isolate").exists()
 
 
 def test_an_order_file_that_is_no_json_or_missing_writes_nothing(world, monkeypatch, capsys):

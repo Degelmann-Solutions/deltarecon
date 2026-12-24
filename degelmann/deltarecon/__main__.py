@@ -320,8 +320,9 @@ that of a target-only run, ``target_only_record``), a request or a split of a st
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, ``model-points`` or ``breakdown`` given a record that is rejected, and ``request`` with
 ``--input-data-from`` given such a record or, with ``--enable``, such a manifest; 2 when the command cannot
-start, for example because an output exists already, the record of a run given to the command, a file it lists,
-a tolerance file, or the manifest given to ``request`` cannot be read, an engine option is not taken, a
+start, for example because an output exists already, a file given to the command, a file it names, or a file of a
+walk or search folder cannot be read (only the run record of the folder of an isolation gives the status 1: the
+folder is refused with ``walk_mismatch`` or ``search_mismatch``), an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
 from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix

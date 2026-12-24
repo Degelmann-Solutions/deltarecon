@@ -42,8 +42,8 @@ from . import changes as changes_contract
 from .compare import (COMPARE_REQUEST, CompareResult, compare, compare_request_document, domain_reference,
                       no_deviation, read_tolerance)
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                        Rejection, artifact_reference, check_artifact, copy_files, document_bytes,
-                        parse_document, read_document, reading, same_release, write_document)
+                        Rejection, artifact_reference, check_artifact, copy_files, document_bytes, is_file,
+                        parse_document, read_document, same_release, write_document)
 from .export import check_export
 from .protocol import Engine, StageDeclaration, UsageError
 from .run import (RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_release, check_supported_stage, run_record,
@@ -188,10 +188,9 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
     """
     record_path = Path(record_path).resolve()
     folder = record_path.parent
-    if not record_path.is_file():
+    if not is_file(record_path):
         raise UsageError(f"no run record at {record_path}")
-    with reading(record_path):
-        record = read_document(record_path, RECORD_SCHEMA)
+    record = read_document(record_path, RECORD_SCHEMA)
     stage = record["stage"]
     check_supported_stage(stage, stages)
     outcomes = ("succeeded", "error") if allow_error else ("succeeded",)
@@ -202,8 +201,7 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
 
     # Rule 15: every artifact of the record exists and has the stated hash. Every file read below is one of them.
     for entry in record["inputs"] + record["outputs"]:
-        with reading(folder / entry["artifact"]["path"]):
-            check_artifact(folder, entry["artifact"])
+        check_artifact(folder, entry["artifact"])
     request_ref = listed_artifact(record["inputs"], "request")
     manifest_ref = listed_artifact(record["inputs"], "change_manifest", required=False)
     response_ref = listed_artifact(record["outputs"], "response")
@@ -271,7 +269,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     record_path = Path(record_path).resolve()
     repositories = engine.repositories_folder(repositories)
     folder = record_path.parent
-    if not record_path.is_file():
+    if not is_file(record_path):
         raise UsageError(f"no run record at {record_path}")
     replay_dir, replay_record_path = folder / REPLAY_FOLDER, folder / REPLAY_RECORD_NAME
     compare_request_path = folder / REPLAY_COMPARE_REQUEST_NAME
@@ -281,7 +279,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     for target in targets:
         if target.exists():
             raise UsageError(f"{target} exists already; a replay overwrites no file")
-    if tolerance is not None and not Path(tolerance).is_file():
+    if tolerance is not None and not is_file(Path(tolerance)):
         raise UsageError(f"no tolerance file at {tolerance}")
 
     recorded = read_recorded_run(record_path, engine.stages, allow_error=True)

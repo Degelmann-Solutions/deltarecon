@@ -44,9 +44,10 @@ from degelmann.deltarecon.documents import (CONTRACT_VERSION, Rejection, documen
 from degelmann.deltarecon.protocol import (LIABILITY_CASHFLOW, ModelPointTable, StageDeclaration, TableColumn,
                                            UsageError)
 
-from conftest import (EXAMPLES, LAPSE_TABLE, POINT_TABLE, REPOSITORIES, START, StubEngine, broken_table_rules,
-                      change, cli, committed, folder_hashes, patch_text, revision_manifest, run_stub, stored,
-                      stub_request, text, with_manifest, written_under)
+from conftest import (EXAMPLES, LAPSE_TABLE, POINT_TABLE, REPOSITORIES, START, StubEngine,
+                      assert_each_unreadable_file_is_named, broken_table_rules, change, cli, committed,
+                      folder_hashes, patch_text, revision_manifest, run_stub, stored, stub_request, text,
+                      with_manifest, written_under)
 
 ANZAHL, CASH = "Anzahl Verträge", "Netto-Cashflow"
 
@@ -1185,6 +1186,16 @@ def test_a_broken_record_is_rejected_and_nothing_is_written(world, monkeypatch, 
         "breakdown: rejected", f"diagnostic: artifact_hash_mismatch: The file compare.deviations.csv has another "
         "hash than stated."]
     assert not (world / "out.json").exists()
+
+
+def test_breakdown_names_each_file_it_cannot_read_and_writes_nothing(world, monkeypatch, capsys):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: TableEngine())
+    record = comparison(world, {"2-4-7": 2})
+    listed = [entry["artifact"]["path"] for entry in stored(record)["inputs"] + stored(record)["outputs"]]
+    assert len(listed) == 4  # the request, the result, the deviation file, and the signature table
+    files = [record, *(world / name for name in [*listed, "left/response.json", "right/response.json"])]
+    assert_each_unreadable_file_is_named(world, capsys, files, "breakdown", record, "--output", world / "out.json",
+                                         "--repositories", world)
 
 
 def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypatch, capsys):

@@ -87,7 +87,7 @@ from . import changes as changes_contract
 from .compare import COMPARE_REQUEST, COMPARE_SCHEMA, read_result_deviations
 from .derive import new_file
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, check_artifact, check_document,
-                        read_document, same_release, sha256_bytes, validator, write_new)
+                        is_file, read_document, same_release, sha256_bytes, validator, write_new)
 from .export import csv_field, format_number, is_readable_number
 from .protocol import Engine, ModelPointTable, TableColumn, UsageError
 from .replay import listed_artifact, read_recorded_run
@@ -442,11 +442,11 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
     run the result names for its side (compare rule 15, ``response_mismatch``); the record holds the release
     identities of the two compared responses, left and right (run rule 17, ``request_mismatch``); every model
     point of the deviation file is one both responses name (compare rule 16, ``uncompared_model_point``). The
-    record of another procedure or outcome, and a request or result that does not sit beside the record, are
-    usage errors; a broken rule raises a :class:`Rejection`."""
+    record of another procedure or outcome, a request or result that does not sit beside the record, and a file
+    that cannot be read are usage errors; a broken rule raises a :class:`Rejection`."""
     record_path = Path(record_path).resolve()
     folder = record_path.parent
-    if not record_path.is_file():
+    if not is_file(record_path):
         raise UsageError(f"no compare record at {record_path}")
     record = read_document(record_path, RECORD_SCHEMA)
     if record["procedure"]["type"] != "compare" or record["outcome"] != "compared":

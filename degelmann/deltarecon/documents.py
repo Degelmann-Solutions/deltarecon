@@ -15,6 +15,7 @@ package reads that copy.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import shutil
@@ -22,6 +23,7 @@ import uuid
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from stat import S_ISREG
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -133,7 +135,7 @@ def load_schemas(version: str | None = None) -> dict[str, dict]:
 @lru_cache(maxsize=None)
 def _schemas(version: str) -> dict[str, dict]:
     folder = SCHEMA_FOLDERS[version]
-    return {f"{name}.schema.json": json.loads((folder / f"{name}.schema.json").read_text("utf-8"))
+    return {f"{name}.schema.json": json.loads(read_bytes(folder / f"{name}.schema.json"))
             for name in SCHEMA_NAMES}
 
 
@@ -171,18 +173,47 @@ def check_schema(document: dict, schema: str, document_type: str | None = None) 
 
 
 @contextmanager
-def reading(path: Path):
+def _reading(path: Path):
     """Around the reading of the file ``path``: a file that cannot be read, for example without read permission, is
     a usage error that names it and the reason."""
     try:
         yield
-    except OSError as error:  # it names a file that cannot be opened, and none when reading an open one fails
-        raise UsageError(f"the file {error.filename or path} cannot be read: {error.strerror}") from None
+    except OSError as error:
+        raise UsageError(f"the file {path} cannot be read: {error.strerror}") from None
+
+
+def read_bytes(path: Path) -> bytes:
+    """The bytes of a file; one that cannot be read is a :class:`UsageError`."""
+    with _reading(path):
+        return path.read_bytes()
+
+
+def _no_file(error: OSError) -> bool:
+    """Whether ``error`` says that there is no file of this name, or that there can be none."""
+    if error.errno == errno.EINVAL:
+        # Windows gives this number to every error it has no other for. Only two of those say so: 123, a name that
+        # is not allowed, and 1921, a name that cannot be resolved, as of a link to itself.
+        return getattr(error, "winerror", None) in (None, 123, 1921)
+    return error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
+
+
+def is_file(path: Path) -> bool:
+    """Whether ``path`` is a file. ``Path.is_file`` says no as well when the system cannot tell, as in a folder
+    without permission; here that file cannot be read, a :class:`UsageError`."""
+    with _reading(path):
+        try:
+            return S_ISREG(path.stat().st_mode)
+        except ValueError:  # a name with a null character
+            return False
+        except OSError as error:
+            if _no_file(error):
+                return False
+            raise
 
 
 def read_document(path: Path, schema: str, document_type: str | None = None) -> dict:
     """Read a stored document: JSON profile, contract version, schema."""
-    document = parse_document(path.read_bytes())
+    document = parse_document(read_bytes(path))
     check_version(document)
     check_schema(document, schema, document_type)
     return document
@@ -196,8 +227,9 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    """The SHA-256 of a file, read in blocks, so a large archive needs no more memory than a small one."""
-    with path.open("rb") as stream:
+    """The SHA-256 of a file, read in blocks, so a large archive needs no more memory than a small one. A file that
+    cannot be read is a :class:`UsageError`."""
+    with _reading(path), path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
@@ -209,7 +241,7 @@ def artifact_reference(base: Path, path: Path) -> dict:
 def check_artifact(base: Path, reference: dict) -> Path:
     """The file an artifact reference names, once it exists and has the stated hash."""
     path = base / reference["path"]
-    if not path.is_file():
+    if not is_file(path):
         raise Rejection("artifact_missing", f"The file {reference['path']} does not exist.")
     if sha256_file(path) != reference["sha256"]:
         raise Rejection("artifact_hash_mismatch",

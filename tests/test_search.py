@@ -29,9 +29,10 @@ from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
                       LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED,
                       STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
-                      TwoStages, Unresolved, WalkStub, at_a_terminal, build, clone_state, commit,
+                      TwoStages, Unresolved, WalkStub, assert_each_unreadable_file_is_named, at_a_terminal,
+                      build, clone_state, commit,
                       export_coordinates, folder_hashes, interrupted, newest_first, projection_periods, record,
-                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway,
+                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway, unreadable,
                       write_files, written_under)
 
 COUNT = "Anzahl Verträge"
@@ -1219,6 +1220,46 @@ def test_a_walk_that_does_not_attribute_every_revision_is_refused(cancel):
     with pytest.raises(Rejection) as caught:
         run_search(world, older, newer, WalkStub(CANCEL), walk=world / "walk")
     assert caught.value.code == "walk_not_attributed" and not (world / "search").exists()
+
+
+def test_a_search_needs_every_file_of_the_walk_folder_it_copies(cancel, monkeypatch, capsys):
+    """A file that is missing breaks a reader rule; one that cannot be read is a usage error that names it, because
+    it may well keep the rules."""
+    world, older, _ = cancel
+    engine = WalkStub(CANCEL)
+    newer = record(world, "c1", engine, label="N+1")
+    run_walk(world, older, newer, engine)
+    copied = run_search(world, older, newer, engine, output="checked", walk=world / "walk").result_path.parent / "walk"
+    files = [world / "walk" / path.relative_to(copied) for path in sorted(copied.rglob("*")) if path.is_file()]
+    assert {path.name for path in files} >= {"walk.result.json", "walk.run-record.json", "changes.json",
+                                             "request.json", "response.json", "run-record.json", "results.csv"}
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: engine)
+    arguments = ["search", older, newer, "--walk", world / "walk", "--output", world / "search",
+                 "--repositories", world]
+    assert_each_unreadable_file_is_named(world, capsys, files, *arguments)
+    for path in files:
+        path.rename(world / "aside")
+        assert main([str(argument) for argument in arguments]) == 1, path
+        assert capsys.readouterr().out.startswith("search: rejected\ndiagnostic: walk_mismatch: "), path
+        (world / "aside").rename(path)
+    assert not (world / "search").exists()
+
+
+def test_a_walk_folder_the_system_does_not_show_is_not_taken_for_missing(cancel, monkeypatch, capsys):
+    """Below a folder without permission ``Path.is_dir`` says that there is no walk folder, as it does of a missing
+    one."""
+    world, older, newer = cancel
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: WalkStub(CANCEL))
+    folder = world / "closed" / "walk"
+    arguments = ["search", str(older), str(newer), "--walk", str(folder), "--output", str(world / "search"),
+                 "--repositories", str(world)]
+    assert main(arguments) == 2
+    assert capsys.readouterr().err == f"error: no walk folder at {folder}\n"
+    with unreadable(folder / "walk.result.json", folder=True):
+        assert main(arguments) == 2
+    assert capsys.readouterr().err == (f"error: the file {folder / 'walk.result.json'} cannot be read: "
+                                       "Permission denied\n")
+    assert not (world / "search").exists()
 
 
 def rewrite_walk_result(folder: Path, edit) -> None:

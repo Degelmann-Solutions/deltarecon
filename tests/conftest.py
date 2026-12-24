@@ -1356,6 +1356,41 @@ def cli(monkeypatch, *arguments) -> int:
     return main([str(argument) for argument in arguments])
 
 
+@contextmanager
+def unreadable(file: Path, folder: bool = False):
+    """``file`` exists and has no read permission, here also for an administrator and on Windows. With ``folder``
+    its folder has no permission either: then nobody can tell whether the file is there, and ``Path.is_file`` says
+    no."""
+    def refusing(real):
+        def call(path, *arguments, **options):
+            if path == file:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real(path, *arguments, **options)
+        return call
+
+    is_file = Path.is_file
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "open", refusing(Path.open))
+        if folder:
+            patch.setattr(Path, "stat", refusing(Path.stat))
+            patch.setattr(Path, "is_file", lambda path, **options: path != file and is_file(path, **options))
+        yield
+
+
+def assert_each_unreadable_file_is_named(world: Path, capsys, files, *arguments) -> None:
+    """Whichever of ``files`` has no read permission, itself or its folder: the command ``arguments`` ends with exit
+    status 2 and a message that names the file and the reason, and writes nothing into ``world``."""
+    before = sorted(world.rglob("*")), folder_hashes(world)
+    capsys.readouterr()
+    for file in files:
+        for folder in (False, True):
+            with unreadable(file, folder):
+                status = main([str(argument) for argument in arguments])
+            assert (status, *capsys.readouterr()) == (
+                2, "", f"error: the file {file} cannot be read: Permission denied\n"), (file, folder)
+            assert (sorted(world.rglob("*")), folder_hashes(world)) == before, (file, folder)
+
+
 def text(path: str) -> str:
     """A file of the start commit of the reference chain, as committed. Its data files are those of release N."""
     return committed(path).decode("utf-8")

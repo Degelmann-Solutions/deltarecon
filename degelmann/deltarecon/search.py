@@ -66,7 +66,7 @@ from pathlib import Path
 
 from .compare import CheckedRun, align, target_window
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference, check_artifact,
-                        copy_files, read_document, sha256_file, write_document, write_new)
+                        copy_files, is_file, read_document, sha256_file, write_document, write_new)
 from .export import write_export
 from .protocol import Engine, UsageError
 from .replay import check_response
@@ -378,7 +378,8 @@ def read_walk_state(folder: Path, state: dict, values: bool = False,
     """A state of a walk result or of a search result, read from its folder ``folder``: its run, with the paths of
     its response, run record, and export in the folder, and its request. A state that succeeded has the
     export the result names; with ``values`` its export is read and checked into ``run.values``.
-    A state that is not readable raises ``code``, ``walk_mismatch`` unless named."""
+    A state that breaks a rule raises ``code``, ``walk_mismatch`` unless named; a file that cannot be read is a
+    usage error."""
     k = state["state"]
     response_path = folder / state["response"]["path"]
     try:
@@ -470,7 +471,8 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
                          "that narrows the quantities or the periods")
     reference = changes = None
     if walk is not None:
-        if not Path(walk).is_dir():
+        # The file is asked for first: of a folder the system does not show, ``is_dir`` says that there is none.
+        if not is_file(Path(walk) / WALK_RESULT_NAME) and not Path(walk).is_dir():
             raise UsageError(f"no walk folder at {walk}")
         reference = read_walk_folder(walk, prepared)
         changes = walk_changes(reference, prepared, target)
@@ -548,14 +550,15 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
     search of ``prepared`` would send on the present engine, with the target of the search for an inner state it
     ran under the switch ``target_only``.
 
-    Raises a :class:`Rejection` with ``search_mismatch``.
+    Raises a :class:`Rejection` with ``search_mismatch``, and a :class:`UsageError` for a file that cannot be
+    read.
     """
     def mismatch(message: str) -> Rejection:
         return Rejection("search_mismatch", message)
 
     folder = Path(folder).resolve()
     record_path, result_path = folder / RECORD_NAME, folder / RESULT_NAME
-    if not record_path.is_file() or not result_path.is_file():
+    if not is_file(record_path) or not is_file(result_path):
         raise mismatch(f"The folder holds no {RECORD_NAME} or no {RESULT_NAME}.")
     try:
         record = read_document(record_path, RECORD_SCHEMA, "run_record")
@@ -583,7 +586,7 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
             raise mismatch(f"The search was not started from the {role.split('_')[0]} record given.")
     manifest_path = folder / result["manifest"]["path"]
-    if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
+    if (not is_file(manifest_path) or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
         raise mismatch("The manifest of the search is not the one derived again.")
     if result["tolerance"] != prepared.profile:

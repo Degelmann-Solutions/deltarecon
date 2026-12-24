@@ -20,7 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
@@ -28,8 +28,8 @@ import pytest
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                                  Rejection, document_bytes, read_document, reading, schema_errors, sha256_bytes,
-                                  sha256_file)
+                                  SCHEMA_FOLDERS, Rejection, document_bytes, is_file, load_schemas,
+                                  read_document, schema_errors, sha256_bytes, sha256_file)
 from degelmann.deltarecon.export import (check_export, export_bytes, export_errors, format_number,
                                is_profile_number, read_export)
 from degelmann.deltarecon.compare import COMPARE_SCHEMA
@@ -40,11 +40,13 @@ from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageErr
 
 from conftest import (CLONE, CLONE_NAME, ERRORS, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
-                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, at_a_terminal,
+                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid,
+                      assert_each_unreadable_file_is_named, at_a_terminal,
                       breaking_off, change, cli, clone_state, commit, committed, deviation_rows, edit_file,
                       expected_deviations, folder_hashes, git, goes_on, patch_text, pressed, rehash, require_clone,
                       roles, run_stub, set_back_deep, stops, store, stored, stub_regression, stub_release, stub_request,
-                      text, throwaway, with_columns, with_manifest, model_request, without_volatile, written_under)
+                      text, throwaway, unreadable, with_columns, with_manifest, model_request, without_volatile,
+                      written_under)
 
 CORE_MODULES = ["errors", "documents", "export", "changes", "run", "compare", "signature", "replay", "regression",
                 "elements", "derive", "walk", "search", "attributes", "workers", "interruption", "engine_selection",
@@ -1109,13 +1111,15 @@ def test_an_error_run_with_enabled_changes_lists_its_manifest_and_is_replayed(wo
     done = replay(world / "run" / "run-record.json", ScratchEngine("resolve"), repositories=world)
     assert done.outcome == "reproduced_exactly"
     assert (world / "run" / "replay" / "changes.json").read_bytes() == (world / "run" / "changes.json").read_bytes()
-    # A manifest that fails its artifact check is left out; the run still ends with an error.
-    path = world / "other" / "request.json"
-    path.parent.mkdir()
-    path.write_bytes(document_bytes(request))
-    (path.parent / "changes.json").write_bytes(b"{}")
-    assert run_request(path, ScratchEngine("resolve"), repositories=world).outcome == "error"
-    assert roles(stored(path.parent / "run-record.json")["inputs"]) == {"request": "request.json"}
+    # A manifest that fails its artifact check or cannot be read is left out; the run still ends with an error.
+    for name in ("altered", "unreadable"):
+        path, manifest = (world / name / file for file in ("request.json", "changes.json"))
+        path.parent.mkdir()
+        path.write_bytes(document_bytes(request))
+        manifest.write_bytes(b"{}" if name == "altered" else (world / "run" / "changes.json").read_bytes())
+        with unreadable(manifest) if name == "unreadable" else nullcontext():
+            assert run_request(path, ScratchEngine("resolve"), repositories=world).outcome == "error"
+        assert roles(stored(path.parent / "run-record.json")["inputs"]) == {"request": "request.json"}
 
 
 def test_a_run_of_one_request_repeated_differs_only_in_its_record(world):
@@ -1907,15 +1911,17 @@ class Failing(io.RawIOBase):
         raise OSError(errno.EIO, "Input/output error")
 
 
-@pytest.mark.parametrize("reason", ["Permission denied", "Input/output error"])
+@pytest.mark.parametrize("fault, reason", [("file", "Permission denied"), ("folder", "Permission denied"),
+                                           ("disk", "Input/output error")])
 @pytest.mark.parametrize("command, name", [
     *((command, f"run/{name}") for command in ("regression", "request")
       for name in ("run-record.json", "request.json", "response.json", "results.csv")),
     ("regression", "tolerance.json"), ("request", "changes.json")])
-def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name, reason):
-    """The files given to the two commands and those the record lists. ``request`` reads the manifest for its hash
-    also without an enabled change."""
-    if reason == "Permission denied" and (os.name == "nt" or os.geteuid() == 0):
+def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name, fault,
+                                                                    reason):
+    """The files given to the two commands and those the record lists: without read permission, in a folder without
+    permission, or failing once opened. ``request`` reads the manifest for its hash also without an enabled change."""
+    if fault == "file" and (os.name == "nt" or os.geteuid() == 0):
         pytest.skip("a missing read permission binds no administrator")
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
     record = recorded_run(world).record_path
@@ -1924,10 +1930,10 @@ def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monke
                  "request": ["--input-data-from", record, "--manifest", world / "changes.json", "--label", "N",
                              "--run-id", "run-new", "--output", world / "request.json"]}[command]
     before, file, opened = folder_hashes(world), world / name, Path.open
-    with monkeypatch.context() as patch:
-        if reason == "Permission denied":
+    with monkeypatch.context() as patch, unreadable(file, folder=True) if fault == "folder" else nullcontext():
+        if fault == "file":
             file.chmod(0)
-        else:
+        elif fault == "disk":
             patch.setattr(Path, "open", lambda path, *mode, **options:
                           Failing() if path == file else opened(path, *mode, **options))
         status = main([command, *map(str, arguments), "--revision", "rel", "--repositories", str(world)])
@@ -1936,11 +1942,70 @@ def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monke
     assert folder_hashes(world) == before and not (world / "out").exists()
 
 
-def test_the_file_the_operating_system_names_is_shown_instead_of_the_one_being_read():
-    """A document is checked while it is read, so the file may be a schema of the pack."""
-    with pytest.raises(UsageError) as raised, reading(Path("run-record.json")):
-        raise PermissionError(errno.EACCES, "Permission denied", "run-record.schema.json")
-    assert str(raised.value) == "the file run-record.schema.json cannot be read: Permission denied"
+def test_run_and_replay_name_each_file_they_cannot_read_and_write_nothing(world, monkeypatch, capsys):
+    """The files of a run with an enabled change, among them the patch, which no record lists, and the tolerance file
+    of a replay."""
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    folder = recorded_run(world, with_changes=True).record_path.parent
+    of_the_run = [folder / name for name in ("run-record.json", "response.json", "results.csv")]
+    of_the_request = [folder / name for name in ("request.json", "changes.json", "patches/chg-point-b.patch")]
+    tolerance = tolerance_file(world, {})
+    assert_each_unreadable_file_is_named(world, capsys, [*of_the_run, *of_the_request, tolerance], "replay",
+                                         of_the_run[0], "--tolerance", tolerance, "--repositories", world)
+    for path in of_the_run:
+        path.unlink()
+    assert_each_unreadable_file_is_named(world, capsys, of_the_request, "run", of_the_request[0],
+                                         "--repositories", world)
+
+
+def test_a_file_counts_as_missing_only_when_the_system_says_so(monkeypatch, tmp_path):
+    """Where there is no file ``is_file`` agrees with ``Path.is_file``, also on a name no system can hold. When the
+    system cannot tell, as in a folder without permission, the latter says no as well; that file cannot be read."""
+    file, loop = tmp_path / "folder" / "file", tmp_path / "loop"
+    file.parent.mkdir()
+    file.touch()
+    if os.name != "nt":
+        loop.symlink_to(loop)
+    assert is_file(file)
+    for path in (file.parent, tmp_path / "absent", file / "below", loop, tmp_path / ("a" * 300), tmp_path / "\0"):
+        assert not is_file(path) and not path.is_file()
+
+    def answer(number: int, windows: int | None = None) -> bool:
+        def failing(path, **options):
+            error = OSError(number, os.strerror(number), str(path))
+            if windows is not None:
+                error.winerror = windows
+            raise error
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "stat", failing)
+            return is_file(file)
+
+    # Most errors of Windows come as EINVAL: 123 is a name that is not allowed, 1921 a link to itself.
+    assert not answer(errno.EINVAL) and not answer(errno.EINVAL, 123) and not answer(errno.EINVAL, 1921)
+    # 64 is a network share that is gone, 1117 a device that fails.
+    for numbers in ((errno.EACCES,), (errno.EIO,), (errno.EINVAL, 64), (errno.EINVAL, 1117)):
+        with pytest.raises(UsageError) as raised:
+            answer(*numbers)
+        assert str(raised.value) == f"the file {file} cannot be read: {os.strerror(numbers[0])}"
+    if os.name == "nt" or os.geteuid() == 0:
+        pytest.skip("a missing permission binds no administrator")
+    file.parent.chmod(0)
+    try:
+        assert not file.is_file()
+        with pytest.raises(UsageError) as raised:
+            is_file(file)
+    finally:
+        file.parent.chmod(0o755)
+    assert str(raised.value) == f"the file {file} cannot be read: Permission denied"
+
+
+def test_a_schema_that_cannot_be_read_is_named(monkeypatch, tmp_path):
+    """The installation is incomplete then, and the message names the schema, not the document it checks."""
+    monkeypatch.setitem(SCHEMA_FOLDERS, "0.0", tmp_path)
+    with pytest.raises(UsageError) as raised:
+        load_schemas("0.0")
+    assert str(raised.value) == (f"the file {tmp_path / 'common.schema.json'} cannot be read: "
+                                 "No such file or directory")
 
 
 # --- the core and the engine --------------------------------------------------------
