@@ -51,8 +51,8 @@ from pathlib import Path
 
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference,
                         check_artifact, check_document, check_schema, check_version, parse_document,
-                        key_order, read_document, schema_errors, strict_json_text, typed_key, write_document,
-                        write_new)
+                        key_order, read_document, reading, schema_errors, strict_json_text, typed_key,
+                        write_document, write_new)
 from .export import check_export, deviation_bytes, format_number, read_deviations
 from .protocol import LIABILITY_CASHFLOW, UsageError
 from .run import run_record
@@ -211,8 +211,10 @@ def read_tolerance(path: Path | str | None, quantities: list[dict]) -> dict:
     path = Path(path)
     if not path.is_file():
         raise UsageError(f"no tolerance file at {path}")
+    with reading(path):
+        data = path.read_bytes()
     try:
-        tolerance = strict_json_text(path.read_bytes().decode("utf-8"))
+        tolerance = strict_json_text(data.decode("utf-8"))
     except (ValueError, RecursionError) as error:
         raise UsageError(f"the tolerance file {path} is not JSON under the JSON profile: {error}") from None
     errors = schema_errors(tolerance, TOLERANCE)

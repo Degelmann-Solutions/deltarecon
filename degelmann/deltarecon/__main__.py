@@ -38,8 +38,8 @@ rejected with ``unsupported_stage``, and nothing is written.
 too. The record is that of a succeeded run of the same stage without enabled changes, also of a run
 of some model points or of a target alone; that of state 0 of a walk folder serves. With ``--enable``
 the option makes ``request`` read the manifest: an enabled change of the type ``revision`` is a usage
-error, since the run would take its input data from that revision, and a manifest that cannot be read
-is rejected.
+error, since the run would take its input data from that revision, and a manifest that breaks the JSON
+profile, its version, or its schema is rejected.
 ``run`` writes
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
@@ -320,7 +320,8 @@ that of a target-only run, ``target_only_record``), a request or a split of a st
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, ``model-points`` or ``breakdown`` given a record that is rejected, and ``request`` with
 ``--input-data-from`` given such a record or, with ``--enable``, such a manifest; 2 when the command cannot
-start, for example because an output exists already, an engine option is not taken, a
+start, for example because an output exists already, the record of a run, a file it lists, a tolerance file, or
+the manifest given to ``request`` cannot be read, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
 from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix

@@ -199,8 +199,8 @@ def test_an_enabled_change_without_a_manifest_is_refused_as_without_the_option(w
 
 
 def test_a_manifest_is_read_beside_the_option_with_an_enabled_change_alone(world, monkeypatch, capsys, recorded):
-    """Whether an enabled change is a revision stands in the manifest, so beside the option one that cannot be read is
-    rejected with its diagnostic. Without the option ``request`` leaves the manifest to ``run``, as it does an id the
+    """Whether an enabled change is a revision stands in the manifest, so beside the option one that breaks its schema
+    is rejected with its diagnostic. Without the option ``request`` leaves the manifest to ``run``, as it does an id the
     manifest does not hold, with the option or without it. Without an enabled change neither of the two looks into
     it."""
     manifest = world / "new" / "changes.json"

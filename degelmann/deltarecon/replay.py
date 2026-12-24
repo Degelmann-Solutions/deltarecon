@@ -43,7 +43,7 @@ from .compare import (COMPARE_REQUEST, CompareResult, compare, compare_request_d
                       no_deviation, read_tolerance)
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
                         Rejection, artifact_reference, check_artifact, copy_files, document_bytes,
-                        parse_document, read_document, same_release, write_document)
+                        parse_document, read_document, reading, same_release, write_document)
 from .export import check_export
 from .protocol import Engine, StageDeclaration, UsageError
 from .run import (RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_release, check_supported_stage, run_record,
@@ -181,7 +181,8 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
     """Read the record of a succeeded run and check it and the recorded result.
 
     ``stages`` are the stages the engine supports. A record of another procedure than a
-    run, or of a run that has not succeeded, is a usage error; a broken rule a rejection.
+    run, or of a run that has not succeeded, and a file that cannot be read are usage errors;
+    a broken rule is a rejection.
     ``allow_error`` also takes the record of a run with the outcome ``error``; only the
     replay sets it.
     """
@@ -189,7 +190,8 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
     folder = record_path.parent
     if not record_path.is_file():
         raise UsageError(f"no run record at {record_path}")
-    record = read_document(record_path, RECORD_SCHEMA)
+    with reading(record_path):
+        record = read_document(record_path, RECORD_SCHEMA)
     stage = record["stage"]
     check_supported_stage(stage, stages)
     outcomes = ("succeeded", "error") if allow_error else ("succeeded",)
@@ -198,9 +200,10 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
         raise UsageError(f"only the record of {taken} can be used, not one of the "
                          f"procedure {record['procedure']['type']} with the outcome {record['outcome']}")
 
-    # Rule 15: every artifact of the record exists and has the stated hash.
+    # Rule 15: every artifact of the record exists and has the stated hash. Every file read below is one of them.
     for entry in record["inputs"] + record["outputs"]:
-        check_artifact(folder, entry["artifact"])
+        with reading(folder / entry["artifact"]["path"]):
+            check_artifact(folder, entry["artifact"])
     request_ref = listed_artifact(record["inputs"], "request")
     manifest_ref = listed_artifact(record["inputs"], "change_manifest", required=False)
     response_ref = listed_artifact(record["outputs"], "response")

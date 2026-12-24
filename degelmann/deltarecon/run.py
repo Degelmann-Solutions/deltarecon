@@ -51,8 +51,8 @@ from . import changes as changes_contract
 from . import interruption
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
                         Rejection, artifact_reference, check_artifact, check_schema, check_version,
-                        document_bytes, key_order, new_record_id, parse_document, read_document, schema_errors,
-                        sha256_file, typed_key, validator, write_document, write_new)
+                        document_bytes, key_order, new_record_id, parse_document, read_document, reading,
+                        schema_errors, sha256_file, typed_key, validator, write_document, write_new)
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
@@ -512,9 +512,9 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
     the release takes the input data from it, and every other reference from ``revision`` as without it.
 
     Raises :class:`UsageError` when ``output`` exists, ``manifest`` is no file in the folder of the
-    request or below it, no stage is named and the engine declares several, the engine does not
-    take an option, or ``recorded`` has enabled changes or stands beside an enabled change of the
-    type ``revision``, whose run takes its input data from the last such revision;
+    request or below it or cannot be read, no stage is named and the engine declares several, the
+    engine does not take an option, or ``recorded`` has enabled changes or stands beside an enabled
+    change of the type ``revision``, whose run takes its input data from the last such revision;
     :class:`Rejection` with ``unsupported_stage`` for a stage the engine does not declare, with
     ``stage_mismatch`` when ``recorded`` is of another stage, with the diagnostic of its fault for a
     ``manifest`` that is read beside ``recorded`` and ``enable``, and with ``unknown_reference`` when
@@ -528,8 +528,9 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
         manifest = Path(manifest).resolve()
         if not manifest.is_file() or output.parent not in manifest.parents:
             raise UsageError("the manifest must be a file in the folder of the request or below it")
-        changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
-                               "sha256": sha256_file(manifest)}
+        with reading(manifest):
+            changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
+                                   "sha256": sha256_file(manifest)}
     stage = request_stage(stage, engine.stages)
     # The engine is called directly: a usage error and a rejection of it keep their meaning. Without a recorded run
     # it is asked for no input revision, so an engine whose describe takes none still serves.

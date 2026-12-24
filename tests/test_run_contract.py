@@ -8,6 +8,7 @@ run and its replay (``conftest.py``).
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import inspect
 import json
@@ -1889,6 +1890,45 @@ def test_regression_command_starts_nothing_for_a_record_it_does_not_take(world, 
                  "--output", str(out)]) == 2
     assert capsys.readouterr().err.startswith("error: ")
     assert folder_hashes(world) == before and out.exists() == (case == "existing-output")
+
+
+# --- files that cannot be read ------------------------------------------------------
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="a missing read permission binds no administrator")
+@pytest.mark.parametrize("command, name", [
+    *((command, f"run/{name}") for command in ("regression", "request")
+      for name in ("run-record.json", "request.json", "response.json", "results.csv")),
+    ("regression", "tolerance.json"), ("request", "changes.json")])
+def test_a_file_without_read_permission_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name):
+    """Every file the two commands read outside the engine: the record of a run, each file it lists, the tolerance file,
+    and the manifest, which ``request`` reads for its hash also without an enabled change."""
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    record = recorded_run(world).record_path
+    (world / "changes.json").write_bytes(b"{}")
+    arguments = {"regression": [record, "--tolerance", tolerance_file(world, {}), "--output", world / "out"],
+                 "request": ["--input-data-from", record, "--manifest", world / "changes.json", "--label", "N",
+                             "--run-id", "run-new", "--output", world / "request.json"]}[command]
+    before = folder_hashes(world)
+    (world / name).chmod(0)
+    status = main([command, *map(str, arguments), "--revision", "rel", "--repositories", str(world)])
+    (world / name).chmod(0o644)
+    assert (status, *capsys.readouterr()) == (
+        2, "", f"error: the file {world / name} cannot be read: Permission denied\n")
+    assert folder_hashes(world) == before and not (world / "out").exists()
+
+
+def test_a_file_that_fails_while_it_is_read_is_named_too(world, monkeypatch):
+    """The operating system names a file it does not open, and none when it fails to read an open one."""
+    record = recorded_run(world).record_path
+
+    def fails(stream, digest):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr("hashlib.file_digest", fails)
+    with pytest.raises(UsageError) as raised:
+        read_regression_input(record, StubEngine.stages)
+    assert str(raised.value) == f"the file {world / 'run' / 'request.json'} cannot be read: Input/output error"
 
 
 # --- the core and the engine --------------------------------------------------------

@@ -19,6 +19,7 @@ import hashlib
 import json
 import shutil
 import uuid
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from . import interruption
-from .protocol import Rejection  # re-exported: the core and the tests import it from here
+from .protocol import Rejection, UsageError  # Rejection re-exported: the core and the tests import it from here
 
 CONTRACT_VERSION = "3.7"
 PACKAGED_CONTRACTS = Path(__file__).resolve().parent / "contracts"
@@ -167,6 +168,16 @@ def check_schema(document: dict, schema: str, document_type: str | None = None) 
         errors = [f"(document): the document type is not {document_type}"]
     if errors:
         raise Rejection("schema_violation", f"The document violates its schema at {errors[0]}")
+
+
+@contextmanager
+def reading(path: Path):
+    """Around the reading of the file ``path``: a file that cannot be read, for example without read permission, is
+    a usage error that names it and the reason."""
+    try:
+        yield
+    except OSError as error:  # it names a file that cannot be opened, and none when reading an open one fails
+        raise UsageError(f"the file {error.filename or path} cannot be read: {error.strerror}") from None
 
 
 def read_document(path: Path, schema: str, document_type: str | None = None) -> dict:
