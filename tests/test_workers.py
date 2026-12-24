@@ -153,6 +153,8 @@ def test_a_usage_error_and_an_interruption_in_a_worker_end_the_command(world, ba
 @pytest.mark.parametrize("base, of_class, arguments, told", [
     ("worded", Worded, ("there is no rate for the age 37",), "Worded: there is no rate for the age 37"),
     ("renamed", FileNotFoundError, (2, "no such table"), "Renamed: [Errno 2] no such table: 'lapse.csv'"),
+    ("with-a-function", RuntimeError, ("the cell lapse_rate is not defined",),
+     "ValueError: the cell lapse_rate is not defined"),
     ("exit", SystemExit, ("no licence",), "SystemExit: no licence"),
     ("panic", BaseException, ("index out of bounds",), "PanicException: index out of bounds")])
 def test_the_caller_of_the_pool_receives_the_error_of_a_call_as_it_was_raised(world, base, of_class, arguments, told):
@@ -245,6 +247,8 @@ def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
     """Not as the end of a worker, which would hide why the state could not be opened there."""
     with pytest.raises(FileNotFoundError, match=r"gone.+points\.csv"):
         ordered_map(_stub_start, (str(tmp_path / "gone"),), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
+    with pytest.raises(SystemExit, match="^no licence$"):
+        ordered_map(sys.exit, ("no licence",), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
 
 
 @pytest.mark.parametrize("told, status, noticed", [

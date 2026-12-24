@@ -270,6 +270,12 @@ def a_command(start: str, call: str, handler=signal.default_int_handler, workers
             os.killpg(process.pid, signal.SIGKILL)  # the command and its workers, if they still wait
 
 
+def last_line(err: str) -> str:
+    """The last line of the traceback a command has printed. After it, the process in which Python counts its semaphores
+    may name one that a worker has left which was killed."""
+    return [line for line in err.splitlines() if "resource_tracker" not in line and line.strip() != "warnings.warn("][-1]
+
+
 def run_interrupted_worker(start: str, call: str, handler) -> tuple[int, str, str]:
     """The status, the output and the errors of the process of :func:`a_command`, which its worker interrupts."""
     with a_command(start, call, handler) as process:
@@ -290,7 +296,7 @@ def test_an_interrupted_worker_ends_its_call_and_its_message_and_starts_no_furth
     """A worker ends the call that runs, sends a message it has begun to the end, and calculates nothing after it.
     Interrupted between two parts of a message, it left the command waiting for the second one."""
     status, out, err = run_interrupted_worker(start, call, signal.default_int_handler)
-    assert status == -signal.SIGINT and err.rstrip().endswith("KeyboardInterrupt"), err
+    assert status == -signal.SIGINT and last_line(err) == "KeyboardInterrupt", err
     assert out == printed + "0 workers left\n"
     assert "Exception in initializer" not in err  # what the pool prints of a worker it lost
 
@@ -324,7 +330,7 @@ def test_a_worker_that_is_killed_while_it_sends_a_result_breaks_the_pool_as_ever
     with a_command(start, "_first_large", workers=workers) as process:
         out, err = process.communicate(timeout=15)
     assert process.returncode == 1 and "killed\n" in out and out.endswith("\n0 workers left\n"), out
-    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+    assert last_line(err).endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
@@ -334,7 +340,7 @@ def test_a_worker_that_is_killed_beside_one_that_does_not_end_breaks_the_pool():
         os.kill(int(first), signal.SIGKILL)
         out, err = process.communicate(timeout=15)
     assert process.returncode == 1 and out == "0 workers left\n", out
-    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+    assert last_line(err).endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
@@ -346,7 +352,7 @@ def test_a_worker_that_is_killed_leaves_no_lock_for_which_the_command_waits(call
     """Python's pool asks the other workers to end and holds its lock until they have; here they never do."""
     with a_command("_does_not_end", call, workers=3, late=late) as process:
         out, err = process.communicate(timeout=20)
-    assert process.returncode == 1 and out == "0 workers left\n" and err.rstrip().endswith(error), err
+    assert process.returncode == 1 and out == "0 workers left\n" and last_line(err).endswith(error), err
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
@@ -357,7 +363,7 @@ def test_a_worker_that_is_killed_breaks_the_pool_also_while_a_process_of_its_own
         os.killpg(process.pid, signal.SIGKILL)  # the process of the worker holds the output open as well
         out, err = process.communicate()
     assert out == "0 workers left\n", out
-    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+    assert last_line(err).endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
 
 
 @pytest.mark.skipif("forkserver" not in multiprocessing.get_all_start_methods(), reason="needs the fork server")
@@ -367,7 +373,7 @@ def test_no_worker_is_left_when_the_fork_server_has_ended(start, late):
     with a_command(start, "_fork_server_dies", workers=3, late=late) as process:
         out, err = process.communicate(timeout=20)  # a worker that is left would hold the output open for a minute
     assert process.returncode == 1 and out == "0 workers left\n", out
-    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
+    assert last_line(err).endswith("BrokenProcessPool: a worker process ended before it returned its results"), err
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")

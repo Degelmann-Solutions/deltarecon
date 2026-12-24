@@ -1098,7 +1098,7 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
         assert row in readme, row
 
 
-def test_the_pack_says_of_a_rejected_run_that_it_returns_no_result():
+def test_the_pack_and_the_readme_say_of_a_rejected_run_that_it_returns_no_result():
     """Not that it has calculated nothing: an engine may reject the request while it calculates
     (``tests/test_run_contract.py``)."""
     run_text = (PACK / "run.md").read_text("utf-8")
@@ -1111,6 +1111,9 @@ def test_the_pack_says_of_a_rejected_run_that_it_returns_no_result():
                   "accept the request, it still answers with a rejection, and what it has calculated by then is not "
                   "returned."):
         assert named in section, named
+    assert ("or `rejected` (the request broke a rule, the release identity names no commit of the local clone, or a "
+            "parameter of the release state is not a finite number; there is no export)."
+            ) in (ROOT / "README.md").read_text("utf-8")
 
 
 def test_readme_states_the_changes_from_3_6():
