@@ -903,6 +903,10 @@ def test_a_rejection_and_a_usage_error_while_the_state_is_projected_keep_their_m
     result, _ = run_stub(world, request, rejecting)
     assert result.outcome == "rejected" and result.response["diagnostics"][0]["code"] == "invalid_manifest"
     assert stored(world / "run" / "run-record.json")["parameters"] == []
+    # What the engine calculated before it rejected the request is not returned.
+    assert set(result.response) == {"document", "contract_version", "stage", "domain_reference", "run_id", "outcome",
+                                    "diagnostics"}
+    assert sorted(p.name for p in (world / "run").iterdir()) == ["request.json", "response.json", "run-record.json"]
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks(method, read, UsageError))
     path = store(world, request, "usage")
     assert main(["run", str(path), "--repositories", str(world)]) == 2

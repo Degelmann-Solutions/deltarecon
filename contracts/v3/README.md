@@ -224,6 +224,11 @@ every run with that outcome:
   two folders does not stand in it, any other path may stand in it as the error
   words it, and a character that UTF-8 cannot encode is written as its escape. Up
   to 3.6 it promised a message without a path of one machine.
+- A rejected run returns no result, see [run.md](run.md#rejection). An engine may
+  find only while it calculates the selected model points that it does not accept
+  the request; what it has calculated by then is not returned. Up to 3.6 `run.md`
+  said that a rejected run has calculated nothing. The outcome and its documents
+  are unchanged.
 - The rules of the walk, the search, and the isolation are unchanged and cover such
   a run as every one that ends `error`: a state is the finding `state_did_not_run`,
   and the next state that runs carries its revision; a subset of elements fails in

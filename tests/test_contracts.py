@@ -1098,6 +1098,21 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
         assert row in readme, row
 
 
+def test_the_pack_says_of_a_rejected_run_that_it_returns_no_result():
+    """Not that it has calculated nothing: an engine may reject the request while it calculates
+    (``tests/test_run_contract.py``)."""
+    run_text = (PACK / "run.md").read_text("utf-8")
+    assert ("| `rejected` | The engine did not accept the request. It returns no result. | Diagnostics. No export. |"
+            ) in run_text
+    section = " ".join(run_text.split("\n## Rejection\n")[1].split("\n## ")[0].split())
+    for named in ("A rejected run returns no result and exports nothing. The engine checks a request by the reader rules "
+                  "above before it calculates anything.",
+                  "When it finds only later, for example while it calculates the selected model points, that it does not "
+                  "accept the request, it still answers with a rejection, and what it has calculated by then is not "
+                  "returned."):
+        assert named in section, named
+
+
 def test_readme_states_the_changes_from_3_6():
     """Contract 3.7: the wider outcome ``error`` with its code and what it leaves as it was; the version, the document
     types, the closed element shape, and the members of 3.4 to 3.6 under 3.7, the replay of a 3.6 record, and the
@@ -1121,6 +1136,9 @@ def test_readme_states_the_changes_from_3_6():
                   "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged;",
                   "The rule of that message says what it promises: an absolute path of one of the two folders does not "
                   "stand in it, any other path may stand in it as the error words it",
+                  "A rejected run returns no result, see [run.md](run.md#rejection). An engine may find only while it "
+                  "calculates the selected model points that it does not accept the request; what it has calculated by "
+                  "then is not returned. Up to 3.6 `run.md` said that a rejected run has calculated nothing.",
                   "The rules of the walk, the search, and the isolation are unchanged",
                   "the same inputs give the same walk, search, or isolation result, byte for byte, when every run ends "
                   "as it did, and the switch `reuse_walk`, without `target_only`, changes no value when every run of the "

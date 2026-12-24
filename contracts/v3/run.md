@@ -150,7 +150,7 @@ A response has one of four outcomes.
 | `succeeded` | Every selected model point was calculated. | The export and its description. |
 | `failed` | The engine accepted the request and at least one model point could not be calculated. | The failing model points. No export. |
 | `error` | The engine accepted the request, but it could not restore, read, or calculate the state the request names. | Diagnostics. No export. |
-| `rejected` | The engine did not accept the request and ran nothing. | Diagnostics. No export. |
+| `rejected` | The engine did not accept the request. It returns no result. | Diagnostics. No export. |
 
 A response with the outcome `succeeded`:
 
@@ -380,7 +380,11 @@ If the engine does not accept a request, it answers with the outcome `rejected`:
   optional; `domain_reference` is present only with `stage`.
 - `diagnostics` holds at least one entry with a code from
   [README.md](README.md#diagnostics).
-- A rejected run has calculated nothing and exports nothing.
+- A rejected run returns no result and exports nothing. The engine checks a
+  request by the reader rules above before it calculates anything. When it finds
+  only later, for example while it calculates the selected model points, that it
+  does not accept the request, it still answers with a rejection, and what it has
+  calculated by then is not returned.
 
 ## Run record
 

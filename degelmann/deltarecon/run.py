@@ -572,7 +572,8 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
             selected = select(request, available)
             if target is not None:
                 check_target(session, target)
-            # The request is accepted. From here the outcome is succeeded, failed, or error.
+            # The request has passed every check. From here the outcome is succeeded, failed, or error, unless the
+            # engine rejects it after all.
             if not selected:
                 raise _StateError("no_model_point", "The release state holds no model point.")
             _check_model_point_ids(selected)
