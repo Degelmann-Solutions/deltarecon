@@ -1036,11 +1036,13 @@ def test_the_reference_model_runs_every_subset_on_the_path_and_the_points_of_the
                 if reference["kind"] == "engine_version"} == {engine_version("modelx")}
 
 
-@pytest.mark.parametrize("name, options", [("older", ()), ("older-modelx", ("--engine-option", "path=modelx"))])
+@pytest.mark.parametrize("name, options", [
+    ("older", ()), ("older-modelx", ("--engine-option", "path=modelx")), ("regression/run", ())])
 def test_a_request_to_the_reference_model_names_the_state_that_holds_the_input_data(chain, name, options):
     """The release of a subset run is what ``state_release`` gives for the older record. The request for the same
     commit on that record and its computation path names it too, apart from the label; the commit changes the model
-    point table, so without the record its input data would be another."""
+    point table, so without the record its input data would be another. The run of the regression has that commit as
+    its state and the base as its input data: the base counts."""
     from degelmann.deltarecon.engines.reference_model import ReferenceModel
     recorded, output = chain["tmp"] / name / "run-record.json", chain["tmp"] / f"request-{name}" / "request.json"
     assert main(["request", "--revision", chain["revision"], "--label", "of the request", "--run-id", "run-held",
@@ -1052,6 +1054,18 @@ def test_a_request_to_the_reference_model_names_the_state_that_holds_the_input_d
     assert release == {**state, "label": "of the request"}
     commits = [reference["value"][-40:] for reference in release["references"][:3]]
     assert commits == [chain["revision"], chain["revision"], chain["base"]]
+
+
+def test_a_request_takes_no_computation_path_from_the_record(chain):
+    """The record is that of a run on the path modelx. Without an engine option the request names the default path,
+    ``export``, as it does without the record."""
+    from degelmann.deltarecon.engines.reference_model import engine_version
+    recorded, output = chain["tmp"] / "older-modelx" / "run-record.json", chain["tmp"] / "request-path" / "request.json"
+    assert main(["request", "--revision", chain["revision"], "--label", "N", "--run-id", "run-path", "--output",
+                 str(output), "--repositories", str(chain["repositories"]), "--input-data-from", str(recorded)]) == 0
+    values = {reference["kind"]: reference["value"] for reference in stored(output)["release"]["references"]}
+    assert values["input_data"].endswith(chain["base"]) and values["engine_version"] == engine_version("export")
+    assert engine_version("modelx") in [r["value"] for r in stored(recorded)["releases"][0]["references"]]
 
 
 # --- the levels: files, identifiers, elements -----------------------------------------------

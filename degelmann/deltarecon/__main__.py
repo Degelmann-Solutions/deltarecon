@@ -36,9 +36,10 @@ rejected with ``unsupported_stage``, and nothing is written.
 ``--input-data-from RUN_RECORD`` takes the input data from a recorded run and everything else from
 ``--revision`` and the other options, so a revision without input data of its own can be requested
 too. The record is that of a succeeded run of the same stage without enabled changes, also of a run
-of some model points or of a target alone; that of state 0 of a walk folder serves. An enabled change
-of the type ``revision`` is a usage error beside the option: the run would take its input data from
-that revision.
+of some model points or of a target alone; that of state 0 of a walk folder serves. With ``--enable``
+the option makes ``request`` read the manifest: an enabled change of the type ``revision`` is a usage
+error, since the run would take its input data from that revision, and a manifest that cannot be read
+is rejected.
 ``run`` writes
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
@@ -317,11 +318,11 @@ stops, or leaves a revision unattributed because state 0 or the last state does 
 search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
 that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
-hold, and ``model-points``, ``breakdown``, or ``request`` with ``--input-data-from`` given a record that
-is rejected; 2 when the command cannot start, for example because an output exists already, an engine
-option is not taken, a request or a split names no ``--stage`` and the engine declares several stages, a request
-takes its input data from a run that enabled a change or beside an enabled change of the type ``revision``, a
-revision yields
+hold, ``model-points`` or ``breakdown`` given a record that is rejected, and ``request`` with
+``--input-data-from`` given such a record or, with ``--enable``, such a manifest; 2 when the command cannot
+start, for example because an output exists already, an engine option is not taken, a
+request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
+from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
 of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
 exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
@@ -422,6 +423,9 @@ def engine_options(pairs) -> dict[str, str]:
 
 
 def command_request(args) -> int:
+    output = Path(args.output).resolve()
+    if output.exists():  # before a record is read, which reads the results of the run as well
+        raise UsageError(f"{output} exists already; no file is overwritten")
     options = engine_options(args.engine_option)
     # One worker: a request projects no point, so DELTARECON_WORKERS does not concern it.
     selected = engine(1)
@@ -430,7 +434,7 @@ def command_request(args) -> int:
         # An empty value names no record either: it must not count as the absent option.
         recorded = (None if args.input_data_from is None
                     else read_recorded_run(Path(args.input_data_from), selected.stages))
-        output = write_request(selected, Path(args.output), stage=args.stage, label=args.label,
+        output = write_request(selected, output, stage=args.stage, label=args.label,
                                revision=args.revision, options=options, run_id=args.run_id,
                                subset=args.subset, enable=args.enable,
                                manifest=Path(args.manifest) if args.manifest else None,

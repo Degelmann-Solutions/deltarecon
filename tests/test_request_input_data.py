@@ -1,4 +1,5 @@
-"""The option ``--input-data-from`` of ``request``: what it refuses, and that nothing is written then.
+"""The option ``--input-data-from`` of ``request``: what it refuses, that nothing is written then, and that the
+engine is asked as before without it.
 
 The recorded runs are those of the stub engines of ``conftest.py``, so no calculation engine is needed. What a request
 takes from a record that serves is tested where such a request runs: on the toy engine (``test_toy_engine.py``), on a
@@ -19,13 +20,17 @@ from conftest import (PARAMS, PARAMS_RATE, POINTS, POINTS_B, TwoStages, change, 
                       patch_text, revision_manifest, run_side, run_stub, stored, stub_request, with_manifest)
 
 
-def request(monkeypatch, capsys, world: Path, record, *options: str) -> tuple[int, str, str]:
+FIRST_STAGE = ("--stage", "liability_cashflow")
+
+
+def request(monkeypatch, capsys, world: Path, record, *options: str, stage=FIRST_STAGE,
+            engine=TwoStages) -> tuple[int, str, str]:
     """``request`` for the release ``rel`` of the first stage of the stub with two, written into the folder ``new``,
     on the input data of ``record`` (``None``: without the option). Its exit status, its output, and its errors."""
-    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: TwoStages())
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: engine())
     capsys.readouterr()
-    status = main(["request", "--revision", "rel", "--stage", "liability_cashflow", "--label", "N", "--run-id",
-                   "run-new", "--output", str(world / "new" / "request.json"), "--repositories", str(world),
+    status = main(["request", "--revision", "rel", *stage, "--label", "N", "--run-id", "run-new", "--output",
+                   str(world / "new" / "request.json"), "--repositories", str(world),
                    *(() if record is None else ("--input-data-from", str(record))), *options])
     return status, *capsys.readouterr()
 
@@ -112,7 +117,7 @@ def test_a_record_that_does_not_serve_is_refused_and_nothing_is_written(world, m
     assert folder_hashes(world) == before and not (world / "new").exists()
 
 
-# --- enabled changes beside the option ------------------------------------------------------
+# --- a record that serves -------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -120,6 +125,40 @@ def recorded(world) -> Path:
     """The record of a run that serves, and the folder ``new`` for a request beside its manifest."""
     (world / "new").mkdir()
     return run_stub(world)[0].record_path
+
+
+def test_an_output_that_exists_is_refused_before_the_record_is_read(world, monkeypatch, capsys):
+    """As by the other commands that read a record: that takes its time, since the results are read as well."""
+    output = world / "new" / "request.json"
+    output.parent.mkdir()
+    output.write_text("kept", "utf-8")
+    assert request(monkeypatch, capsys, world, world / "absent.json") == (
+        2, "", f"error: {output} exists already; no file is overwritten\n")
+    assert output.read_text("utf-8") == "kept"
+
+
+def test_the_stage_is_not_taken_from_the_record(world, monkeypatch, capsys, recorded):
+    """An engine with two stages needs ``--stage`` beside the option as well as without it."""
+    refused = request(monkeypatch, capsys, world, None, stage=())
+    assert refused[0] == 2 and "--stage" in refused[2]
+    assert request(monkeypatch, capsys, world, recorded, stage=()) == refused
+    assert list((world / "new").iterdir()) == []
+
+
+class TakesNoInputRevision(TwoStages):
+    """An engine whose ``describe`` leaves out the parameter that ``request`` had no use for before the option."""
+
+    def describe(self, stage, label, revision, options, repositories):
+        return super().describe(stage, label, revision, options, repositories)
+
+
+def test_without_the_option_an_engine_that_takes_no_input_revision_still_serves(world, monkeypatch, capsys):
+    status, _, err = request(monkeypatch, capsys, world, None, engine=TakesNoInputRevision)
+    assert (status, err) == (0, "")
+    assert stored(world / "new" / "request.json")["release"]["references"] == TwoStages.references(world / "rel", "rel")
+
+
+# --- enabled changes beside the option ------------------------------------------------------
 
 
 @pytest.mark.parametrize("enabled, last", [(["w1"], "w1"), (["w2", "w1"], "w2")], ids=["one", "two"])

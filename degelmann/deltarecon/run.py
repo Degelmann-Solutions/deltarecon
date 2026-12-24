@@ -531,9 +531,10 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
         changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
                                "sha256": sha256_file(manifest)}
     stage = request_stage(stage, engine.stages)
-    # The engine is called directly: a usage error and a rejection of it keep their meaning.
-    input_revision = None if recorded is None else _recorded_input_revision(engine, recorded, stage, enable, manifest)
-    described = engine.describe(stage, label, revision, options, repositories, input_revision)
+    # The engine is called directly: a usage error and a rejection of it keep their meaning. Without a recorded run
+    # it is asked for no input revision, so an engine whose describe takes none still serves.
+    given = () if recorded is None else (_recorded_input_revision(engine, recorded, stage, enable, manifest),)
+    described = engine.describe(stage, label, revision, options, repositories, *given)
     release = {"label": label, "references": described["references"]}
     engine.resolve(stage, release, repositories)
     chosen = {"mode": "subset", "model_point_ids": list(subset)} if subset else {"mode": "full"}

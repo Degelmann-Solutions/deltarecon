@@ -194,7 +194,7 @@ def recorded_ends(folder: Path, stage: str) -> tuple[Path, Path]:
 def test_a_request_takes_the_input_data_of_a_recorded_run_and_all_else_from_its_revision(toy, tmp_path, stage):
     """The request for r5 on the input data of the run of r1 is the one without ``--input-data-from`` but for the
     reference ``input_data``. Its run computes the three points of r1, not the four of r5, with the rate and the rule
-    of r5."""
+    of r5. The record of that run serves in turn, with the input data it was run on, which is not that of its state."""
     recorded, _ = recorded_ends(tmp_path, stage)
     output = tmp_path / "mixed" / "request.json"
     assert main(["request", "--revision", "r5", "--stage", stage, "--label", "r5", "--run-id", "run-r5",
@@ -208,6 +208,11 @@ def test_a_request_takes_the_input_data_of_a_recorded_run_and_all_else_from_its_
     assert export_rows(output.parent / "results.csv") == rows
     assert {row[0] for row in rows} == {"TOY-001", "TOY-002", "TOY-003"}
     assert rows not in (expected_rows("r1", stage), expected_rows("r5", stage))
+    again = tmp_path / "again" / "request.json"
+    assert main(["request", "--revision", "r4", "--stage", stage, "--label", "r4", "--run-id", "run-r4",
+                 "--input-data-from", str(output.parent / "run-record.json"), "--output", str(again), *ENGINE]) == 0
+    assert [reference["value"] for reference in stored(again)["release"]["references"]] == [
+        "toy:r4", "toy:r4", "toy:r1", "toy-engine 1"]
 
 
 @pytest.mark.parametrize("stage", list(TARGETS))
