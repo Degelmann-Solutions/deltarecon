@@ -15,6 +15,8 @@ import pytest
 
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.compare import compare
+from degelmann.deltarecon.protocol import UsageError
+from degelmann.deltarecon.run import write_request
 
 from conftest import (PARAMS, PARAMS_RATE, POINTS, POINTS_B, TwoStages, change, compare_request, folder_hashes,
                       patch_text, revision_manifest, run_side, run_stub, stored, stub_request, with_manifest)
@@ -128,13 +130,17 @@ def recorded(world) -> Path:
 
 
 def test_an_output_that_exists_is_refused_before_the_record_is_read(world, monkeypatch, capsys):
-    """As by the other commands that read a record: that takes its time, since the results are read as well."""
+    """As by the other commands that read a record: that takes its time, since the results are read as well. A caller
+    of ``write_request`` gets the same refusal."""
     output = world / "new" / "request.json"
     output.parent.mkdir()
     output.write_text("kept", "utf-8")
-    assert request(monkeypatch, capsys, world, world / "absent.json") == (
-        2, "", f"error: {output} exists already; no file is overwritten\n")
-    assert output.read_text("utf-8") == "kept"
+    refusal = f"{output} exists already; no file is overwritten"
+    assert request(monkeypatch, capsys, world, world / "absent.json") == (2, "", f"error: {refusal}\n")
+    with pytest.raises(UsageError) as raised:
+        write_request(TwoStages(), output, stage="liability_cashflow", label="N", revision="rel", options={},
+                      run_id="run-new", subset=(), enable=(), manifest=None, repositories=world)
+    assert str(raised.value) == refusal and output.read_text("utf-8") == "kept"
 
 
 def test_the_stage_is_not_taken_from_the_record(world, monkeypatch, capsys, recorded):
@@ -192,10 +198,11 @@ def test_an_enabled_change_without_a_manifest_is_refused_as_without_the_option(w
     assert list((world / "new").iterdir()) == []
 
 
-def test_a_manifest_is_read_beside_the_option_alone(world, monkeypatch, capsys, recorded):
+def test_a_manifest_is_read_beside_the_option_with_an_enabled_change_alone(world, monkeypatch, capsys, recorded):
     """Whether an enabled change is a revision stands in the manifest, so beside the option one that cannot be read is
-    rejected with its diagnostic. Without it ``request`` leaves the manifest to ``run``, as it does an id the manifest
-    does not hold in both cases."""
+    rejected with its diagnostic. Without the option ``request`` leaves the manifest to ``run``, as it does an id the
+    manifest does not hold, with the option or without it. Without an enabled change neither of the two looks into
+    it."""
     manifest = world / "new" / "changes.json"
     manifest.write_bytes(b"{}")
     options = ["--manifest", str(manifest), "--enable", "chg-rate"]
@@ -203,7 +210,8 @@ def test_a_manifest_is_read_beside_the_option_alone(world, monkeypatch, capsys, 
     status, out, err = request(monkeypatch, capsys, world, recorded, *options)
     assert (status, err) == (1, "") and out.startswith(REJECTED + "schema_violation: ")
     assert folder_hashes(world) == before
-    assert request(monkeypatch, capsys, world, None, *options)[0] == 0
-    (world / "new" / "request.json").unlink()
+    for record, given in ((None, options), (recorded, options[:2])):
+        assert request(monkeypatch, capsys, world, record, *given)[0] == 0
+        (world / "new" / "request.json").unlink()
     revision_manifest(world, ["w1"], "new")
     assert request(monkeypatch, capsys, world, recorded, *options)[0] == 0
