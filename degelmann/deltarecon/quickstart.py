@@ -42,8 +42,8 @@ else ``profiles/`` at the root of a checkout. It is looked up before the demo ch
 
 Exit status: 0 when every step had its expected status, 1 when one had another (its captured output
 is printed and no later step runs), 2 when the folder exists already or cannot be created, or when an
-operating-system error ends a step or the reading of a step's files (``error: ...`` on stderr, no
-traceback), 130 when the demo is interrupted.
+operating-system error that the command does not report itself ends a step, or one ends the reading of a
+step's files (``error: ...`` on stderr, no traceback), 130 when the demo is interrupted.
 """
 from __future__ import annotations
 

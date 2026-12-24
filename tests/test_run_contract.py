@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
@@ -27,7 +28,8 @@ import pytest
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                                  Rejection, document_bytes, read_document, schema_errors, sha256_bytes, sha256_file)
+                                  Rejection, document_bytes, read_document, reading, schema_errors, sha256_bytes,
+                                  sha256_file)
 from degelmann.deltarecon.export import (check_export, export_bytes, export_errors, format_number,
                                is_profile_number, read_export)
 from degelmann.deltarecon.compare import COMPARE_SCHEMA
@@ -1895,40 +1897,50 @@ def test_regression_command_starts_nothing_for_a_record_it_does_not_take(world, 
 # --- files that cannot be read ------------------------------------------------------
 
 
-@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="a missing read permission binds no administrator")
+class Failing(io.RawIOBase):
+    """A file that opens and then fails, as on a damaged disk: the error names no file."""
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        raise OSError(errno.EIO, "Input/output error")
+
+
+@pytest.mark.parametrize("reason", ["Permission denied", "Input/output error"])
 @pytest.mark.parametrize("command, name", [
     *((command, f"run/{name}") for command in ("regression", "request")
       for name in ("run-record.json", "request.json", "response.json", "results.csv")),
     ("regression", "tolerance.json"), ("request", "changes.json")])
-def test_a_file_without_read_permission_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name):
-    """Every file the two commands read outside the engine: the record of a run, each file it lists, the tolerance file,
-    and the manifest, which ``request`` reads for its hash also without an enabled change."""
+def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name, reason):
+    """The files given to the two commands and those the record lists. ``request`` reads the manifest for its hash
+    also without an enabled change."""
+    if reason == "Permission denied" and (os.name == "nt" or os.geteuid() == 0):
+        pytest.skip("a missing read permission binds no administrator")
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
     record = recorded_run(world).record_path
     (world / "changes.json").write_bytes(b"{}")
     arguments = {"regression": [record, "--tolerance", tolerance_file(world, {}), "--output", world / "out"],
                  "request": ["--input-data-from", record, "--manifest", world / "changes.json", "--label", "N",
                              "--run-id", "run-new", "--output", world / "request.json"]}[command]
-    before = folder_hashes(world)
-    (world / name).chmod(0)
-    status = main([command, *map(str, arguments), "--revision", "rel", "--repositories", str(world)])
-    (world / name).chmod(0o644)
-    assert (status, *capsys.readouterr()) == (
-        2, "", f"error: the file {world / name} cannot be read: Permission denied\n")
+    before, file, opened = folder_hashes(world), world / name, Path.open
+    with monkeypatch.context() as patch:
+        if reason == "Permission denied":
+            file.chmod(0)
+        else:
+            patch.setattr(Path, "open", lambda path, *mode, **options:
+                          Failing() if path == file else opened(path, *mode, **options))
+        status = main([command, *map(str, arguments), "--revision", "rel", "--repositories", str(world)])
+    file.chmod(0o644)
+    assert (status, *capsys.readouterr()) == (2, "", f"error: the file {file} cannot be read: {reason}\n")
     assert folder_hashes(world) == before and not (world / "out").exists()
 
 
-def test_a_file_that_fails_while_it_is_read_is_named_too(world, monkeypatch):
-    """The operating system names a file it does not open, and none when it fails to read an open one."""
-    record = recorded_run(world).record_path
-
-    def fails(stream, digest):
-        raise OSError(errno.EIO, "Input/output error")
-
-    monkeypatch.setattr("hashlib.file_digest", fails)
-    with pytest.raises(UsageError) as raised:
-        read_regression_input(record, StubEngine.stages)
-    assert str(raised.value) == f"the file {world / 'run' / 'request.json'} cannot be read: Input/output error"
+def test_the_file_the_operating_system_names_is_shown_instead_of_the_one_being_read():
+    """A document is checked while it is read, so the file may be a schema of the pack."""
+    with pytest.raises(UsageError) as raised, reading(Path("run-record.json")):
+        raise PermissionError(errno.EACCES, "Permission denied", "run-record.schema.json")
+    assert str(raised.value) == "the file run-record.schema.json cannot be read: Permission denied"
 
 
 # --- the core and the engine --------------------------------------------------------
@@ -2061,6 +2073,18 @@ def test_request_command_with_a_misplaced_manifest_starts_nothing_before_it_reso
     assert printed.out == "" and printed.err == ("error: the manifest must be a file in the folder of the request "
                                                  "or below it\n")
     assert not output.parent.exists() and manifest.read_bytes() == b"{}"
+
+
+def test_request_command_names_a_manifest_below_its_folder_relative_to_that_folder(world, monkeypatch):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    output = world / "new" / "request.json"
+    manifest = output.parent / "changes" / "changes.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_bytes(b"{}")
+    assert cli(monkeypatch, "request", "--revision", "rel", "--repositories", world, "--label", "N", "--run-id", "x",
+               "--output", output, "--manifest", manifest) == 0
+    assert stored(output)["changes"] == {
+        "enabled": [], "manifest": {"path": "changes/changes.json", "sha256": sha256_file(manifest)}}
 
 
 def test_request_command_without_a_clone_names_where_it_is_expected(monkeypatch, tmp_path, capsys):

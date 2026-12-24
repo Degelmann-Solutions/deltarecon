@@ -275,7 +275,7 @@ the command is given no ``--workers``, so the engine takes its count from the en
 with ``N`` for ``--workers N``, and with 1 for ``request``, ``derive``, ``elements``,
 ``model-points``, and ``breakdown``. A
 selection that is not of the form ``MODULE:CLASS`` with an absolute module name, a module that is not found or whose
-import raises ``ImportError``, an attribute the module does not hold or that is not a class, a
+import raises ``ImportError`` or ``OSError``, an attribute the module does not hold or that is not a class, a
 protocol or abstract class, a class that cannot be called with the worker count, and an engine path
 that is not a folder are usage errors. ``compare`` and ``quickstart`` take no such option, and
 ``compare`` loads no engine. ``quickstart`` always computes with the reference model: it runs each
@@ -320,8 +320,8 @@ that of a target-only run, ``target_only_record``), a request or a split of a st
 a request, regression, or split whose revision, release, or clone the repositories do not
 hold, ``model-points`` or ``breakdown`` given a record that is rejected, and ``request`` with
 ``--input-data-from`` given such a record or, with ``--enable``, such a manifest; 2 when the command cannot
-start, for example because an output exists already, the record of a run, a file it lists, a tolerance file, or
-the manifest given to ``request`` cannot be read, an engine option is not taken, a
+start, for example because an output exists already, the record of a run given to the command, a file it lists,
+a tolerance file, or the manifest given to ``request`` cannot be read, an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
 from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix

@@ -32,7 +32,8 @@ def engine_class(spec: str | None = None, path: str | None = None):
 
     Raises :class:`UsageError` when the folder is not a folder, the selection is not of the form
     ``<module>:<class>`` with an absolute module name, the module is not found or its import raises
-    :class:`ImportError`, or the module has no such attribute or it is not a class.
+    :class:`ImportError` or :class:`OSError`, as for a file that cannot be read, or the module has no
+    such attribute or it is not a class.
     """
     if path is None and spec is None:  # without --engine: the path variable belongs to the engine variable or the default
         path = os.environ.get(ENGINE_PATH_VARIABLE) or None
@@ -51,7 +52,7 @@ def engine_class(spec: str | None = None, path: str | None = None):
         raise UsageError(f"the engine {spec!r} is not of the form <module>:<class> with an absolute module name")
     try:
         module = importlib.import_module(module_name)
-    except ImportError as error:
+    except (ImportError, OSError) as error:
         raise UsageError(f"the engine {spec!r} cannot be loaded: the module {module_name!r} "
                          f"cannot be imported ({error})") from None
     try:
