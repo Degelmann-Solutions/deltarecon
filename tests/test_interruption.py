@@ -177,14 +177,14 @@ def test_an_interruption_of_the_command_alone_starts_no_further_part_of_the_poin
 
 
 @contextmanager
-def a_worker(start: str, call: str, handler=signal.default_int_handler):
-    """A process with ``handler`` for Ctrl+C, and in a group of its own, that has a worker do four calls and prints
-    how many workers are left after that."""
+def a_command(start: str, call: str, handler=signal.default_int_handler, workers: int = 1):
+    """A process with ``handler`` for Ctrl+C, and in a group of its own, that has its workers do four calls and prints
+    how many of them are left after that."""
     code = ("import multiprocessing, sys; sys.path[:0] = sys.argv[1:]\n"
             f"from conftest import {start}, {call}\n"
             "from degelmann.deltarecon.workers import ordered_map\n"
             "try:\n"
-            f"    ordered_map({start}, (), {call}, range(4), 1)\n"
+            f"    ordered_map({start}, (), {call}, range(4), {workers})\n"
             "    print('a result')\n"
             "finally:\n"
             "    print(len(multiprocessing.active_children()), 'workers left')\n")
@@ -199,8 +199,8 @@ def a_worker(start: str, call: str, handler=signal.default_int_handler):
 
 
 def run_interrupted_worker(start: str, call: str, handler) -> tuple[int, str, str]:
-    """The status, the output and the errors of the process of :func:`a_worker`, which its worker interrupts."""
-    with a_worker(start, call, handler) as process:
+    """The status, the output and the errors of the process of :func:`a_command`, which its worker interrupts."""
+    with a_command(start, call, handler) as process:
         out, err = process.communicate(timeout=15)
     return process.returncode, out, err
 
@@ -227,20 +227,24 @@ def test_a_worker_of_a_command_that_ignores_ctrl_c_ignores_it_as_well():
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
-@pytest.mark.parametrize("start, call, printed, presses", [
-    ("_no_start", "_deaf", "item 0\n", 2), ("_no_start", "_leaves_a_thread", "item 0\n", 2),
-    ("_killed_while_sending", "_first_large", "item 0\nkilled\n", 3)],
-    ids=["that does not see the signal", "that does not end after its calls", "that was killed while it sent a result"])
-def test_ctrl_c_pressed_again_ends_a_command_that_waits_for_a_worker(start, call, printed, presses):
-    """The first one waits for the calls that run, the second kills their workers. For the rest of a result that a
-    dead worker began to send, Python waits once more when the command ends, and a third one ends that."""
-    with a_worker(start, call) as process:
-        assert "".join(process.stdout.readline() for _ in printed.splitlines()) == printed
-        pressed = 0
-        while process.poll() is None and pressed < 5:
-            os.killpg(process.pid, signal.SIGINT)
-            pressed += 1
-            with suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=0.5 if pressed == 1 else 3)
-        assert process.returncode == -signal.SIGINT and pressed == presses
-        assert process.stdout.read() == "0 workers left\n"
+@pytest.mark.parametrize("call", ["_deaf", "_leaves_a_thread"],
+                         ids=["that does not see the signal", "that does not end after its calls"])
+def test_a_second_interruption_ends_a_command_that_waits_for_a_worker(call):
+    with a_command("_no_start", call) as process:
+        assert process.stdout.readline() == "item 0\n"
+        os.killpg(process.pid, signal.SIGINT)
+        with pytest.raises(subprocess.TimeoutExpired):  # it waits for the orderly end of the worker
+            process.wait(timeout=0.5)
+        os.killpg(process.pid, signal.SIGINT)
+        out, err = process.communicate(timeout=10)
+    assert process.returncode == -signal.SIGINT and out == "0 workers left\n", err
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs a process group")
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_worker_that_is_killed_while_it_sends_a_result_breaks_the_pool_as_every_other(workers):
+    """The pool of Python waits for the rest of the result for ever, and its other workers for their turn to send."""
+    with a_command("_killed_while_sending", "_first_large", workers=workers) as process:
+        out, err = process.communicate(timeout=15)
+    assert process.returncode == 1 and "killed\n" in out and out.endswith("\n0 workers left\n"), out
+    assert err.rstrip().endswith("BrokenProcessPool: a worker process ended before it returned its results"), err

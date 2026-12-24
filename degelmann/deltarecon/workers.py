@@ -27,7 +27,6 @@ import os
 import pickle
 import re
 import sys
-import threading
 from typing import Callable, Iterable, Sequence
 
 from . import interruption
@@ -140,19 +139,30 @@ def _part_called(call: Callable, items: Sequence) -> list[bytes]:
     return [_called(call, item) for item in items]
 
 
-def _shut_down(executor) -> None:
-    """End the pool and its processes. A worker in a long call of a native library does not see Ctrl+C, so a second
+# Python's pool has no way to end it that always works: ``shutdown`` waits for every worker, and ``kill_workers`` for a
+# lock that the pool holds while a worker does not end. So the functions below use parts of the pool itself: its
+# processes, the queue of the results, and the thread that reads this queue and ends when the processes have ended.
+
+
+def _kill(processes: dict, results) -> None:
+    """End the workers at once. For the rest of a result that one of them has begun to send, the pool would wait for
+    ever; it learns that none comes when the last end of the queue to write to is closed."""
+    for process in processes.values():
+        process.kill()
+    results._writer.close()
+
+
+def _shut_down(executor, processes: dict, results) -> None:
+    """End the pool and its processes. A worker may not see Ctrl+C, as in a long call of a native library, so a second
     one kills the workers that are left."""
-    # Not with ``executor.kill_workers``: it waits for a lock that the pool holds while a worker does not end.
-    processes = list(executor._processes.values())
-    ending = threading.Thread(target=executor.shutdown, kwargs={"cancel_futures": True}, daemon=True)
-    ending.start()
-    while ending.is_alive() and not interruption.repeated():
-        ending.join(0.1)
-    if ending.is_alive():
-        for process in processes:
-            process.kill()
-        ending.join(1)  # and no longer: after a worker that died while it sent a result the pool does not end
+    reader = executor._executor_manager_thread  # ``None`` before the first call is handed in
+    executor.shutdown(wait=False, cancel_futures=True)
+    while reader is not None and reader.is_alive():
+        reader.join(0.1)
+        if interruption.repeated():
+            _kill(processes, results)
+            reader.join(5)  # not for ever: a process that waits for a network drive outlives even this
+            break
 
 
 def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, items: Iterable, workers: int,
@@ -167,10 +177,9 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
     An exception of a call or of ``start`` is raised here with its kind and its text, as it would be in
     this process: the first in the order of ``items``. Where the parent cannot rebuild its class,
     it is a ``RuntimeError`` of that name. A ``sys.exit`` in a call leaves the worker, not the
-    command, and arrives as such an error. A worker that ends before it returns its results breaks
-    the pool, which raises ``BrokenProcessPool`` with one text, whichever Python has for it. One that
-    is killed while it sends a result, a matter of milliseconds, leaves a part of it behind, and
-    Python's pool waits for the rest until Ctrl+C is pressed a third time.
+    command, and arrives as such an error. A worker that ends before it returns its results, also while
+    it sends one, breaks the pool, which raises ``BrokenProcessPool`` with one text, whichever Python
+    has for it.
 
     Ctrl+C interrupts the calls that run in the workers, no further one starts, and the function
     raises ``KeyboardInterrupt`` when the workers have ended. Pressed again, it kills the workers that
@@ -191,19 +200,22 @@ def ordered_map(start: Callable, start_arguments: Sequence, call: Callable, item
         with interruption.held():
             executor = ProcessPoolExecutor(max_workers=processes, mp_context=start_context(preload),
                                            initializer=_started, initargs=(start, *start_arguments))
+            started, results_queue = executor._processes, executor._result_queue
             try:
                 parts = [executor.submit(_part_called, call, items[i:i + size]) for i in range(0, len(items), size)]
                 results = []
                 while parts:
                     while not wait(parts[:1], timeout=0.1).done:
                         interruption.check()
+                        if any(process.exitcode is not None for process in started.values()):
+                            _kill(started, results_queue)
                     # Rebuilt here: a result the pool cannot rebuild would break it, as a dead worker does.
                     results += [pickle.loads(result) for result in parts.pop(0).result()]
                 return results
             except BrokenProcessPool as broken:  # Python words it by the moment it notices the dead worker
                 raise BrokenProcessPool("a worker process ended before it returned its results") from broken
             finally:
-                _shut_down(executor)
+                _shut_down(executor, started, results_queue)
                 interruption.check()
     finally:
         for name, value in former.items():
