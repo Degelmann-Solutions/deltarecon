@@ -421,9 +421,9 @@ class Engine(Protocol):
         Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
         Any other exception, here or from a call of the session, ends the run with the outcome
         ``error``, that of a ``sys.exit`` included. A :class:`UsageError` ends the command, and so does
-        Ctrl+C or another signal that asks the process to end, whatever handler the engine has set up
-        for it; so a time limit on a calculation needs another signal. The :class:`ModelPointFailure`
-        of a model point fails that point.
+        Ctrl+C or another signal that asks the command to end, whatever handler the engine has set up
+        for it, also when a time limit of the engine sends it. The :class:`ModelPointFailure` of a model
+        point fails that point.
         """
 
     def history(self, older: dict, newer: dict, repositories: Path) -> History:

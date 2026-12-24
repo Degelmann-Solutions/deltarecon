@@ -30,6 +30,7 @@ import sys
 import weakref
 from contextlib import suppress
 from functools import partial
+from traceback import clear_frames, format_exception
 from typing import Callable, Iterable, Sequence
 
 from . import interruption
@@ -121,34 +122,48 @@ def _arrived(pickled: bytes, kind: str, text: str, base: type, members: dict) ->
     return error
 
 
-_start_error: BaseException | None = None  # what the start of this worker process raised
+def _carried(error: BaseException) -> _Carried:
+    """``error`` in a form that arrives in the parent whatever its class is. Of its traceback it has the text alone:
+    the frames would keep alive what the call held, such as a file that is closed when nobody holds it any more."""
+    from concurrent.futures.process import _RemoteTraceback
+    try:
+        pickled = pickle.dumps(error)
+    except Exception:  # noqa: BLE001  (an attribute of the exception may hold anything)
+        pickled = b""
+    carried = _Carried(pickled, type(error).__name__, error_text(error), base_of(error), members_of(error))
+    carried.__cause__ = _RemoteTraceback("".join(format_exception(error)))
+    while error is not None and error.__traceback__ is not None:  # a frame may hold ``error``, or an earlier one
+        clear_frames(error.__traceback__)
+        BaseException.with_traceback(error, None)  # its class may have a method of this name
+        error = error.__context__ if error.__cause__ is None else error.__cause__
+    return carried
+
+
+_next_error: Exception | None = None  # what the next call raises, once the start of this worker or a call has failed
 
 
 def _started(start: Callable, *arguments) -> None:
     """``start(*arguments)`` in a new worker. What it raises waits for the first call, which carries it to the
     parent: raised here, it would end the worker, and the parent would not learn why."""
-    global _start_error
+    global _next_error
     try:
         interruption.start_worker(start, *arguments)
     except BaseException as error:
-        _start_error = error
+        _next_error = _carried(error)
 
 
 def _called(call: Callable, item) -> bytes:
-    """``call(item)`` in a worker, pickled, with an exception of it or of the start in a form that arrives whatever
-    its class is. An interruption passes as it is."""
-    try:
-        if _start_error is not None:
-            raise _start_error
-        return pickle.dumps(interruption.interruptible(call, item))
-    except KeyboardInterrupt:
-        raise
-    except BaseException as error:
+    """``call(item)`` in a worker, pickled. After an exception, of it or of the start, this worker starts no further
+    call: the parent raises the first one in the order of the items, and every further call of this worker comes
+    after it."""
+    global _next_error
+    if _next_error is None:
         try:
-            pickled = pickle.dumps(error)
-        except Exception:  # noqa: BLE001  (an attribute of the exception may hold anything)
-            pickled = b""
-        raise _Carried(pickled, type(error).__name__, error_text(error), base_of(error), members_of(error)) from error
+            return pickle.dumps(interruption.interruptible(call, item))
+        except BaseException as error:
+            _next_error = _carried(error)
+    error, _next_error = _next_error, RuntimeError("a call before this one has failed")  # which nobody reads
+    raise error
 
 
 def _part_called(call: Callable, items: Sequence) -> list[bytes]:
@@ -190,13 +205,15 @@ def _kill(processes: dict, results) -> None:
 def _shut_down(executor, processes: dict, results) -> None:
     """End the pool and its processes. A worker may not see Ctrl+C, as in a long call of a native library, so a second
     one kills the workers that are left. So does a worker that dies now: the others may wait for ever for the word to
-    end, which the workers take in turn."""
+    end, which the workers take in turn. When every worker has ended, the pool may still wait for the rest of a result,
+    which nobody sends; when the fork server has, nobody tells whether they have."""
     reader = executor._executor_manager_thread  # ``None`` before the first call is handed in
     executor.shutdown(wait=False, cancel_futures=True)
     while reader is not None and reader.is_alive():
         reader.join(0.1)
+        states = {process.exitcode for process in processes.values()}
         # The fork server tells the status of a worker once: where the thread of the pool reads it as well, it is 255.
-        if interruption.repeated() or any(process.exitcode not in (None, 0, 255) for process in processes.values()):
+        if reader.is_alive() and (interruption.repeated() or None not in states or states - {None, 0, 255}):
             _kill(processes, results)
             reader.join(5)  # not for ever: a process that waits for a network drive outlives even this
             break

@@ -10,18 +10,19 @@ an export.
 An engine, or a model it loads, may set up a handler of its own for Ctrl+C or for another signal that asks
 a process to end (``ENDING``), often one that calls ``sys.exit``, which in the code of a state is an error of
 that state. So while a command runs, :func:`_set_up` stands in the place of ``signal.signal`` and has such a
-signal noted before the handler runs: the command ends whatever the handler does. A handler that compiled
-code sets up without Python is not seen.
+signal noted before the handler runs: the command ends whatever the handler does. A handler set up without
+this function, as by compiled code, is not seen.
 
 The pool of worker processes holds locks and starts processes, and an exception at any place in its code
-would leave a lock held, for which the command would wait for ever, or a process nobody ends. So no
+would leave a lock held, for which the command would wait for ever, or a process nobody ends. So no such
 handler runs there (:func:`held`); the command asks for the signal while it waits for the results, and
 for a second one (:func:`repeated`) while it waits for workers that may not see the signal.
 
 A worker process receives the signal as well. Raised while the worker takes an item or sends a result,
 an exception would leave a part of a message behind, and the command would wait for the rest for ever.
-So in a worker a handler runs only while a call of the engine runs (:func:`start_worker`,
-:func:`interruptible`).
+So in a worker such a handler runs only while a call of the engine runs (:func:`start_worker`,
+:func:`interruptible`). Ctrl+C alone ends the command there: another signal may be meant for that worker,
+and what a handler of the engine raises for it is like every other exception of the call.
 
 This module uses the standard library alone.
 """
@@ -34,12 +35,12 @@ from functools import partial
 from typing import Callable
 
 ENDING = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGBREAK")
-               if hasattr(signal, name))  # Ctrl+C, what ``kill`` sends, and what the end of a terminal does
-_noted = 0  # how often such a signal has arrived
-_raises = True  # a handler runs at once: in the command but while its pool works, in a worker while a call runs
+               if hasattr(signal, name))  # Ctrl+C, ``kill``, the end of a terminal, and Ctrl+\ or Ctrl+Break
+_ends: tuple = ()  # those that end the command: all of them, in a worker Ctrl+C alone, none while no command runs
+_noted = 0  # how often one of them has arrived
+_held = 0  # above 0 a handler waits: each pool that works adds 1, and so does a worker between two calls
 _waiting: Callable | None = None  # the handler that runs as soon as it may
-_runs = False  # a command runs, or this process is a worker of one
-_plain = signal.signal  # the function of Python, while ``_set_up`` stands in its place
+_plain = signal.signal  # the function of Python; while a command runs, ``_set_up`` stands in its place
 
 
 class _Noting:
@@ -50,37 +51,40 @@ class _Noting:
 
     def __call__(self, number: int, frame) -> None:
         global _noted, _waiting
-        _noted += 1
-        if _raises:
-            self.handler(number, frame)
-        else:
+        _noted += number in _ends
+        if _held:
             _waiting = partial(self.handler, number, frame)
+        else:
+            self.handler(number, frame)
 
 
 def _set_up(signalnum, handler):
     """``signal.signal`` while a command runs: a signal of ``ENDING`` is noted before ``handler`` runs."""
-    if _runs and signalnum in ENDING and callable(handler) and not isinstance(handler, _Noting):
+    if _ends and signalnum in ENDING and callable(handler) and not isinstance(handler, _Noting):
         handler = _Noting(handler)
-    return _plain(signalnum, handler)
+    former = _plain(signalnum, handler)
+    return former.handler if isinstance(former, _Noting) else former
 
 
 @contextmanager
 def noted():
     """While the block runs, Ctrl+C is noted for :func:`check`; it raises ``KeyboardInterrupt`` as before. A handler
     the caller has for it stays, and so does a signal the process was started to ignore."""
-    global _noted, _runs, _plain
-    if _runs or threading.current_thread() is not threading.main_thread():
+    global _noted, _waiting, _ends
+    if _ends or threading.current_thread() is not threading.main_thread():
         yield
         return
-    found = {number: signal.getsignal(number) for number in ENDING}
+    found, former = {number: signal.getsignal(number) for number in ENDING}, signal.signal
     try:
-        _noted, _runs = 0, True
-        _plain, signal.signal = signal.signal, _set_up
+        _noted, _waiting, _ends, signal.signal = 0, None, ENDING, _set_up
         if found[signal.SIGINT] is signal.default_int_handler:
             signal.signal(signal.SIGINT, signal.default_int_handler)
         yield
+    except (Exception, SystemExit):  # a handler of the engine may raise it: ``sys.exit(0)`` would look like a result
+        check()
+        raise
     finally:
-        _runs, signal.signal = False, _plain
+        _ends, signal.signal = (), former
         for number, handler in found.items():
             if handler is not None and signal.getsignal(number) is not handler:
                 signal.signal(number, handler)
@@ -90,25 +94,27 @@ def noted():
 @contextmanager
 def held():
     """While the block runs, Ctrl+C raises in :func:`check` alone, and at the latest when the block ends."""
-    global _raises
+    global _held
     with noted():
-        former, _raises = _raises, False
+        _held += 1
         try:
             yield
         finally:
-            _raises = former
+            _held -= 1
             check()
 
 
 def check() -> None:
-    """Raise ``KeyboardInterrupt`` when Ctrl+C has arrived, wherever it was lost. A handler that has waited runs
-    first."""
+    """Raise ``KeyboardInterrupt`` when Ctrl+C has arrived, wherever it was lost. A handler that has waited runs first,
+    whatever it raises, unless it has to wait still."""
     global _waiting
-    if _raises and _waiting is not None:
-        waiting, _waiting = _waiting, None
-        waiting()
-    if _noted:
-        raise KeyboardInterrupt
+    try:
+        if _waiting is not None and not _held:
+            waiting, _waiting = _waiting, None
+            waiting()
+    finally:
+        if _noted:
+            raise KeyboardInterrupt from None  # one traceback, whatever has lost it
 
 
 def repeated() -> bool:
@@ -128,9 +134,8 @@ def _note_first() -> None:
 
 def start_worker(start: Callable, *arguments) -> None:
     """``start(*arguments)`` in a new worker process, in which Ctrl+C raises only while a call runs."""
-    global _runs, _plain
-    _runs = True
-    _plain, signal.signal = signal.signal, _set_up
+    global _ends, _held
+    _ends, _held, signal.signal = (signal.SIGINT,), 1, _set_up
     _note_first()
     interruptible(start, *arguments)
 
@@ -138,12 +143,12 @@ def start_worker(start: Callable, *arguments) -> None:
 def interruptible(call: Callable, *arguments):
     """``call(*arguments)`` in a worker process. Ctrl+C raises ``KeyboardInterrupt`` in it, before it when the signal
     arrived between two calls, or after it when the call has lost it."""
-    global _raises
+    global _held
+    _held -= 1
     try:
-        _raises = True
         check()
         return call(*arguments)
     finally:
-        _raises = False
+        _held += 1
         _note_first()
         check()

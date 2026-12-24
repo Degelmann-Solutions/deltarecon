@@ -839,7 +839,7 @@ def _no_start() -> None:
     """A worker start that opens nothing."""
 
 
-def _interrupt_the_sending() -> None:
+def _interrupt_the_sending(signalled=lambda: os.killpg(0, signal.SIGINT)) -> None:
     """The start of a worker: the user presses Ctrl+C when the worker has sent a part of a large result. The signal
     reaches the whole process group, as from a terminal."""
     from multiprocessing.connection import Connection
@@ -849,7 +849,7 @@ def _interrupt_the_sending() -> None:
         if len(buffer) < 100_000:
             return plain(self, buffer, *arguments)
         plain(self, buffer[:50_000], *arguments)
-        os.killpg(0, signal.SIGINT)
+        signalled()
         plain(self, buffer[50_000:], *arguments)
     Connection._send = send
 
@@ -895,6 +895,81 @@ def _stops_by_a_flag(item: int) -> None:
     former = signal.signal(signal.SIGINT, goes_on)
     os.killpg(0, signal.SIGINT)
     signal.signal(signal.SIGINT, former)
+
+
+def _with_a_handler_for_kill() -> None:
+    """The start of a worker whose engine has set up a handler of its own for what ``kill`` sends."""
+    _set_up(signal.SIGTERM, stops)
+
+
+def _asked_to_end(started: str) -> None:
+    """``kill`` asks the worker of this call alone to end. The call leaves the file ``started``."""
+    Path(started).touch()
+    signal.raise_signal(signal.SIGTERM)
+
+
+def _breaks_off(started: str) -> None:
+    """The same with an error of the call."""
+    Path(started).touch()
+    raise ValueError("no rate for the age 37")
+
+
+def _breaks_off_with_an_open_log(held: tuple[str, str]) -> None:
+    """A start or a call that breaks off. Its log is written out when nobody holds it any more. The frame holds an error
+    as well, as that of an engine that tries again does, and when it gives up its two errors name each other."""
+    log, how = held
+    if how == "it gives up":
+        try:
+            _breaks_off_with_an_open_log((log, "by an error"))
+        except ValueError as error:
+            last = error
+        last.__cause__ = ArithmeticError("no convergence")
+        raise last.__cause__ from last
+    opened = open(log, "w")
+    opened.write("no rate for the age 37")
+    try:
+        if how == "by Ctrl+C":
+            pressed(signal.default_int_handler)
+        raise ValueError("no rate for the age 37")
+    except BaseException as error:
+        last = error
+    if how == "by another error":  # which does not name the one that the frame holds
+        raise ArithmeticError("no convergence")
+    raise last
+
+
+def _has_a_limit(item: int) -> str:
+    """A call that such a signal ends early when it takes too long, as the second one does."""
+    try:
+        if item == 1:
+            signal.raise_signal(signal.SIGTERM)
+        return "whole"
+    except SystemExit:
+        return "in part"
+
+
+def _asks_the_command_to_end(command: int) -> None:
+    """``kill`` asks the ``command`` alone to end, while this call runs and others wait."""
+    if command:
+        os.kill(command, signal.SIGTERM)
+    time.sleep(0.2)
+
+
+def ends_at_once(number, frame) -> None:
+    """A handler that ends the process itself."""
+    os._exit(3)
+
+
+def _asked_to_end_while_sending() -> None:
+    """The same when the worker has sent a part of a large result."""
+    _with_a_handler_for_kill()
+    _interrupt_the_sending(lambda: signal.raise_signal(signal.SIGTERM))
+
+
+def _all_asked_to_end_while_sending() -> None:
+    """The start of a worker that has sent a part of a large result when the whole process group is asked to end, as by
+    ``timeout``. The worker and the fork server have no handler for it and die."""
+    _interrupt_the_sending(lambda: os.killpg(0, signal.SIGTERM))
 
 
 def _deaf(item: int) -> None:

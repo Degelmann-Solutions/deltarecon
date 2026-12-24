@@ -216,8 +216,8 @@ def _engine(call, *arguments, code: str = "state_not_readable"):
 
 
 def check_release(engine: Engine, stage: str, release: dict, repositories: Path) -> None:
-    """Have the engine check a release that a run is about to restore. A rejection and a usage error pass; any other
-    exception is left to the run, which records it as its outcome."""
+    """Have the engine check a release that a run is about to restore. A rejection, a usage error and Ctrl+C pass; any
+    other exception is left to the run, which records it as its outcome."""
     with suppress(_EngineError):
         _engine(engine.resolve, stage, release, repositories)
 

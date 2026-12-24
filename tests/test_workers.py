@@ -18,20 +18,21 @@ import sys
 import threading
 import types
 from concurrent import futures
+from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import connection
 
 import pytest
 
-from degelmann.deltarecon import workers
+from degelmann.deltarecon import interruption, workers
 from degelmann.deltarecon.engines.reference_model import PATHS
 from degelmann.deltarecon.replay import replay
 from degelmann.deltarecon.run import ModelPointFailure, Rejection, UsageError
 from degelmann.deltarecon.workers import SINGLE_THREAD, WORKERS_VARIABLE, ordered_map, worker_count
 
 from conftest import (MODEL_CODE, POINTS, ROOT, Blamed, FromAnError, Logged, NoRate, NoRateIn, NoRow, Worded, as_bits,
-                      POINT_TABLE, StubEngine, WorkerStub, _broken_solver, _stub_project, _stub_start, at_a_terminal,
-                      cli, commit, edit_file, model_request, run_stub, stored, text, throwaway, with_columns,
-                      without_volatile, _environment_of, _no_start, _reports)
+                      POINT_TABLE, StubEngine, WorkerStub, _breaks_off, _breaks_off_with_an_open_log, _broken_solver,
+                      _stub_project, _stub_start, at_a_terminal, cli, commit, edit_file, model_request, run_stub,
+                      stored, text, throwaway, with_columns, without_volatile, _environment_of, _no_start, _reports)
 
 
 # --- stub engine ----------------------------------------------------------------------
@@ -251,6 +252,39 @@ def test_an_error_in_the_start_of_a_worker_arrives_as_it_was_raised(tmp_path):
         ordered_map(sys.exit, ("no licence",), _stub_project, ["MP-A", "MP-B", "MP-C"], 2)
 
 
+def test_a_worker_starts_no_further_call_after_an_error(tmp_path):
+    """Nobody needs its result: the error of the call before it is raised."""
+    with pytest.raises(ValueError, match="^no rate for the age 37$"):
+        ordered_map(_no_start, (), _breaks_off, [str(tmp_path / str(n)) for n in range(4)], 1)
+    assert [started.name for started in tmp_path.iterdir()] == ["0"]
+
+
+@pytest.mark.parametrize("how, error", [
+    ("by an error", ValueError), ("it gives up", ArithmeticError), ("by another error", ArithmeticError),
+    ("by Ctrl+C", KeyboardInterrupt)])
+def test_a_worker_lets_go_of_what_a_call_held_that_broke_off(tmp_path, how, error):
+    """Held to the end of the worker, a log that the engine has left open would lose its last lines, a temporary file
+    would stay, and a thread that ends with its owner would keep the worker."""
+    log = tmp_path / "log"
+    with pytest.raises(error), at_a_terminal():
+        ordered_map(_no_start, (), _breaks_off_with_an_open_log, [(str(log), how)], 1)
+    assert log.read_text() == "no rate for the age 37"
+
+
+def test_a_worker_that_has_failed_keeps_nothing_and_sends_its_error_once(monkeypatch, tmp_path):
+    """Neither does one that never gets a call keep what its start held. And an error may hold much: while the others
+    calculate, the worker that has failed takes every call that is left."""
+    log = tmp_path / "log"
+    monkeypatch.setattr(interruption, "start_worker", lambda start, *arguments: start(*arguments))
+    monkeypatch.setattr(workers, "_next_error", None)
+    workers._started(_breaks_off_with_an_open_log, (str(log), "by an error"))
+    assert log.read_text() == "no rate for the age 37"
+    with pytest.raises(workers._Carried, match="^ValueError: no rate for the age 37$"):
+        workers._called(_environment_of, "PATH")
+    with pytest.raises(RuntimeError, match="^a call before this one has failed$"):
+        workers._called(_environment_of, "PATH")
+
+
 @pytest.mark.parametrize("told, status, noticed", [
     ("A process in the process pool was terminated abruptly while the future was running or pending.", -9, False),
     ("A child process terminated abruptly, the process pool is not usable anymore", 0, False),
@@ -262,18 +296,19 @@ def test_a_broken_pool_has_one_text_whatever_the_moment_python_notices_it(monkey
         def submit(self, *arguments):
             self._processes[0] = types.SimpleNamespace(exitcode=status, kill=lambda: None)
             self._broken = noticed
-            raise futures.process.BrokenProcessPool(told)
+            raise BrokenProcessPool(told)
 
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Broken)
-    with pytest.raises(futures.process.BrokenProcessPool, match="^a worker process ended before it returned its results$"):
+    with pytest.raises(BrokenProcessPool, match="^a worker process ended before it returned its results$"):
         ordered_map(_no_start, (), _environment_of, ["PATH"], 1)
 
 
 def test_a_broken_pool_of_the_engine_leaves_the_pool_of_the_state_as_it_is(monkeypatch):
     """Its error arrives as every other one, and the workers of the state end in their own time."""
     killed = []
-    monkeypatch.setattr(workers, "_kill", lambda *arguments: killed.append(arguments))
-    with pytest.raises(futures.process.BrokenProcessPool, match="^the solver broke off$"):
+    monkeypatch.setattr(workers, "_kill", lambda processes, results: killed.extend(
+        process for process in processes.values() if process.exitcode is None))
+    with pytest.raises(BrokenProcessPool, match="^the solver broke off$"):
         ordered_map(_no_start, (), _broken_solver, range(4), 2)
     assert not killed
 
