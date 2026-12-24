@@ -33,6 +33,12 @@ version names, export by default. Another key or value, or a key given twice, is
 ``--stage`` names the stage of the request; without it the request is of the engine's only
 stage, and an engine that declares several needs it. A stage the engine does not declare is
 rejected with ``unsupported_stage``, and nothing is written.
+``--input-data-from RUN_RECORD`` takes the input data from a recorded run and everything else from
+``--revision`` and the other options, so a revision without input data of its own can be requested
+too. The record is that of a succeeded run of the same stage without enabled changes, also of a run
+of some model points or of a target alone; that of state 0 of a walk folder serves. An enabled change
+of the type ``revision`` is a usage error beside the option: the run would take its input data from
+that revision.
 ``run`` writes
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
@@ -279,8 +285,9 @@ another domain reference than the engine declares for its stage with ``domain_re
 and a record written before contract version 3.2, whose response names no domain reference, of a
 stage other than ``liability_cashflow`` with ``unsupported_stage``. ``compare`` takes the stage, the
 domain reference, and the quantities from the two responses and checks that they agree.
-``regression`` asks the engine for the input revision of the recorded release identity, then
-describes the release of ``--revision`` with its engine options and that input revision.
+``regression``, and ``request`` with ``--input-data-from``, ask the engine for the input revision of
+the recorded release identity, then describe the release of ``--revision`` with their engine options
+and that input revision.
 
 ``compare`` takes its tolerance profile from the request. ``replay``, ``regression``,
 ``walk``, and ``search`` compare exactly unless ``--tolerance FILE`` names a tolerance profile: a JSON file in the
@@ -310,9 +317,11 @@ stops, or leaves a revision unattributed because state 0 or the last state does 
 search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
 that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
-hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
-cannot start, for example because an output exists already, an engine option is not taken, a
-request or a split names no ``--stage`` and the engine declares several stages, a revision yields
+hold, and ``model-points``, ``breakdown``, or ``request`` with ``--input-data-from`` given a record that
+is rejected; 2 when the command cannot start, for example because an output exists already, an engine
+option is not taken, a request or a split names no ``--stage`` and the engine declares several stages, a request
+takes its input data from a run that enabled a change or beside an enabled change of the type ``revision``, a
+revision yields
 no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
 of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
 exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
@@ -339,7 +348,7 @@ from .search import TARGET_ONLY, search
 from .walk import NOT_SHOWN_FOR_STAGE, walk
 from .regression import read_regression_input, regression
 from .protocol import UsageError
-from .replay import replay
+from .replay import read_recorded_run, replay
 from .run import run_request, write_request
 from .signature import render_coverage, render_model_points, render_table
 from .workers import WORKERS_VARIABLE, whole_number
@@ -418,11 +427,14 @@ def command_request(args) -> int:
     selected = engine(1)
     repositories = selected.repositories_folder(args.repositories)
     try:  # the request names a release only if a run would accept it; nothing is written otherwise
+        # An empty value names no record either: it must not count as the absent option.
+        recorded = (None if args.input_data_from is None
+                    else read_recorded_run(Path(args.input_data_from), selected.stages))
         output = write_request(selected, Path(args.output), stage=args.stage, label=args.label,
                                revision=args.revision, options=options, run_id=args.run_id,
                                subset=args.subset, enable=args.enable,
                                manifest=Path(args.manifest) if args.manifest else None,
-                               repositories=repositories)
+                               repositories=repositories, recorded=recorded)
     except Rejection as rejection:
         print("request: rejected")
         print_diagnostic(rejection.diagnostic())
@@ -816,6 +828,11 @@ def main(argv: list[str] | None = None) -> int:
                          help="the release, a name the engine reads; for the reference model a commit of the "
                               "clone of its repository, named by a full or abbreviated hash, a branch, a tag, "
                               "or HEAD (no suffix such as HEAD~1)")
+    request.add_argument("--input-data-from", metavar="RUN_RECORD",
+                         help="take the input data from this recorded run and everything else from --revision: the "
+                              "record of a succeeded run of the same stage without enabled changes, also of a run of "
+                              "some model points or of a target alone; not together with an enabled change of the "
+                              "type revision")
     request.add_argument("--stage", help="the stage of the request, one the engine declares "
                                          "(default: the engine's only stage)")
     request.add_argument("--label", required=True, help="label of the release, for example N")

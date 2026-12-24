@@ -8,6 +8,10 @@ brute force: every subset of the searched elements is run on its own, judged aga
 ``degelmann/deltarecon/compare.py``, and must have the outcome the result lists for it; the selected set
 reproduces, and no set without one of its elements does, nor one without one of its groups over all files, which
 the check forms on its own. The reference model is tested on a throw-away clone of two model points.
+
+The subset runs of an isolation run on the input data of the older record when the folder holds it. A request on the
+input data of a recorded run, ``request --input-data-from``, names the same release; it is tested here beside them, on
+a history whose later states hold no ``points.csv``.
 """
 from __future__ import annotations
 
@@ -33,7 +37,8 @@ from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
 from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub, at_a_terminal, deviates,
-                      export_coordinates, folder_hashes, interrupted, projection_periods, record, stored)
+                      export_coordinates, folder_hashes, interrupted, projection_periods, record, stored,
+                      through_main)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -149,15 +154,17 @@ class ElementStub(WalkStub):
                              tuple(path for path in touched if path not in split))
 
     def locate(self, release, repositories) -> tuple[Path, Path]:
-        """The release folder and the folder whose ``points.csv`` is the input data of an identity."""
+        """The release folder and the folder whose ``points.csv`` is the input data of an identity. The release
+        folder needs no ``points.csv`` of its own when the identity names that of another folder."""
         folders = [r["value"] for r in release["references"] if r["kind"] == "release_folder"]
         data = [r["value"] for r in release["references"] if r["kind"] == "input_data"]
-        if len(folders) != 1 or len(data) != 1 or not (Path(repositories) / folders[0] / "points.csv").is_file():
+        if len(folders) != 1 or len(data) != 1 or not (Path(repositories) / folders[0]).is_dir():
             raise Rejection("unknown_reference", "The release folder cannot be resolved.")
         folder = Path(repositories) / folders[0]
         for name in [folders[0]] + self.names(repositories):
-            if StubEngine.references(Path(repositories) / name, name)[1]["value"] == data[0]:
-                return folder, Path(repositories) / name
+            holder = Path(repositories) / name
+            if (holder / "points.csv").is_file() and StubEngine.references(holder, name)[1]["value"] == data[0]:
+                return folder, holder
         raise Rejection("unknown_reference", "The input data names no points of the stub history.")
 
     def _folder(self, release, repositories):
@@ -840,6 +847,106 @@ def test_no_line_of_a_file_and_no_identifier_is_printed_or_written(world, monkey
     assert "zqmark" not in out and "zqmark" not in (world / "isolate" / "isolate.result.json").read_text("utf-8")
 
 
+# --- a request on the input data of a recorded run --------------------------------------------
+
+# r1 changes the factor, r2 deletes the points, and r3 changes the factor and the offset: two elements.
+WITHOUT_POINTS = ({"rules.txt": rules_text(_10="factor = 2")}, {"points.csv": None},
+                  {"rules.txt": rules_text(_10="factor = 3", _20="offset = 1")})
+
+
+def request_for(world: Path, revision: str, folder: str, *options, label: str = "N") -> int:
+    """The exit status of ``request`` for ``revision`` of the stub history, written into ``folder``."""
+    return main(["request", "--revision", revision, "--label", label, "--run-id", folder, "--output",
+                 str(world / folder / "request.json"), "--repositories", str(world), "--engine",
+                 "test_isolate:ElementStub", *map(str, options)])
+
+
+def by_hand(values: dict[tuple[str, int], tuple[float, float]]):
+    """Values worked out by hand, the count and the cashflow per point and period, by coordinate."""
+    return pytest.approx({(*key, name): value for key, both in values.items() for name, value in zip((COUNT, CASH), both)})
+
+
+def test_a_state_without_input_files_runs_on_the_input_data_of_a_recorded_run(world, monkeypatch, capsys):
+    """r2 deletes the points and r3 has none either, so no request names them on their own input data. On that of the
+    run of r0, r3 runs with its own rules: the count is the base plus the offset 1, the cashflow the base times the
+    number of the period, counted from 1, times 1.01 for the rate, times the factor 3."""
+    build_line(world, *WITHOUT_POINTS)
+    older = record(world, "r0", ElementStub())
+    before = folder_hashes(world)
+    monkeypatch.chdir(world)
+    for revision in ("r2", "r3"):
+        assert request_for(world, revision, "alone") == 1
+        assert capsys.readouterr().out.startswith("request: rejected\ndiagnostic: unknown_reference: ")
+        assert folder_hashes(world) == before and not (world / "alone").exists()
+    assert request_for(world, "r3", "held", "--input-data-from", older) == 0
+    assert stored(world / "held" / "request.json")["release"]["references"] == [
+        {"kind": "release_folder", "value": "r3"}, StubEngine.references(world / "r0", "r0")[1]]
+    result = run_request(world / "held" / "request.json", ElementStub(), repositories=world)
+    assert result.outcome == "succeeded"
+    assert export_coordinates(result.export_path) == by_hand({
+        ("MP-A", 12): (2.5, 59.085), ("MP-A", 13): (2.5, 63.63), ("MP-B", 0): (3, 6.06), ("MP-B", 1): (3, 12.12),
+        ("MP-B", 2): (3, 18.18), ("MP-C", 0): (1.00001, 3.03e-05), ("MP-D", 3): (1e16, 1.212e17),
+        ("MP-D", 4): (1e16, 1.515e17)})
+
+
+def test_a_request_on_the_older_record_of_a_walk_names_the_release_of_the_subset_runs(world, monkeypatch):
+    """Both records run on the points of r0, so the walk holds the input data and ``isolate`` runs its subsets of r3
+    on r2, the state before, which has no points. The request for r2 on the older record, or on that of state 0 of
+    the walk folder, names the release of every subset run apart from the label."""
+    build_line(world, *WITHOUT_POINTS)
+    engine = ElementStub()
+    older, newer = record(world, "r0", engine, label="N"), held_record(world, "r3", "r0", engine)
+    done = walk(older, newer, world / "walk", engine, repositories=world)
+    assert done.attributed and [entry["kind"] for entry in done.result["held"]] == ["input_data"]
+    runs = run_isolate(world, world / "walk", "r3").result["runs"]
+    releases = [stored(world / "isolate" / Path(entry["response"]["path"]).parent / "request.json")["release"]
+                for entry in runs]
+    monkeypatch.chdir(world)
+    for folder, recorded in (("on-the-record", older), ("on-state-0", world / "walk" / "state-00" / "run-record.json")):
+        assert request_for(world, "r2", folder, "--input-data-from", recorded, label="before r3") == 0
+        release = stored(world / folder / "request.json")["release"]
+        assert release["label"] == "before r3"
+        assert [{**subset, "label": "before r3"} for subset in releases] == [release, release]
+
+
+def test_a_request_on_recorded_input_data_takes_a_selection_and_an_enabled_element(world, monkeypatch):
+    """The first element of r3, the factor, enabled on r2 for two points of the run of r0: the run succeeds, without
+    the offset of the other element."""
+    build_line(world, *WITHOUT_POINTS)
+    older = record(world, "r0", ElementStub())
+    folder = world / "one-element"
+    folder.mkdir()
+    monkeypatch.chdir(world)
+    options = ["--repositories", str(world), "--engine", "test_isolate:ElementStub"]
+    assert main(["elements", "--revision", "r3", "--label", "N", "--output", str(folder / "elements.json"), *options]) == 0
+    assert request_for(world, "r2", folder.name, "--input-data-from", older, "--subset", "MP-A", "MP-B", "--manifest",
+                       folder / "elements.json", "--enable", "r3:rules.txt:1") == 0
+    assert main(["run", str(folder / "request.json"), *options]) == 0
+    assert export_coordinates(folder / "results.csv") == by_hand({
+        ("MP-A", 12): (1.5, 59.085), ("MP-A", 13): (1.5, 63.63), ("MP-B", 0): (2, 6.06), ("MP-B", 1): (2, 12.12),
+        ("MP-B", 2): (2, 18.18)})
+
+
+@pytest.mark.parametrize("members", [
+    {}, {"selection": {"mode": "subset", "model_point_ids": ["MP-A", "MP-B"]}},
+    {"target": {"quantities": [CASH], "periods": {"first": 0, "last": 1}}}], ids=["full", "two-points", "target"])
+def test_the_record_of_a_full_run_of_some_points_or_of_a_target_serves_and_nothing_runs(world, monkeypatch, capsys,
+                                                                                        members):
+    """The request takes the input data alone from the record, not what that run selected, and opens no state."""
+    build_line(world, *WITHOUT_POINTS)
+    engine = ElementStub()
+    older = record(world, "r0", engine, **members)
+    assert engine.opened == 1
+    status, _ = through_main(monkeypatch, capsys, engine, "request", "--revision", "r3", "--label", "N", "--run-id",
+                             "run-new", "--output", world / "new" / "request.json", "--repositories", world,
+                             "--input-data-from", older)
+    assert status == 0 and engine.opened == 1
+    request = stored(world / "new" / "request.json")
+    assert request["release"]["references"] == [{"kind": "release_folder", "value": "r3"},
+                                                StubEngine.references(world / "r0", "r0")[1]]
+    assert request["selection"] == {"mode": "full"} and "target" not in request
+
+
 # --- the reference model --------------------------------------------------------------------
 
 COMMENT_BEFORE = "# This file is part of a modelx model.\n"
@@ -927,6 +1034,24 @@ def test_the_reference_model_runs_every_subset_on_the_path_and_the_points_of_the
         assert request["selection"] == {"mode": "subset", "model_point_ids": [NEW_BUSINESS]}
         assert {reference["value"] for reference in request["release"]["references"]
                 if reference["kind"] == "engine_version"} == {engine_version("modelx")}
+
+
+@pytest.mark.parametrize("name, options", [("older", ()), ("older-modelx", ("--engine-option", "path=modelx"))])
+def test_a_request_to_the_reference_model_names_the_state_that_holds_the_input_data(chain, name, options):
+    """The release of a subset run is what ``state_release`` gives for the older record. The request for the same
+    commit on that record and its computation path names it too, apart from the label; the commit changes the model
+    point table, so without the record its input data would be another."""
+    from degelmann.deltarecon.engines.reference_model import ReferenceModel
+    recorded, output = chain["tmp"] / name / "run-record.json", chain["tmp"] / f"request-{name}" / "request.json"
+    assert main(["request", "--revision", chain["revision"], "--label", "of the request", "--run-id", "run-held",
+                 "--output", str(output), "--repositories", str(chain["repositories"]), "--input-data-from",
+                 str(recorded), *options]) == 0
+    release = stored(output)["release"]
+    state = ReferenceModel(1).state_release(stored(recorded)["releases"][0], chain["revision"],
+                                            frozenset({"input_data"}), chain["repositories"])
+    assert release == {**state, "label": "of the request"}
+    commits = [reference["value"][-40:] for reference in release["references"][:3]]
+    assert commits == [chain["revision"], chain["revision"], chain["base"]]
 
 
 # --- the levels: files, identifiers, elements -----------------------------------------------

@@ -35,7 +35,7 @@ from degelmann.deltarecon.walk import walk
 
 from conftest import (CANCEL, CASH, LINE, POINTS_B, StubEngine, StubSession, WalkStub, assert_documents_valid, build,
                       compare_request, folder_hashes, record, run_side, run_stub, stored, stub_regression,
-                      stub_release, stub_request, written_under)
+                      stub_release, stub_request, through_main, written_under)
 
 # The earlier versions the tool reads; each is read against the schemas of its own pack, 3.0 to 3.6
 # against those of ``contracts/v3``, which also read 3.7.
@@ -163,6 +163,28 @@ def test_an_earlier_record_is_read_by_the_regression(world, version):
     assert versions(out / "run") == {WRITTEN}
     for name in ("compare.request.json", "compare.result.json", "signature-table.json", "compare.run-record.json"):
         assert stored(out / name)["contract_version"] == WRITTEN, name
+
+
+class OnOtherPoints(StubEngine):
+    """The stub engine that also takes a release folder on the points of another one, for a request, which runs
+    nothing."""
+
+    def resolve(self, stage, release, repositories):
+        """Every release is taken."""
+
+
+@pytest.mark.parametrize("version", EARLIER)
+def test_a_request_takes_the_input_data_of_an_earlier_record(world, monkeypatch, capsys, version):
+    """``request --input-data-from`` takes a record of every version the regression reads."""
+    recorded = recorded_under(world, version).record_path
+    own = stub_release(world, "rel-new", POINTS_B)["references"]
+    output = world / "new" / "request.json"
+    status, _ = through_main(monkeypatch, capsys, OnOtherPoints(), "request", "--revision", "rel-new", "--label",
+                             "N+1", "--run-id", "run-new", "--output", output, "--repositories", world,
+                             "--input-data-from", recorded)
+    assert status == 0 and stored(output)["contract_version"] == WRITTEN
+    taken = StubEngine.references(world / "rel", "rel")[1]
+    assert stored(output)["release"]["references"] == [own[0], taken] and own[1] != taken
 
 
 @pytest.mark.parametrize("version", EARLIER)

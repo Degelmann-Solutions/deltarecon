@@ -45,7 +45,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from . import changes as changes_contract
 from . import interruption
@@ -57,6 +57,9 @@ from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
                        ModelPointFailure, Revision, Session, StageDeclaration, UsageError, encodable, error_text)
+
+if TYPE_CHECKING:
+    from .replay import RecordedRun  # that module imports this one
 
 RESPONSE_NAME = "response.json"
 EXPORT_NAME = "results.csv"
@@ -472,9 +475,32 @@ def run_request_document(stage: str, run_id: str, release: dict, changes: dict, 
     return request
 
 
+def _recorded_input_revision(engine: Engine, recorded: RecordedRun, stage: str, enable: Sequence[str],
+                             manifest: Path | None) -> str:
+    """The input revision of the recorded run ``recorded`` for a request of ``stage``.
+
+    Refuses a recorded run with enabled changes or of another stage, and an enabled change of the type
+    ``revision``, whose run would not take its input data from ``recorded``.
+    """
+    if recorded.request["changes"]["enabled"]:  # its release does not say which input data the run used
+        raise UsageError("the recorded run has enabled changes; a request takes the input data of a run without "
+                         "enabled changes")
+    if recorded.record["stage"] != stage:
+        raise Rejection("stage_mismatch", f"The request is of the stage {stage}, the recorded run of the stage "
+                        f"{recorded.record['stage']}.")
+    if enable and manifest is not None:
+        revisions = [change["id"] for change in read_document(manifest, CHANGES_SCHEMA)["changes"]
+                     if change["id"] in enable and change["realisation"]["type"] == changes_contract.REVISION]
+        if revisions:
+            raise UsageError(f"the enabled change {revisions[-1]} is of the type revision: the run would take its "
+                             "input data from that revision, not from the recorded run; name the revision with "
+                             "--revision instead of enabling it")
+    return engine.input_revision(recorded.record["releases"][0])
+
+
 def write_request(engine: Engine, output: Path, *, stage: str | None, label: str, revision: str,
                   options: Mapping[str, str], run_id: str, subset: Sequence[str], enable: Sequence[str],
-                  manifest: Path | None, repositories: Path) -> Path:
+                  manifest: Path | None, repositories: Path, recorded: RecordedRun | None = None) -> Path:
     """Write the run request of the release the engine describes for ``revision`` to the new file
     ``output`` and return its path.
 
@@ -482,12 +508,17 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
     if a run would accept it: the release identity :meth:`Engine.describe` gives is checked through
     :meth:`Engine.resolve` before anything is written. ``subset`` names the model points of a
     subset run, none a full run; ``enable`` the ids of the enabled changes of ``manifest``.
+    ``recorded`` is a succeeded run :func:`degelmann.deltarecon.replay.read_recorded_run` has read:
+    the release takes the input data from it, and every other reference from ``revision`` as without it.
 
     Raises :class:`UsageError` when ``output`` exists, ``manifest`` is no file in the folder of the
-    request or below it, no stage is named and the engine declares several, or the engine does not
-    take an option; :class:`Rejection` with ``unsupported_stage`` for a stage the engine does not
-    declare and with ``unknown_reference`` when the revision or the release cannot be resolved.
-    Nothing is written then.
+    request or below it, no stage is named and the engine declares several, the engine does not
+    take an option, or ``recorded`` has enabled changes or stands beside an enabled change of the
+    type ``revision``, whose run takes its input data from the last such revision;
+    :class:`Rejection` with ``unsupported_stage`` for a stage the engine does not declare, with
+    ``stage_mismatch`` when ``recorded`` is of another stage, with the diagnostic of its fault for a
+    ``manifest`` that is read beside ``recorded`` and ``enable``, and with ``unknown_reference`` when
+    the revision or the release cannot be resolved. Nothing is written then.
     """
     output = Path(output).resolve()
     if output.exists():
@@ -500,8 +531,9 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
         changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
                                "sha256": sha256_file(manifest)}
     stage = request_stage(stage, engine.stages)
-    # Called directly: a usage error and a rejection of the engine keep their meaning.
-    described = engine.describe(stage, label, revision, options, repositories)
+    # The engine is called directly: a usage error and a rejection of it keep their meaning.
+    input_revision = None if recorded is None else _recorded_input_revision(engine, recorded, stage, enable, manifest)
+    described = engine.describe(stage, label, revision, options, repositories, input_revision)
     release = {"label": label, "references": described["references"]}
     engine.resolve(stage, release, repositories)
     chosen = {"mode": "subset", "model_point_ids": list(subset)} if subset else {"mode": "full"}

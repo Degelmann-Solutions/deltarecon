@@ -2912,6 +2912,64 @@ def test_regression_uses_the_model_point_table_of_the_recorded_run(monkeypatch, 
     assert run_model(path, request, repositories).outcome == "succeeded"
 
 
+@pytest.mark.parametrize("path", ["export", "modelx"])
+def test_a_request_on_recorded_input_data_names_the_release_a_regression_runs(monkeypatch, tmp_path, recorded_subset,
+                                                                              path):
+    """The newer commit changes a recorded policy and a lapse rate. From the same record, commit, label, and path
+    ``request --input-data-from`` names the release that ``regression`` runs."""
+    repositories, clone = throwaway(tmp_path)
+    columns, line = point_line(NEW_BUSINESS)
+    edit_file(clone, POINT_TABLE, line + "\n", with_columns(columns, line, policy_term="20", prem_term="20") + "\n")
+    edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,0.05,")
+    newer = commit(clone, "Shorten a policy and lower the lapse rate of policy year 1")
+    options = ["--label", "N+1", "--engine-option", f"path={path}"]
+    assert regress(monkeypatch, recorded_subset, newer, repositories, tmp_path / "out", *options) == 1
+    output = tmp_path / "new" / "request.json"
+    assert cli(monkeypatch, "request", "--revision", newer, "--repositories", repositories, "--run-id", "run-new",
+               "--input-data-from", recorded_subset / "run-record.json", "--output", output, *options) == 0
+    request = stored(output)
+    assert request["release"] == stored(tmp_path / "out" / "run" / "request.json")["release"]
+    named = named_revisions(request)
+    assert named["code_state"] == named["parameter_set"] == f"git:{REPOSITORY_URL}@{newer}"
+    assert named["input_data"] == RELEASE_VALUE
+
+
+def test_a_commit_without_a_model_point_table_runs_on_recorded_input_data(monkeypatch, tmp_path, capsys,
+                                                                          recorded_subset):
+    """The newer commit deletes the model point table and lowers a lapse rate: no request names it on its own input
+    data. On that of a recorded run it runs, here one model point on the path modelx with an enabled text patch of
+    the same table."""
+    from degelmann.deltarecon.engines.reference_model import engine_version
+    repositories, clone = throwaway(tmp_path)
+    (clone / POINT_TABLE).unlink()
+    edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,0.05,")
+    newer = commit(clone, "Move the model points elsewhere and lower the lapse rate of policy year 1")
+    folder = tmp_path / "new"
+    folder.mkdir()
+    lapse = (clone / LAPSE_TABLE).read_text("utf-8")
+    entry = change("chg-lapse", patch_text(LAPSE_TABLE, lapse, lapse.replace("\n1,0.05,", "\n1,0.04,")), folder)
+    manifest = {"document": "change_manifest", "contract_version": CONTRACT_VERSION, "stage": "liability_cashflow",
+                "manifest_id": "changes-synthetic", "base_release": "N+1", "changes": [entry]}
+    (folder / "changes.json").write_bytes(document_bytes(manifest))
+    arguments = ["request", "--revision", newer, "--repositories", repositories, "--label", "N+1", "--run-id",
+                 "run-new", "--output", folder / "request.json", "--subset", NEW_BUSINESS, "--engine-option",
+                 "path=modelx", "--enable", "chg-lapse", "--manifest", folder / "changes.json"]
+    before = folder_hashes(folder)
+    capsys.readouterr()
+    assert cli(monkeypatch, *arguments) == 1
+    assert capsys.readouterr().out.startswith("request: rejected\ndiagnostic: unknown_reference: ")
+    assert folder_hashes(folder) == before
+    assert cli(monkeypatch, *arguments, "--input-data-from", recorded_subset / "run-record.json") == 0
+    named = named_revisions(stored(folder / "request.json"))
+    assert (named["input_data"], named["engine_version"]) == (RELEASE_VALUE, engine_version("modelx"))
+    assert cli(monkeypatch, "run", folder / "request.json", "--repositories", repositories) == 0
+    # The policy as recorded, and the lapse rate of the patch, which applies to that of the newer commit.
+    (point,) = stored(folder / "response.json")["model_points"]
+    assert point in stored(recorded_subset / "response.json")["model_points"]
+    parameters = {p["name"]: p for p in stored(folder / "run-record.json")["parameters"]}
+    assert parameters["lapse_table"]["rows"][0] == {"key": [1], "values": [0.04]}
+
+
 def test_regression_whose_run_is_rejected_compares_nothing(monkeypatch, tmp_path, capsys, recorded_subset):
     repositories, clone = throwaway(tmp_path)
     edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,,")

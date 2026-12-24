@@ -76,12 +76,13 @@ def toy(monkeypatch):
     assert folder_hashes(TOY / "history") == before
 
 
-def expected_rows(revision: str, stage: str) -> list[list[str]]:
-    """The export rows the formulas of DOMAIN.md give for the files of ``revision``, as text."""
+def expected_rows(revision: str, stage: str, points_of: str | None = None) -> list[list[str]]:
+    """The export rows the formulas of DOMAIN.md give for the files of ``revision``, as text; the model points are
+    those of the revision ``points_of`` when it is given."""
     history = TOY / "history" / revision
     q = float((history / "parameters.csv").read_text("utf-8").splitlines()[1].split(",")[1])
     f = {"plain": 1.0, "loaded": 1.05}[json.loads((history / "rules.json").read_text("utf-8"))["claims"]]
-    with open(history / "points.csv", newline="", encoding="utf-8") as stream:
+    with open(TOY / "history" / (points_of or revision) / "points.csv", newline="", encoding="utf-8") as stream:
         points = sorted(csv.DictReader(stream), key=lambda point: point["id"])
     rows = []
     for point in points:
@@ -187,6 +188,26 @@ def recorded_ends(folder: Path, stage: str) -> tuple[Path, Path]:
                      "--run-id", f"run-{revision}", "--output", str(request), *ENGINE]) == 0
         assert main(["run", str(request), *ENGINE]) == 0
     return folder / "r1" / "run-record.json", folder / "r5" / "run-record.json"
+
+
+@pytest.mark.parametrize("stage", list(TARGETS))
+def test_a_request_takes_the_input_data_of_a_recorded_run_and_all_else_from_its_revision(toy, tmp_path, stage):
+    """The request for r5 on the input data of the run of r1 is the one without ``--input-data-from`` but for the
+    reference ``input_data``. Its run computes the three points of r1, not the four of r5, with the rate and the rule
+    of r5."""
+    recorded, _ = recorded_ends(tmp_path, stage)
+    output = tmp_path / "mixed" / "request.json"
+    assert main(["request", "--revision", "r5", "--stage", stage, "--label", "r5", "--run-id", "run-r5",
+                 "--input-data-from", str(recorded), "--output", str(output), *ENGINE]) == 0
+    expected = stored(tmp_path / "r5" / "request.json")
+    assert expected["release"]["references"][2] == {"kind": "input_data", "value": "toy:r5"}
+    expected["release"]["references"][2] = {"kind": "input_data", "value": "toy:r1"}
+    assert stored(output) == expected
+    assert main(["run", str(output), *ENGINE]) == 0
+    rows = expected_rows("r5", stage, points_of="r1")
+    assert export_rows(output.parent / "results.csv") == rows
+    assert {row[0] for row in rows} == {"TOY-001", "TOY-002", "TOY-003"}
+    assert rows not in (expected_rows("r1", stage), expected_rows("r5", stage))
 
 
 @pytest.mark.parametrize("stage", list(TARGETS))

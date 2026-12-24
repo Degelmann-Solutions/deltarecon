@@ -309,8 +309,9 @@ class Engine(Protocol):
 
     ``request`` writes the release identity :meth:`describe` gives for the revision and the engine
     options it is given, and checks it through :meth:`resolve` before anything is written.
-    ``regression`` describes its release with :meth:`describe`, given the input revision
-    :meth:`input_revision` reads from the release identity of the recorded run.
+    ``regression``, and ``request`` with ``--input-data-from``, describe their release with
+    :meth:`describe`, given the input revision :meth:`input_revision` reads from the release
+    identity of the recorded run.
 
     Every command that reads a release asks :meth:`repositories_folder` for the folder that holds
     what the engine restores a release from, given ``--repositories`` or the library argument, and

@@ -7,8 +7,8 @@ right side, through the compare procedure of ``contracts/v3/compare.md``. Withou
 tolerance profile the comparison is exact.
 
 - The replay repeats runs recorded under contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, or 3.7. A run
-  record written under 1.0 is read by ``regression``, ``derive``, ``walk``, and ``search``, but it is not
-  replayed: the replay rejects it with ``unsupported_version`` (``contracts/v3/README.md``,
+  record written under 1.0 is read by ``request``, ``regression``, ``derive``, ``walk``, and ``search``, but it
+  is not replayed: the replay rejects it with ``unsupported_version`` (``contracts/v3/README.md``,
   "Version compatibility").
 
 - The replay writes ``replay-compare.request.json``, ``replay-compare.result.json``, and,
