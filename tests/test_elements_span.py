@@ -28,7 +28,7 @@ from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, read_docum
 from degelmann.deltarecon.elements import REVISION_ELEMENT, split, subset_contents
 from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles, UsageError
 
-from conftest import SELECTIONS, StubEngine, file_of_words, selected, selection_history
+from conftest import NO_FILE, ROOT, SELECTIONS, StubEngine, file_of_words, selected, selection_history
 
 STAGE = "liability_cashflow"
 CLASSES = {"points.csv": "data", "riders.csv": "data", "table.csv": "parameter"}  # every other path holds code
@@ -104,6 +104,53 @@ def test_a_selection_gives_the_file_worked_out_by_hand_or_names_the_element_that
     # Without an element the state is the older one, with every element the newer one.
     assert state_of(revisions, [], older).get("x") == texts[0]
     assert state_of(revisions, entries, older).get("x") == texts[-1]
+
+
+# The examples of ``contracts/v3/changes.md``: the file after each revision, the revisions whose elements are enabled,
+# the file of the state, and the condition that decides.
+EXAMPLES = [
+    ("`a b c`, `a B c`, `a B x c`", "2", "does not fit",
+     "The compared lines of revision 2 are `B` and `c`. Revision 1 wrote `B` and is left out, so the state does not hold "
+     "it."),
+    ("the same", "1, 2", "`a B x c`", "Revision 1 is enabled, so the state holds `B` and `c` side by side."),
+    ("none, `a b`, `a B`", "2", "does not fit",
+     "Revision 1 adds the file and is left out, so the state has no file."),
+    ("`p q`, `p q p q`, `P q p q`", "2", "does not fit",
+     "Revision 1 is left out. It is open which `p q` it added, so each of the four lines counts as changed, and the state "
+     "holds none of them."),
+    ("`a b c`, `a B c`, `a b c`, `a X c`", "3", "`a X c`",
+     "Revision 2 takes back revision 1. Both are left out, and the two files are the same again, so the state holds every "
+     "line."),
+    ("`a b c d`, `A b c d`, `A b c D`", "2", "`a b c D`",
+     "The compared lines of revision 2 are `c`, `d`, and the end of the file. The state holds them; `A` is a line of "
+     "context and is not compared."),
+]
+
+
+def test_the_tool_gives_the_result_of_each_example_of_the_pack():
+    """The rows are read from the text and computed as they stand there."""
+    section = (ROOT / "contracts" / "v3" / "changes.md").read_text("utf-8").split(
+        "\n### Elements of several revisions\n")[1].split("\n## ")[0]
+    lead, table = section.split("| File after each revision | Enabled | Result | Why |\n|---|---|---|---|\n")
+    assert " ".join(lead.split()).endswith(
+        "In the examples below a letter is a line. The first file is that of the older state, each further one is the file "
+        "after the next revision, and each revision is one element. \"Enabled\" names the enabled elements by the numbers "
+        "of their revisions, and \"does not fit\" stands for a run that is refused with `elements_not_applicable`.")
+    rows = [tuple(line.removeprefix("| ").removesuffix(" |").split(" | ")) for line in
+            table.split("\n\n")[0].splitlines()]
+    assert rows == EXAMPLES
+    history: list[str] = []
+    for after_each, enabled, result, _ in rows:
+        if after_each != "the same":
+            history = [NO_FILE if file == "none" else file.strip("`") for file in after_each.split(", ")]
+        revisions = revisions_of(*(files(x=words) for words in history))
+        entries, older = manifest_of(revisions)["changes"], files(x=history[0])
+        assert [entry["realisation"]["revision"] for entry in entries] == [f"r{n}" for n in range(1, len(history))]
+        chosen = [entries[int(number) - 1] for number in enabled.split(", ")]
+        if result == "does not fit":
+            assert refusal_of(revisions, chosen, older) == ("elements_not_applicable", [chosen[-1]["id"]]), after_each
+        else:
+            assert state_of(revisions, chosen, older) == files(x=result.strip("`")), after_each
 
 
 # Two text files and the input data over four revisions; the second one changes a file without a class alone.

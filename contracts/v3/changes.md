@@ -593,6 +593,21 @@ original holds the same lines. Where the copy stands directly below its original
 a later change in the original does not fit either, since the file leaves open
 which of the two blocks was added.
 
+In the examples below a letter is a line. The first file is that of the older
+state, each further one is the file after the next revision, and each revision
+is one element. "Enabled" names the enabled elements by the numbers of their
+revisions, and "does not fit" stands for a run that is refused with
+`elements_not_applicable`.
+
+| File after each revision | Enabled | Result | Why |
+|---|---|---|---|
+| `a b c`, `a B c`, `a B x c` | 2 | does not fit | The compared lines of revision 2 are `B` and `c`. Revision 1 wrote `B` and is left out, so the state does not hold it. |
+| the same | 1, 2 | `a B x c` | Revision 1 is enabled, so the state holds `B` and `c` side by side. |
+| none, `a b`, `a B` | 2 | does not fit | Revision 1 adds the file and is left out, so the state has no file. |
+| `p q`, `p q p q`, `P q p q` | 2 | does not fit | Revision 1 is left out. It is open which `p q` it added, so each of the four lines counts as changed, and the state holds none of them. |
+| `a b c`, `a B c`, `a b c`, `a X c` | 3 | `a X c` | Revision 2 takes back revision 1. Both are left out, and the two files are the same again, so the state holds every line. |
+| `a b c d`, `A b c d`, `A b c D` | 2 | `a b c D` | The compared lines of revision 2 are `c`, `d`, and the end of the file. The state holds them; `A` is a line of context and is not compared. |
+
 For elements with a `span` rule 13 is checked in this order, and the first fault
 is reported, with `invalid_manifest` where no other code is named:
 
