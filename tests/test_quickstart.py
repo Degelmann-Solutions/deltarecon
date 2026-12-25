@@ -214,7 +214,9 @@ def test_the_happy_path_runs_in_the_demo_folder_and_summarises_the_files(cwd, ca
 
 def test_the_layout_of_a_step(cwd, capsys):
     """Heading on its own line, a blank line, the wrapped explanation, a blank line, the label, the
-    indented commands wrapped between arguments, continuation lines indented by six spaces."""
+    indented commands wrapped between arguments, continuation lines indented by six spaces. A line of
+    a command is longer than the width only where it cannot be wrapped: one argument, or one option
+    with its value. The path of the profile is as long as the folder of the checkout makes it."""
     _, steps, _ = run_demo("en")
     out = capsys.readouterr().out
     lines = out.splitlines()
@@ -230,7 +232,8 @@ def test_the_layout_of_a_step(cwd, capsys):
         assert lines[end + 2].startswith("  deltarecon ")
     for line in lines:
         if line.startswith("  deltarecon ") or re.match(r" {6}\S", line):
-            assert len(line) <= WIDTH or " " not in line.strip(), line
+            words = line.split()
+            assert len(line) <= WIDTH or len(words) == 1 or len(words) == 2 and words[0].startswith("--"), line
     assert [w[1:] for w in shown_commands(out)] == steps.argvs  # the argv shown is the argv run
     assert any(line.startswith(demo.CONTINUATION + "--") for line in lines)  # the search wraps at 99
 
