@@ -1529,6 +1529,19 @@ def test_an_engine_gives_a_number_of_its_source_in_the_reader_grammar(world, mon
     assert ("BuildingTIV", 6, (), (given, "6000"), False) in lines(group["lines"])
 
 
+def test_the_help_names_the_values_that_an_engine_may_give_otherwise_than_its_source(monkeypatch, capsys):
+    """A number, and the model point id, as the locations of this file have one: composed of three columns."""
+    with pytest.raises(SystemExit) as ended:
+        cli(monkeypatch, "model-points", "--help")
+    shown = " ".join(capsys.readouterr().out.split())
+    assert ended.value.code == 0
+    for named in ("A value is text as it stands in the source, but an engine may give a number in the reader grammar of "
+                  "the contract when its decimal value stays the same, such as 0.50 for .50.",
+                  "The model point id is the one under which the run names the model point; an engine may build it from "
+                  "several values of its source, under every contract version since 3.4."):
+        assert named in shown, named
+
+
 def test_a_breakdown_by_a_key_reads_its_second_column(world, monkeypatch, capsys):
     """The policies of the accounts stand twice: as the key column, which is no attribute, and directly behind it as a
     category, whose values the breakdown names for the deviating points and sums by."""

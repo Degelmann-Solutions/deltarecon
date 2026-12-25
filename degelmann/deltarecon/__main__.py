@@ -215,7 +215,9 @@ row is left out. The command prints per table the number of rows written and, wh
 out, their number.
 A response named ``model-points.json`` or as the file of a table is a usage error.
 A value is text as it stands in the source, but an engine may give a number in the reader grammar of
-the number format when its decimal value stays the same, such as ``0.50`` for ``.50``; the command does
+the number format when its decimal value stays the same, such as ``0.50`` for ``.50``. The model point
+id is the one under which the run names the model point; an engine may build it from several values of
+its source, under every contract version since 3.4. The command writes what the engine gives and does
 not compare it with the source. An empty field is a missing value. The tables come from the optional
 engine operation ``model_point_tables``; no model point is projected, and the release of any engine
 version is read. The same record gives the same bytes.
@@ -968,7 +970,15 @@ def main(argv: list[str] | None = None) -> int:
                           help="path of the manifest to write; its folder must exist")
     splitter.set_defaults(handler=command_elements)
 
-    tabler = commands.add_parser("model-points", help="write the model point tables of the state of a recorded run")
+    tabler = commands.add_parser("model-points", help="write the model point tables of the state of a recorded run",
+                                 description="Write the model point tables of the state of a recorded run, as the "
+                                 "engine gives them: one CSV file per table, a copy of the response of the run, and "
+                                 "model-points.json, which names them. A value is text as it stands in the source, but "
+                                 "an engine may give a number in the reader grammar of the contract when its decimal "
+                                 "value stays the same, such as 0.50 for .50. The model point id is the one under "
+                                 "which the run names the model point; an engine may build it from several values of "
+                                 "its source, under every contract version since 3.4. An empty field is a missing "
+                                 "value. The command does not compare what the engine gives with the source.")
     tabler.add_argument("run_record", help="the record of a succeeded run")
     tabler.add_argument("--output", required=True, help="the folder to write; it must not exist")
     tabler.set_defaults(handler=command_model_points)

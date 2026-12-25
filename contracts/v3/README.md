@@ -312,6 +312,12 @@ The [model point tables](run.md#model-point-tables) and the
   the source, which reader rule 22 does not admit when the source writes a
   number in another form. That grammar and the rule for every other value are
   unchanged.
+- The model point id is the one under which the run names the model point, and
+  an engine may build it from several values of its source. This is no new rule:
+  `run.md` now says what holds for every version since 3.4, because reader rule
+  21 asks the first table for every model point id of the response. Up to 3.6 it
+  called every value the text of its source and did not name the id as an
+  exception.
 - `run.md` names the way to break a comparison down by the values of a key: a
   second column, a `category` that holds these values once more, directly behind
   its key column, see also [Deterministic ordering](#deterministic-ordering). A

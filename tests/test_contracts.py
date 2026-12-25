@@ -1215,10 +1215,10 @@ def test_the_pack_and_the_readme_say_of_a_rejected_run_that_it_returns_no_result
 
 
 def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table():
-    """The numbers that an engine may give otherwise than its source since 3.7, the second column with the values of a
-    key and its place, which no command checks, the calendar and the years of a date, the entries of ``left_out`` in a
-    document of 3.7, a carriage return in a value; and beside them what they leave as it was: the reader grammar, every
-    other value, and a key column."""
+    """The numbers that an engine may give otherwise than its source since 3.7, the model point id that it may build in
+    every version since 3.4, the second column with the values of a key and its place, which no command checks, the
+    calendar and the years of a date, the entries of ``left_out`` in a document of 3.7, a carriage return in a value; and
+    beside them what they leave as it was: the reader grammar, every other value, and a key column."""
     run_text, readme = (PACK / "run.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
     section = " ".join(run_text.split("\n## Model point tables\n")[1].split("\n## ")[0].split())
     for named in ("| `number` | A decimal number under the reader grammar of the [number "
@@ -1234,14 +1234,16 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "command of the tool checks its place or its texts.",
                   "The header is the column names, in the order of `columns`; each further row has one field per "
                   "column.",
-                  "Every value is text as it stands in the source the engine reads. Where the source holds a "
-                  "placeholder of an absent value, the engine gives the missing value. Since 3.7 an engine may give a "
-                  "number of a `number` column in the reader grammar of the [number format](README.md#number-format) "
-                  "instead of its text in the source, when the decimal value stays the same: `0.50` for `.50`, or `0` "
-                  "for a zero with a space behind it. Every other value stays the text of its source. The reader "
-                  "grammar is unchanged, so reader rule 22 does not admit `.50` itself. No command of the tool reads the "
-                  "source itself, so none compares with it a value, the order of the columns, or the order of the rows "
-                  "that an engine gives.",
+                  "Every value is text as it stands in the source the engine reads, with three exceptions. Where the "
+                  "source holds a placeholder of an absent value, the engine gives the missing value. Since 3.7 an "
+                  "engine may give a number of a `number` column in the reader grammar of the [number "
+                  "format](README.md#number-format) instead of its text in the source, when the decimal value stays the "
+                  "same: `0.50` for `.50`, or `0` for a zero with a space behind it. The reader grammar is unchanged, so "
+                  "reader rule 22 does not admit `.50` itself. The model point id is the one under which the run names "
+                  "the model point. An engine may build it from several values of its source, such as a folder, a "
+                  "location, and a factor. This holds for every version since 3.4. Every other value stays the text of "
+                  "its source. No command of the tool reads the source itself, so none compares with it a value, the "
+                  "order of the columns, or the order of the rows that an engine gives.",
                   "The columns stand in the order of the source, but in the first table the model point id column "
                   "stands first, and a second column with the values of a key stands directly behind its key column. "
                   "The rows stand in the order of the source, without those the writer leaves out.",
@@ -1252,6 +1254,8 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "every value of a `date` column is the missing value or a calendar date `YYYY-MM-DD` of the years "
                   "0001 to 9999."):
         assert named in section, named
+    assert ("The model point id is the one under which the run names the model point; an engine may build it from several "
+            "values of its source, under every contract version since 3.4.") in (ROOT / "README.md").read_text("utf-8")
     left_out = strict_json(SCHEMAS / "run.schema.json")["$defs"]["model_point_tables"]["properties"]["left_out"]
     assert left_out["description"].endswith(" Since 3.7 the schema refuses two equal entries; in a document of 3.5 or "
                                             "of 3.6 it admits them. A document of 3.4 does not hold the member.")
@@ -1357,7 +1361,11 @@ def test_readme_states_the_changes_from_3_6():
                   "format](#number-format) instead of its text in the source, when the decimal value stays the same: "
                   "`0.50` for `.50`. Up to 3.6 it gave the text of the source, which reader rule 22 does not admit "
                   "when the source writes a number in another form. That grammar and the rule for every other value "
-                  "are unchanged.",
+                  "are unchanged. - The model point id is the one under which the run names the model point, and an "
+                  "engine may build it from several values of its source. This is no new rule: `run.md` now says what "
+                  "holds for every version since 3.4, because reader rule 21 asks the first table for every model point "
+                  "id of the response. Up to 3.6 it called every value the text of its source and did not name the id "
+                  "as an exception.",
                   "`run.md` names the way to break a comparison down by the values of a key: a second column, a "
                   "`category` that holds these values once more, directly behind its key column, see also "
                   "[Deterministic ordering](#deterministic-ordering). A key column is no attribute, as before. Up to "

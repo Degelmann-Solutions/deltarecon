@@ -281,8 +281,10 @@ class ModelPointTable:
     in the source; an empty text is a missing value, and the engine gives a placeholder of an absent
     value as one. An engine may give a number of a ``number`` column in the reader grammar of the
     number format instead of its text in the source, when the decimal value stays the same, such as
-    ``0.50`` for ``.50``; the core does not compare the two, and every other value stays the text of its
-    source. The first column of the first table is a key column that holds the model point id.
+    ``0.50`` for ``.50``. The first column of the first table is a key column that holds the model point
+    id, the one under which the run names the model point; an engine may build it from several values of
+    its source, such as a folder, a location, and a factor. Every other value stays the text of its
+    source; the core reads no source and compares nothing with it.
     A further table names in ``links`` the key columns, which the first table also has, by which its
     rows belong to a model point: a row belongs to every model point whose values in these columns are
     the row's.

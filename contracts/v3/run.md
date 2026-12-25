@@ -558,15 +558,19 @@ exception: a field may be empty. An empty field is the missing value, which is
 a value of its own. The header is the column names, in the order of
 `columns`; each further row has one field per column.
 
-Every value is text as it stands in the source the engine reads. Where the
-source holds a placeholder of an absent value, the engine gives the missing
-value. Since 3.7 an engine may give a number of a `number` column in the reader
-grammar of the [number format](README.md#number-format) instead of its text in
-the source, when the decimal value stays the same: `0.50` for `.50`, or `0` for
-a zero with a space behind it. Every other value stays the text of its source.
-The reader grammar is unchanged, so reader rule 22 does not admit `.50` itself.
-No command of the tool reads the source itself, so none compares with it a
-value, the order of the columns, or the order of the rows that an engine gives.
+Every value is text as it stands in the source the engine reads, with three
+exceptions. Where the source holds a placeholder of an absent value, the engine
+gives the missing value. Since 3.7 an engine may give a number of a `number`
+column in the reader grammar of the [number format](README.md#number-format)
+instead of its text in the source, when the decimal value stays the same: `0.50`
+for `.50`, or `0` for a zero with a space behind it. The reader grammar is
+unchanged, so reader rule 22 does not admit `.50` itself. The model point id is
+the one under which the run names the model point. An engine may build it from
+several values of its source, such as a folder, a location, and a factor. This
+holds for every version since 3.4. Every other value stays the text of its
+source. No command of the tool reads the source itself, so none compares with it
+a value, the order of the columns, or the order of the rows that an engine
+gives.
 
 The columns stand in the order of the source, but in the first table the model
 point id column stands first, and a second column with the values of a key
