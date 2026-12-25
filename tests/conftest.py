@@ -1681,7 +1681,10 @@ SELECTIONS = {
     # When they change places, one step after the other, until the file is what it was, a change applies where it was
     # made; when another line has changed as well, the history and the file as a whole name different blocks, also where
     # the file as a whole leaves open which of two others it is. The files are compared as they stand before a revision:
-    # in the last case every comparison would name the other block without the line that the revision deletes.
+    # in the last case but one every comparison would name the other block without the line that the revision deletes.
+    # In the last case ``p q p q s`` is compared with ``q p s p q``, and the change stands above the first ``q`` of the
+    # one, which is the last ``q`` of the other. Each comparison pairs one of these two with another ``q``. But the one
+    # that pairs ``p p q`` leaves out the first, and the one that pairs ``q p s`` the last, so the place is not open.
     "the first of two equal blocks is deleted, then the line between, and the other one is changed": (
         "p q r y p q r z | y p q r z | p q r z | p Q r z", "3", "p q r y p Q r z"),
     "two equal blocks change places until the file is the same again": (
@@ -1694,6 +1697,8 @@ SELECTIONS = {
         "p q r a b c d e f g h k l m n o s t u p q r z | k l m n o s t u p q r z | "
         "k l m n o s t u p q r a b c d e f g h z | k m n o s t u p Q r a b c d e f g h z",
         "3 3:2", "p q r a b c d e f g h k m n o s t u p Q r z"),
+    "every comparison pairs a line with another one, but not always as the line of the same file": (
+        "p q p q s | s p q p | q p s p q | q p s p Z q", "3", "p Z q p q s"),
     # The older file holds ``a b c`` in the upper block, a later one in the lower block, which then becomes like the
     # other one. That change applies where the state holds ``a b c``. The file is then again the one of the history,
     # so that the next change applies where it was made; when another line has changed as well, it does not fit.

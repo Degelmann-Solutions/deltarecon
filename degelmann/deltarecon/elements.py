@@ -632,8 +632,9 @@ class _Places:
         return _compare(self.state, *self.difference)
 
     def is_open(self, line: _Line) -> bool:
-        """Whether every shortest comparison of the two files pairs the line, in one of them, with another line of the
-        other file. It need not be the same line each time.
+        """Whether every shortest comparison of the two files pairs the line in the file of the state with another line
+        of the file of the history, or every one the line in the file of the history with another line of the file of
+        the state. It need not be the same line each time.
 
         Most lines need no comparison. A line that a hunk of the revision has put in stands in neither file. A text
         that stands once in each file is paired with itself or not at all. A line above every difference or below
