@@ -133,10 +133,13 @@ def request_bytes(world: Path, **members) -> bytes:
     ("duplicate-member", "duplicate_member"), ("wrong-version", "unsupported_version"),
     ("empty-selection", "schema_violation"), ("duplicate-selection", "schema_violation"),
     ("unknown-member", "schema_violation"), ("a-response", "schema_violation"),
-    ("no-version", "schema_violation")])
+    ("no-version", "schema_violation"),
+    ("change-as-a-list", "schema_violation"), ("changes-nested-deeply", "schema_violation")])
 def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
     valid = request_bytes(world)
     text = valid.decode("utf-8")
+    changes = {"enabled": [["a"]], "manifest": {"path": "changes.json", "sha256": "0" * 64}}
+    nested = b"[" * 2000 + b"]" * 2000
     data = {
         "not-json": b"{ this is not JSON",
         "non-finite": text.replace('"N"', "NaN", 1).encode("utf-8"),
@@ -156,6 +159,9 @@ def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
                                       "diagnostics": [{"code": "invalid_json", "message": "x"}]}),
         "no-version": document_bytes({k: v for k, v in stub_request(world).items()
                                       if k != "contract_version"}),
+        "change-as-a-list": request_bytes(world, changes=changes),
+        "changes-nested-deeply": request_bytes(world, changes={**changes, "enabled": ["@"]}).replace(
+            b'"@"', nested + b", " + nested),
     }[case]
     result, engine = run_stub(world, data)
     folder = world / "run"

@@ -14,6 +14,7 @@ import csv
 import dataclasses
 import hashlib
 import io
+import itertools
 import json
 import re
 import shutil
@@ -29,7 +30,7 @@ from jsonschema import Draft202012Validator
 
 from degelmann.deltarecon import documents
 from degelmann.deltarecon.attributes import check_tables
-from degelmann.deltarecon.documents import load_schemas, strict_json_text, validator
+from degelmann.deltarecon.documents import RUN_REQUEST, load_schemas, strict_json_text, validator
 from degelmann.deltarecon.export import (INTEGER, READER_INTEGER, export_errors, export_rows,
                                is_profile_number, is_readable_number)
 from degelmann.deltarecon.protocol import ModelPointTable, TableColumn, UsageError
@@ -188,6 +189,61 @@ def test_schema_objects_are_closed():
     for name, schema in load_schemas().items():
         walk(schema, name)
     assert open_shapes == ["changes.schema.json/$defs/realisation"]
+
+
+# --- the check for equal entries ----------------------------------------------------
+
+
+# Lists as JSON texts in which JSON Schema counts two entries as equal: numbers by their value, objects whatever the
+# order of their members, arrays by position. In the last one the check of ``jsonschema`` 4.26 overlooks them.
+WITH_EQUAL_ENTRIES = [
+    '["a", "b", "a"]', '["a", "\\u0061"]', "[3, 3.0]", "[100, 1e2]", "[0, -0.0]", "[null, null]", "[true, true]",
+    "[[], []]", "[{}, {}]", "[[1, 2], [1.0, 2]]", '[{"a": 1, "b": [2]}, {"b": [2.0], "a": 1.0}]',
+    '[{"a": {"b": 1, "c": 2}}, 7, {"a": {"c": 2, "b": 1}}]', "[[true], [1.0], [true]]",
+]
+# JSON texts of values of which no two are equal.
+UNEQUAL_VALUES = [
+    "null", '"null"', "true", '"true"', "false", "1", '"1"', "0", '""', "[]", "{}", "[null]", "[true]", "[1]", "[1, 1]",
+    "[1, 2]", "[2, 1]", "[[1], 2]", "[1, [2]]", "[[1, 2]]", "[[]]", "[{}]", '["a", 1]', '{"a": 1}', '{"a": true}',
+    '{"a": "1"}', '{"a": null}', '{"a": [1]}', '{"b": 1}', '{"a": 1, "b": 1}', '{"a": 1, "b": 2}', '{"a": 2, "b": 1}',
+    '{"a": {"b": 1}}', '{"a": {}, "b": 1}', '{"b": {"a": 1}}', '{"b": {}, "a": 1}',
+    "9007199254740992", "9007199254740993", '"\\u00e9"', '"e\\u0301"',
+]
+
+
+def broken_by_enabled(entries: str, version: str = "3.7") -> set[str]:
+    """The keywords of the schemas of ``version`` that a request breaks whose list ``enabled`` is the JSON text
+    ``entries``. An entry that is no text breaks ``type`` too, and ``manifest`` is missing."""
+    request = {**strict_json(EXAMPLES / "reference" / "full-run.request.json"), "contract_version": version,
+               "changes": {"enabled": strict_json_text(entries)}}
+    return {fault.validator for fault in validator(RUN_REQUEST, version).iter_errors(request)}
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.7"])
+@pytest.mark.parametrize("entries", WITH_EQUAL_ENTRIES)
+def test_the_schemas_of_every_pack_find_two_entries_that_json_schema_counts_as_equal(entries, version):
+    assert "uniqueItems" in broken_by_enabled(entries, version)
+
+
+def test_no_schema_takes_unequal_entries_for_equal():
+    for one, two in itertools.combinations(UNEQUAL_VALUES, 2):
+        assert "uniqueItems" not in broken_by_enabled(f"[{one}, {two}]"), (one, two)
+    assert "uniqueItems" not in broken_by_enabled(f"[{', '.join(UNEQUAL_VALUES)}]")
+
+
+@pytest.mark.parametrize("unique, value, faults", [
+    (True, [1, {"a": 2}, 1], 1), (True, [1, 2], 0), (True, [], 0), (False, [1, 1], 0),
+    (True, "aa", 0), (True, 5, 0), (True, None, 0), (True, {"a": 1, "b": 1}, 0)])
+def test_the_check_for_equal_entries_gives_the_error_of_the_library(unique, value, faults):
+    """It checks a list alone, and only where the schema asks for it; its message and its paths are those of
+    ``jsonschema``."""
+    def errors(kind):
+        return [(fault.validator, fault.validator_value, fault.message, fault.instance, fault.schema,
+                 list(fault.absolute_path), list(fault.absolute_schema_path))
+                for fault in kind({"properties": {"list": {"uniqueItems": unique}}}).iter_errors({"list": value})]
+
+    own = errors(type(validator(RUN_REQUEST)))
+    assert own == errors(Draft202012Validator) and len(own) == faults
 
 
 # --- change manifests: authored and derived -----------------------------------------
@@ -1502,6 +1558,8 @@ TABLES_SHAPES = {
     "left-out-twice-under-3.7": (lambda: left_out_twice("3.7"), False),
     "left-out-under-3.7": (lambda: {**left_out_example(), "contract_version": "3.7"}, True),
     "left-out-twice-for-other-rules-under-3.7": (lambda: left_out_twice("3.7", rules=[22]), True),
+    # The first entry has the row 3, which JSON may write as 3.0 as well.
+    "left-out-twice-with-row-3.0-under-3.7": (lambda: left_out_twice("3.7", row=3.0), False),
 }
 
 
@@ -1541,6 +1599,24 @@ def test_a_reader_refuses_a_row_left_out_twice_in_a_document_of_3_7_alone(tmp_pa
     assert rejected.value.code == "schema_violation"
     (fault,) = validator("run.schema.json#/$defs/model_point_tables").iter_errors(left_out_twice("3.7"))
     assert (list(fault.absolute_path), fault.validator) == (["left_out"], "uniqueItems")
+
+
+def test_the_entries_of_a_long_left_out_are_not_compared_in_pairs():
+    """The time of the check grows with the number of the entries, not with its square: the test counts how often the
+    names of their tables, which are equal, are compared. In pairs it would be 79,800 times."""
+    compared = []
+
+    class Counted(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            compared.append(other)
+            return str.__eq__(self, other)
+
+    document = {**left_out_example(), "contract_version": "3.7",
+                "left_out": [{"table": Counted("location"), "row": row, "rules": [22]} for row in range(1, 401)]}
+    documents.check_schema(document, "run.schema.json", "model_point_tables")
+    assert len(compared) < 4000
 
 
 def first_line(document: dict, **members) -> dict:

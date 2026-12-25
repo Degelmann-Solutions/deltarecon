@@ -25,7 +25,9 @@ from functools import lru_cache
 from pathlib import Path
 from stat import S_ISREG
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
+from jsonschema.protocols import Validator
+from jsonschema.validators import extend
 from referencing import Registry, Resource
 
 from . import interruption
@@ -139,7 +141,39 @@ def _schemas(version: str) -> dict[str, dict]:
             for name in SCHEMA_NAMES}
 
 
-def validator(schema: str, version: str | None = None) -> Draft202012Validator:
+def _json_key(value) -> tuple:
+    """A key of a JSON value: two values have the same key exactly when JSON Schema counts them as equal. Numbers are
+    equal by their value, so ``3`` equals ``3.0``; the order of the members of an object does not count; values of two
+    JSON types are never equal, so ``true`` is not ``1``. No recursion builds the key, because a value may be nested
+    more deeply than Python recurses."""
+    key, rest = [], [value]
+    while rest:
+        part = rest.pop()
+        if isinstance(part, dict):
+            key += (dict, len(part))
+            for name in sorted(part):
+                rest += (part[name], name)
+        elif isinstance(part, list):
+            key += (list, len(part))
+            rest += part
+        elif isinstance(part, bool):
+            key += (bool, part)
+        else:
+            key.append(part)
+    return tuple(key)
+
+
+def _unique_items(validator, unique, instance, schema):
+    """The keyword ``uniqueItems`` with the error of ``jsonschema``, whose own check compares objects in pairs: with ten
+    thousand entries of ``left_out`` that takes most of a minute, with a hundred thousand more than an hour."""
+    if unique and validator.is_type(instance, "array") and len({_json_key(e) for e in instance}) < len(instance):
+        yield ValidationError(f"{instance!r} has non-unique elements")
+
+
+_SchemaValidator = extend(Draft202012Validator, {"uniqueItems": _unique_items})
+
+
+def validator(schema: str, version: str | None = None) -> Validator:
     """A validator for a schema file, or for one definition ``<file>#/$defs/<name>``, of one
     contract version; by default the version the tool writes. The schema ids are bare file
     names, so each version has a registry of its own."""
@@ -147,13 +181,13 @@ def validator(schema: str, version: str | None = None) -> Draft202012Validator:
 
 
 @lru_cache(maxsize=None)
-def _validator(schema: str, version: str) -> Draft202012Validator:
+def _validator(schema: str, version: str) -> Validator:
     schemas = _schemas(version)
     registry = Registry().with_resources(
         (name, Resource.from_contents(content)) for name, content in schemas.items())
     if "#" in schema:
-        return Draft202012Validator({"$ref": schema}, registry=registry)
-    return Draft202012Validator(schemas[schema], registry=registry)
+        return _SchemaValidator({"$ref": schema}, registry=registry)
+    return _SchemaValidator(schemas[schema], registry=registry)
 
 
 def schema_errors(document, schema: str) -> list[str]:
