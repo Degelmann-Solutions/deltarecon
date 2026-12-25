@@ -1643,6 +1643,8 @@ SELECTIONS = {
     "the first of two hunks moves the second": (
         "a b c d e f g h i j k l m n o p | a b x y c d e f g h i j k l m n O p", "1:2",
         "a b c d e f g h i j k l m n O p"),
+    "the first of two hunks deletes the line above equal ones, the second adds one more of them": (
+        "c a a a a a a a a | a a a a a a a a a", "1 1:2", "a a a a a a a a a"),
     # Lines given back.
     "a line is changed and changed back": ("a b c d e | a b x d e | a b c d e | a b C d e", "3", "a b C d e"),
     "a line beside is changed and changed back": ("a b c d e | a b x d e | a b c d e | a B c d e", "3", "a B c d e"),
@@ -1652,6 +1654,10 @@ SELECTIONS = {
         "a b c d e | a b x d e | a b x y e | a b c y e | a B c y e", "4", "refused 4"),
     "a line is changed back after a change beside it": (
         "a b c d e | a b x d e | a b x D e | a b c D e", "2", "refused 2"),
+    "the first and the last line are changed, and the first one is changed back": (
+        "a b c d e | x b c d y | a b c d y | a n b c d y", "3", "a n b c d e"),
+    "the first and the last line are changed, and the last one is changed back": (
+        "a b c d e | x b c d y | x b c d e | x b c d n e", "3", "a b c d n e"),
     "lines are deleted and put back": ("a b c d | a d | a b c d | a B c d", "3", "a B c d"),
     "lines are put back in another order": ("a b c d | a d | a c b d | a c B d", "3", "refused 3"),
     "a file is deleted and put back": ("a b c | - | a b c | a B c", "3", "a B c"),
@@ -1677,6 +1683,8 @@ SELECTIONS = {
     "one of three equal lines is deleted beside a change": ("a x x x b | A x x x b | A x x b", "2", "refused 2"),
     "one of three equal lines is deleted two below a change": (
         "a m x x x b | A m x x x b | A m x x b", "2", "a m x x b"),
+    "a sixth equal line is added below a change": (
+        "h x x x x x t | g x x x x x t | g x x x x x x t", "2", "refused 2"),
     # Two equal blocks. The history tells which of them is left, and a search for the text would find the other one.
     # When they change places, one step after the other, until the file is what it was, a change applies where it was
     # made; when another line has changed as well, the history and the file as a whole name different blocks, also where
@@ -1699,6 +1707,15 @@ SELECTIONS = {
         "3 3:2", "p q r a b c d e f g h k m n o s t u p Q r z"),
     "every comparison pairs a line with another one, but not always as the line of the same file": (
         "p q p q s | s p q p | q p s p q | q p s p Z q", "3", "p Z q p q s"),
+    # It is enough that every comparison pairs one of the two lines with another one, also when it leaves out the other
+    # line. In the first case ``s p r r`` is compared with ``p r r s p``. The only shortest comparison pairs ``p r r``,
+    # so the ``p`` of the state with the first ``p`` of the history, and leaves out the last one, above which the change
+    # stands. In the second case ``s q p r s`` is compared with ``r s q p``, and ``s q p`` is paired: the ``s`` of the
+    # history with the first ``s`` of the state. The last one, above which the change stands, is left out.
+    "every comparison pairs the line of the state with another one and leaves out that of the history": (
+        "s p r r | s p | p r r s p | p r r s X p", "3", "refused 3"),
+    "every comparison pairs the line of the history with another one and leaves out that of the state": (
+        "s q p r s | r s | r s q p | r X s q p", "3", "refused 3"),
     # The older file holds ``a b c`` in the upper block, a later one in the lower block, which then becomes like the
     # other one. That change applies where the state holds ``a b c``. The file is then again the one of the history,
     # so that the next change applies where it was made; when another line has changed as well, it does not fit.

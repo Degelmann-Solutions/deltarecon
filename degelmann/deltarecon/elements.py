@@ -855,8 +855,8 @@ def _span_contents(enabled: list[dict], source: str, files_of: Callable[[str], R
     named = {path for files in revisions.values() for path in (*files.left_out, *(f.path for f in files.files))}
 
     def blocking(path: str, deleted: set[str]) -> str | None:
-        """A file of the state in the place of the file ``path``: at a folder of the path or below the path. A
-        deletion of the same revision is enabled, and what it deletes is out of the way."""
+        """A file of the state in the place of the file ``path``: at a folder of the path or below the path. The
+        deletions of the same revision that the split holds are enabled, and what they delete is out of the way."""
         folders = path.split("/")[:-1]
         others = {"/".join(folders[:depth]) for depth in range(1, len(folders) + 1)}
         others |= {other for other in named if other.startswith(f"{path}/")}

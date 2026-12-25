@@ -158,10 +158,11 @@ split. An element may need an earlier one that it does not name as a prerequisit
 lines a hunk was made on side by side, or equal lines leave open whether it does, the run is rejected with
 ``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
 line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
-element, one with a revision in which a path to split holds a control character or an added file takes the place of a
-path that the revision leaves out, and one whose elements together do not give a file of the newer state, or are not
-sure to, because the engine leaves out a change of its path or of a file in its place; the engine names such a path
-only, so a change of the file mode alone counts as well.
+element, one with a revision in which a path to split holds a control character or an element would add a file in the
+place of a path that the revision leaves out, and one whose elements together do not give a file of the newer state,
+or are not sure to, because the engine leaves out a change of its path or an element adds a file in the place of a
+path that an earlier revision leaves out; the engine names such a path only, so a change of the file mode alone counts
+as well.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a

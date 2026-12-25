@@ -450,9 +450,9 @@ Reader rule for the engine, after the combination rules:
     the request, the file before the revision. Nothing runs. The rule applies
     when an element is enabled. A run that enables no change is the run of the
     release itself, and nothing compares that release with the state the
-    manifest was written on. For elements with a `span` two of these conditions
-    differ, that all are of one revision and that a file is the one before it,
-    and further ones apply, see
+    manifest was written on. For elements with a `span` three of these
+    conditions differ: that all are of one revision, that a file is the one
+    before it, and which deletion an added file needs. Further ones apply, see
     [Elements of several revisions](#elements-of-several-revisions).
 
 Schema assertions for a document of 3.4, 3.5, 3.6, or 3.7: the realisation holds
@@ -491,16 +491,19 @@ writes all elements into one authored manifest on the older state:
 - The elements stand in the order of their revisions in the history, those of
   one revision in the order stated above. An element names only deletions of its
   own revision as prerequisites. A revision without an element is passed over. A
-  span without any element, or with a revision that cannot be split, has no
-  manifest.
+  span without any element has no manifest. Nor has one with a revision that
+  cannot be split, because a path to split can stand in no id, as one with a
+  control character, or because an element would add a file whose path is
+  blocked by one that the split leaves out.
 - `base_release` is the label of the older state.
 - All elements together give the file of the newer state on every path they
   touch, byte for byte. A writer refuses a span where they do not. Known limit:
   an engine names a path that it leaves out of the split of a revision and does
   not say what became of the file. So a writer also refuses a span in which a
   revision leaves out a path before the first or after the last element of that
-  path, and one in which a later revision adds a file in the place of a path
-  left out, although only the mode of that file may have changed.
+  path, and one in which an element adds a file whose path is blocked by one
+  that an earlier revision leaves out, although only the mode of that file may
+  have changed.
 
 The state of a selection is the release of the request with the enabled elements
 applied to its files, in the order of the manifest. On every path that an
@@ -519,9 +522,10 @@ one file, line for line. The terms:
 
 - **Left out** is what a revision of the span changes and no enabled element
   brings, whether or not the manifest lists it. What one revision leaves out in
-  one file is one change, made after the enabled hunks of that revision. So is
-  what became of the file between two revisions that have an element of it, where
-  the engine leaves the path out of the split.
+  one file is one change, made after the enabled hunks of that revision. Where
+  the engine leaves the path out of the split of the revisions between two that
+  have an element of the file, all that they did to it is one change as well,
+  made at the last of them.
 - A line is **unchanged** over a change when every shortest comparison of the
   file before and after the change pairs it with the same line of the other
   file. A shortest comparison removes and adds the fewest lines; two lines are
@@ -532,22 +536,26 @@ one file, line for line. The terms:
   line.
 - The state **holds** a line of the file of the history until a change left out
   changes it. A line that an enabled element puts in is one line in both files.
-- Changes left out can **give lines back**. Take two lines of the file of the
-  history that the state holds, with no such line between them. When, after a
-  revision, the lines between the two are the same in both files, the state
-  holds these lines again. When the two files are then the same as a whole, they
-  are one file again, line for line: the state holds every line at its place,
-  even if the history has led it to another of several equal blocks. Lines given
-  back only in part stay changed.
+  The start and the end of the file are two lines that the state always holds.
+- Changes left out can **give lines back**. The two files are compared for this
+  after every revision, also after one that leaves nothing out. Take two lines
+  of the file of the history that the state holds, with no such line between
+  them. When the lines between the two are the same in both files, the state
+  holds these lines again. When the two files are the same as a whole, whether
+  or not lines came back in this way, they are one file again, line for line:
+  the state holds every line at its place, even if the history has led it to
+  another of several equal blocks. Lines given back only in part stay changed.
 - The **compared lines** of a hunk are the lines of the file of the history from
   the last unchanged line above the first change of the hunk to the first
   unchanged line below its last change, both included. The enabled hunks of a
   revision are applied one after the other, in the order of their lines, and the
-  change of a hunk is the difference that this hunk alone makes. So the compared
-  lines reach from one line before the change to one line after it, equal lines
-  between two changes included, and further only where equal lines leave the
-  change open. For a change at the start or the end of a file that start or end
-  is the outermost compared line. The other lines of context are not compared.
+  change of a hunk is the difference that it makes to the file in which those
+  above it are applied. So the compared lines reach from one line before the
+  change to one line after it, equal lines between two changes included, and
+  further only where equal lines leave the change open, then also beyond the
+  lines that the hunk names. For a change at the start or the end of a file that
+  start or end is the outermost compared line. The other lines of context are
+  not compared.
 
 An enabled element **fits** under these conditions:
 
@@ -566,13 +574,15 @@ An enabled element **fits** under these conditions:
   in the file of the state with another line of the file of the history, or when
   every one pairs the line in the file of the history with another line of the
   file of the state. It need not be the same line each time: the comparisons may
-  leave open which of several equal lines it is, as long as none of them pairs
-  the line with itself.
+  leave open which of several equal lines it is. A comparison that leaves the
+  line without a partner does not pair it with another line.
 - An element that stands for a whole file fits when the file of the state is the
   file before the revision, byte for byte, or when there is none on either side.
   Both files are then the file after the revision, line for line.
 - An added file also needs its place: after the enabled deletions of its own
   revision no file of the state stands at a folder of its path or below its path.
+  Below its path only the paths that a revision of the span changes count, since
+  the older state holds no other file there.
 
 An enabled element that does not fit is refused with `elements_not_applicable`,
 also when equal lines stand elsewhere in the file. For example, one revision
@@ -598,7 +608,8 @@ is reported, with `invalid_manifest` where no other code is named:
   a whole file, its ranges, no line without a line end inside a file, and the
   enabled deletion that makes room for an added file. Without a deletion of the
   same revision rule 8 has refused the selection before, with
-  `unmet_prerequisite`.
+  `unmet_prerequisite`. Where the split leaves such a deletion out, it has no
+  element, and the last check decides, by the place of the added file.
 - The release of the request holds the file of the older state on every path that
   an element of the span touches, enabled or not. A path whose elements are all
   of the class `data` is not compared when none of them is enabled.

@@ -230,8 +230,8 @@ The elements of several revisions, see
 - The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics): the
   manifest is sound, and an enabled element does not fit, because a change of an
   earlier revision is not enabled or equal lines leave open where it belongs. A
-  release that is not the older state and elements in another order than the
-  history give `invalid_manifest`.
+  release that differs from the older state on a path that is compared, and
+  elements in another order than the history, give `invalid_manifest`.
 - Two sentences of the [combination rules](changes.md#combination-rules) and of
   the [change manifest](changes.md#change-manifest) name the exception: a
   combination of such elements that the rules allow can still be refused, and an
