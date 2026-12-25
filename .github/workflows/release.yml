@@ -1,0 +1,169 @@
+# A release, built, checked and drafted on GitHub. It starts when `main` holds a version in
+# pyproject.toml that has no tag yet: both packages are built from that commit, each is checked on
+# its own platform, and the checked files go into a draft. The maintainer publishes the draft, which
+# creates the tag. On a pull request that changes the packaging or the version, the workflow builds
+# and checks both packages and drafts nothing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [".github/workflows/release.yml", "tools/**", "pyproject.toml", "uv.lock"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Look for the tag of the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      exists: ${{ steps.version.outputs.exists }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version and look for its tag
+        id: version
+        run: |
+          tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          found=0
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" || found=$?
+          case $found in
+            0) exists=true ;;
+            2) exists=false ;; # the exit status of git for "no such tag"
+            *) exit "$found" ;;
+          esac
+          printf 'tag=%s\nexists=%s\n' "$tag" "$exists" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build both packages, check the Linux one
+    needs: version
+    if: github.event_name == 'pull_request' || needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FOLDER: dist/release-${{ needs.version.outputs.tag }} # where tools/release.py writes
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0" # an older uv may not know the pinned Python, see the README
+          enable-cache: false
+
+      # The check searches the packages for the home folder of the machine that built them. Libraries
+      # that were built on GitHub themselves name /home/runner, so this job gets a home of its own.
+      - name: Give the build a home folder of its own
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+
+      - name: Build both packages
+        run: uv run --locked python tools/release.py
+
+      - name: Search the Windows package for traces of this machine
+        run: uv run --locked python tools/build_package.py traces "$FOLDER"/*-pc-windows-msvc.zip
+
+      - name: Check the Linux package
+        run: uv run --locked python tools/build_package.py check "$FOLDER"/*-unknown-linux-gnu.tar.gz
+
+      - name: Keep the files of the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            ${{ env.FOLDER }}/*.tar.gz
+            ${{ env.FOLDER }}/*.zip
+            ${{ env.FOLDER }}/SHA256SUMS
+            ${{ env.FOLDER }}/release-notes.md
+          if-no-files-found: error
+          compression-level: 0 # the archives are compressed already
+
+  windows:
+    name: Check the Windows package
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Fetch the files of the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: built
+
+      # UTF-8 for the tool alone, by an option and not by a variable: the package must run with the
+      # environment a user has.
+      - name: Check the Windows package
+        shell: bash
+        run: uv run --locked python -X utf8 tools/build_package.py check built/*-pc-windows-msvc.zip
+
+  draft:
+    name: Draft the release
+    needs: [version, build, windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the draft and its files
+      pull-requests: write # the comment that the draft is ready
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - name: Fetch the files of the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: built
+
+      - name: Draft the release
+        run: |
+          (cd built && sha256sum -c SHA256SUMS)
+          # A draft of an earlier commit is replaced. A published release is not a draft and stays.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "DeltaRecon ${TAG#v}" \
+            --notes-file built/release-notes.md built/deltarecon-* built/SHA256SUMS
+
+      - name: Compare the uploaded files with the checked ones
+        run: |
+          gh release download "$TAG" --dir uploaded
+          cmp uploaded/SHA256SUMS built/SHA256SUMS
+          (cd uploaded && sha256sum -c SHA256SUMS)
+
+      - name: Say on the merged pull request that the draft is ready
+        run: |
+          url=$(gh release view "$TAG" --json url --jq .url)
+          pull=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number')
+          gh pr comment "$pull" --body "The draft of $TAG is ready: $url
+
+          It holds the packages built from $GITHUB_SHA and checked in this run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID
+
+          Publishing the draft creates the tag."
