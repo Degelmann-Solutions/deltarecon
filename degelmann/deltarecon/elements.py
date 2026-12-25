@@ -43,7 +43,7 @@ revisions" of ``contracts/v3/changes.md`` states the rule; here it is applied li
   :class:`_StateFile` leads the file of the history and the file of the state through the revisions side by
   side and knows which lines of both are one line.
 - A line stays one line over a change that every shortest comparison of the file before and after the
-  change pairs (:func:`_unchanged`). Where equal lines leave open which of them a change added or removed,
+  change pairs (:class:`_Comparison`). Where equal lines leave open which of them a change added or removed,
   each of them counts as changed.
 - A hunk fits when the state holds its compared lines side by side: from the last unchanged line above its
   first change to the first unchanged line below its last one, where the start and the end of the file count
@@ -456,7 +456,7 @@ def subset_contents(enabled: list[dict], source: str, files_of: Callable[[str], 
     return contents
 
 
-# --- the lines a change leaves unchanged -----------------------------------------------
+# --- the comparison of two files ------------------------------------------------------
 
 
 def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> set[tuple[int, int]]:
@@ -495,20 +495,33 @@ def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> set[tuple[int, int]
     return pairs
 
 
-def _unchanged(before: list[bytes], after: list[bytes]) -> list[tuple[int, int]]:
-    """The lines a change leaves unchanged, each by its number in ``before`` and in ``after``, in their order: those
-    that every shortest comparison of the two files pairs. A shortest comparison removes and adds the fewest lines.
+class _Comparison:
+    """The shortest comparisons of two files: those that remove and add the fewest lines, so they pair the most.
 
-    A line that stands in one file only is in no pair, so it is left out first. The shortest comparisons are paths
-    through one grid that lie between two outer ones, and what both outer paths pair, every path pairs.
+    ``unchanged`` are the lines that the change from ``before`` to ``after`` leaves unchanged, each by its number in
+    both, in their order: those that every shortest comparison pairs. The comparisons are paths through one grid that
+    lie between two outer ones, and what both outer paths pair, every path pairs.
     """
-    common = set(before) & set(after)
-    rows, columns = ([number for number, line in enumerate(lines) if line in common] for lines in (before, after))
-    old, new = [before[number] for number in rows], [after[number] for number in columns]
-    if old == new:
-        return list(zip(rows, columns))
-    pairs = _outer_pairs(old, new) & {(i, j) for j, i in _outer_pairs(new, old)}
-    return [(rows[i], columns[j]) for i, j in sorted(pairs)]
+
+    def __init__(self, before: list[bytes], after: list[bytes]):
+        self.before, self.after = before, after
+        common = set(before) & set(after)  # a line that stands in one file only is in no pair
+        rows, columns = ([number for number, line in enumerate(lines) if line in common] for lines in (before, after))
+        old, new = [before[number] for number in rows], [after[number] for number in columns]
+        if old == new:
+            self.unchanged = list(zip(rows, columns))
+        else:
+            pairs = _outer_pairs(old, new) & {(i, j) for j, i in _outer_pairs(new, old)}
+            self.unchanged = [(rows[i], columns[j]) for i, j in sorted(pairs)]
+
+
+def _difference(before: list[bytes], after: list[bytes]) -> tuple[int, int, list[bytes]]:
+    """The difference of two files as one hunk without lines around it: the number of its first line, how many lines
+    it takes away, and the lines it puts in."""
+    size = min(len(before), len(after))
+    above = next((number for number in range(size) if before[number] != after[number]), size)
+    below = next((number for number in range(size - above) if before[-1 - number] != after[-1 - number]), size - above)
+    return above, len(before) - above - below, after[above:len(after) - below]
 
 
 # --- the state of elements of several revisions ------------------------------------------
@@ -538,6 +551,28 @@ def _texts(lines: list[_Line]) -> list[bytes]:
 def _framed(content: bytes | None) -> list[bytes]:
     """The lines of a file between two empty ones that stand for its start and its end; no line of a file is empty."""
     return [b"", *_lines(content or b""), b""]
+
+
+def _compare(lines: list[_Line], start: int, count: int, new: list[bytes]) -> tuple[int, _Comparison]:
+    """Compare the file ``lines``, with its start and its end, with the file that has the lines ``new`` in the place of
+    ``count`` of its lines, the first of which has the number ``start``. Only a window around this place is compared:
+    the result is the number of its first line and its comparison.
+
+    When the first and the last line of the window are unchanged, every shortest comparison of the two files pairs
+    each line outside the window with the one at its place, and inside it is one of the window. A comparison that
+    pairs the line above the window with a line in it has to do without the pair of the two first lines, which every
+    shortest one holds; so for the line below, and then for the lines further out. The window of the whole file ends
+    with the start and the end of the file, so the search for one comes to an end.
+    """
+    width = isqrt(count + len(new)) + 1  # a wide window for a long hunk, which is then seldom compared twice
+    while True:
+        top, bottom = max(start - width, 0), min(start + count + width, len(lines))
+        before = _texts(lines[top:bottom])
+        comparison = _Comparison(before, before[:start - top] + new + before[start - top + count:])
+        unchanged = comparison.unchanged
+        if unchanged and unchanged[0] == (0, 0) and unchanged[-1] == (len(before) - 1, len(comparison.after) - 1):
+            return top, comparison
+        width *= 2
 
 
 class _StateFile:
@@ -590,14 +625,17 @@ class _StateFile:
             return
         if before == after:
             return
-        lines = [_Line(text) for text in after]
-        for old, new in _unchanged(before, after):
-            lines[new] = self.lines[old]
+        top, comparison = _compare(self.lines, *_difference(before, after))
+        lines = [_Line(text) for text in comparison.after]
+        for old, new in comparison.unchanged:
+            lines[new] = self.lines[top + old]
+        lines = [*self.lines[:top], *lines, *self.lines[top + len(comparison.before):]]
         places = {line: number for number, line in enumerate(state)}
         for above, below in pairwise([number for number, line in enumerate(lines) if line in places]):
-            between = state[places[lines[above]] + 1:places[lines[below]]]
-            if _texts(between) == after[above + 1:below]:
-                lines[above + 1:below] = between
+            if below - above > 1:
+                between = state[places[lines[above]] + 1:places[lines[below]]]
+                if _texts(between) == after[above + 1:below]:
+                    lines[above + 1:below] = between
         self.lines = lines
 
     def compare(self) -> None:
@@ -605,7 +643,7 @@ class _StateFile:
         comparison of the file of the state with that of the history pairs with another line than the history does.
         """
         state = self.state
-        pairs = _unchanged(_texts(state), _texts(self.lines))
+        pairs = _Comparison(_texts(state), _texts(self.lines)).unchanged
         self.open = {line for old, new in pairs if state[old] is not self.lines[new]
                      for line in (state[old], self.lines[new])}
 
@@ -613,22 +651,9 @@ class _StateFile:
         """Put the lines ``new`` in the place of ``count`` lines of the history, the first of which has the number
         ``start``, in the history and in the state. ``False``, and nothing is changed, when the state does not hold
         the compared lines side by side or when the place of one of them is open.
-
-        The file with the lines ``new`` is compared with the file without them, in a window around the place. When
-        the first and the last line of the window are unchanged, so is every line outside it, and a wider window
-        leaves the same lines unchanged. The window of the whole file ends with the start and the end of the file, so
-        the search for one comes to an end.
         """
-        width, unchanged = 1, []
-        while True:
-            top, bottom = max(start - width, 0), min(start + count + width, len(self.lines))
-            before = _texts(self.lines[top:bottom])
-            after = before[:start - top] + new + before[start - top + count:]
-            unchanged = _unchanged(before, after)
-            if unchanged and unchanged[0] == (0, 0) and unchanged[-1] == (len(before) - 1, len(after) - 1):
-                break
-            width *= 2
-        gaps = [(above, below) for above, below in pairwise(unchanged)
+        top, comparison = _compare(self.lines, start, count, new)
+        gaps = [(above, below) for above, below in pairwise(comparison.unchanged)
                 if (below[0] - above[0], below[1] - above[1]) != (1, 1)]
         if not gaps:
             return True  # the new lines are those that stand there
@@ -638,7 +663,7 @@ class _StateFile:
             return False
         if self.open.intersection(compared):
             return False
-        lines = [_Line(text) for text in after[new_above + 1:new_below]]
+        lines = [_Line(text) for text in comparison.after[new_above + 1:new_below]]
         _join([compared[0], *lines, compared[-1]])
         self.lines[top + old_above + 1:top + old_below] = lines
         return True
