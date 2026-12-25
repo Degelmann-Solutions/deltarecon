@@ -136,7 +136,7 @@ def response_state(document: dict, folder: Path, engine: Engine) -> State:
     enabled, manifest_dir = [], None
     if document["changes"]["enabled"]:
         manifest_path = check_artifact(folder, document["changes"]["manifest"])
-        enabled = load_change_set(document, manifest_path, engine.realisations)
+        enabled = load_change_set(document, manifest_path, engine.realisations, engine.holdable)
         manifest_dir = manifest_path.parent
     hold = changes_contract.check_hold(document, enabled, engine.holdable)
     return State(document["stage"], document["release"], enabled, manifest_dir, hold)

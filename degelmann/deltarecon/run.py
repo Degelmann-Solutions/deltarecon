@@ -139,14 +139,15 @@ def quantity_errors(domain: Sequence[str], names: list[str]) -> str | None:
     return None
 
 
-def load_change_set(request: dict, manifest_path: Path, realisations) -> list[dict]:
+def load_change_set(request: dict, manifest_path: Path, realisations, holdable) -> list[dict]:
     """Check the change set of a request against its manifest. Return the enabled changes.
 
     Order: the manifest as a document, the artifacts of the enabled changes, the
     manifest rules, the combination rules. The caller has checked the manifest artifact.
     ``realisations`` are the types the engine declares; they are passed on uncut. The engine
     does not see the version of the manifest, so an element that names a span in a manifest
-    of an earlier version is refused here.
+    of an earlier version is refused here, by rule 13. The held kinds, of which ``holdable``
+    are those of the engine, are rule 12 and so come before it.
     """
     manifest = read_document(manifest_path, CHANGES_SCHEMA)
     enabled = set(request["changes"]["enabled"])
@@ -162,6 +163,7 @@ def load_change_set(request: dict, manifest_path: Path, realisations) -> list[di
     changes_contract.check_manifest_rules(manifest)
     selected = changes_contract.check_combination(manifest, request, frozenset(realisations))
     if manifest["contract_version"] in WITHOUT_SPAN:
+        changes_contract.check_hold(request, selected, holdable)
         refuse_span(selected)
     return selected
 
@@ -609,7 +611,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         enabled = []
         if request["changes"]["enabled"]:  # the empty set is always valid and needs no manifest
             manifest_path = check_artifact(folder, request["changes"]["manifest"])
-            enabled = load_change_set(request, manifest_path, engine.realisations)
+            enabled = load_change_set(request, manifest_path, engine.realisations, engine.holdable)
         hold = changes_contract.check_hold(request, enabled, engine.holdable)
         manifest_dir = manifest_path.parent if enabled else None
         with _opened(engine, request["stage"], request["release"], enabled, manifest_dir, repositories,

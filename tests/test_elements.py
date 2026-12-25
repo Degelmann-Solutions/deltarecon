@@ -30,7 +30,7 @@ import pytest
 
 from degelmann.deltarecon import derive as derive_module, elements as elements_module
 from degelmann.deltarecon.__main__ import main
-from degelmann.deltarecon.attributes import model_points
+from degelmann.deltarecon.attributes import model_points, response_state
 from degelmann.deltarecon.derive import build_element_manifest, build_span_manifest, derive_elements, derive_span
 from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, document_bytes, read_document, schema_errors
 from degelmann.deltarecon.elements import REVISION_ELEMENT, split, subset_contents
@@ -826,6 +826,27 @@ def test_a_manifest_of_an_earlier_version_holds_no_span(two, reading, tmp_path, 
         [diagnostic] = result.response["diagnostics"]
         assert (result.outcome, diagnostic["code"]) == ("rejected", "schema_violation")
         assert "changes/0/realisation/span: " in diagnostic["message"] and reading == []
+
+
+def test_a_held_kind_is_judged_before_a_span_that_a_manifest_of_3_3_cannot_hold(two, reading, tmp_path):
+    """Rule 12 stands before rule 13, in a run and where the state of a recorded run is read."""
+    repositories, _, before, revision, later = two
+    manifest = {**of_a_span(repositories, tmp_path / "elements.json", before, later), "contract_version": "3.3"}
+    engine = ReferenceModel(1)
+    run_elements(repositories, tmp_path / "run", before, manifest, ids_of(manifest, revision, CODE))
+    # No change of the type revision is enabled, so no kind can be held.
+    for held, code in (({}, "invalid_manifest"), ({"hold": ["input_data"]}, "invalid_hold")):
+        request = stored(tmp_path / "run" / "request.json")
+        request["changes"].update(held)
+        folder = tmp_path / code
+        folder.mkdir()
+        (folder / "elements.json").write_bytes(document_bytes(manifest))
+        (folder / "request.json").write_bytes(document_bytes(request))
+        [diagnostic] = run_request(folder / "request.json", engine, repositories).response["diagnostics"]
+        with pytest.raises(Rejection) as refused:
+            response_state(request, folder, engine)
+        assert (diagnostic["code"], refused.value.code) == (code, code)
+    assert reading == []
 
 
 def test_an_added_file_needs_its_place_also_over_several_revisions(tmp_path, reading):
