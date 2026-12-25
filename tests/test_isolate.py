@@ -1815,6 +1815,7 @@ def test_isolate_names_each_file_it_cannot_read_and_writes_nothing(world, monkey
     record_path.unlink()
     assert main([str(argument) for argument in arguments]) == 1
     assert capsys.readouterr().out == refusal + "No such file or directory\n"
+    assert not (world / "isolate").exists()
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])
@@ -1827,7 +1828,6 @@ def test_isolate_counts_a_path_with_a_drive_in_the_folder_as_missing(world, monk
     assert_a_path_with_a_drive_counts_as_missing(world, capsys, f"{kind}_mismatch", documents, "isolate", folder,
                                                  "--revision", "r1", "--output", world / "isolate",
                                                  "--repositories", world)
-    assert not (world / "isolate").exists()
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])
