@@ -296,20 +296,23 @@ def test_diagnostics_follow_the_order_of_the_checks(world):
 # --- changes ------------------------------------------------------------------------
 
 
-def test_the_core_passes_on_every_realisation_type_the_engine_declares(world):
-    """The core does not cut the types down to text patches and applies no change itself."""
+@pytest.mark.parametrize("version, members", [(CONTRACT_VERSION, {}), ("3.3", {}), ("3.3", {"span": "x"})])
+def test_the_core_passes_on_every_realisation_type_the_engine_declares(world, version, members):
+    """The core does not cut the types down to text patches and applies no change itself. It leaves the members of such
+    a type to the engine, also one with the name ``span``, which no element has in a manifest of 3.3."""
     class SwitchEngine(StubEngine):
         realisations = frozenset({"text_patch", "engine_switch"})
 
-    switch = {"type": "engine_switch", "switch": "RC-1"}
+    switch = {"type": "engine_switch", "switch": "RC-1", **members}
     entries = [change("chg-switch", None, world / "run", realisation=switch, **{"class": "code"}),
                change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run"),
                change("chg-unused", None, world / "run", realisation={**switch, "switch": "RC-2"})]
-    changes = with_manifest(world, entries, ["chg-point-b", "chg-switch"])
+    changes = with_manifest(world, entries, ["chg-point-b", "chg-switch"], contract_version=version)
     result, engine = run_stub(world, stub_request(world, changes=changes), SwitchEngine())
     assert result.outcome == "succeeded"
     assert [(c["id"], c["realisation"]["type"]) for c in engine.received] == [
         ("chg-switch", "engine_switch"), ("chg-point-b", "text_patch")]
+    assert engine.received[0]["realisation"] == switch
     assert check_export(result.response, result.export_path)[("MP-B", 1)] == [4, 8]
     assert replay(world / "run" / "run-record.json", SwitchEngine(), repositories=world).outcome == \
         "reproduced_exactly"

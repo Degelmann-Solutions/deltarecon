@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import random
+import tracemalloc
 from collections import Counter
 from dataclasses import replace
 from functools import lru_cache
@@ -30,7 +31,7 @@ from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles, UsageError
 from conftest import SELECTIONS, StubEngine, file_of_words, selected, selection_history
 
 STAGE = "liability_cashflow"
-CLASSES = {"points.csv": "data", "table.csv": "parameter"}  # every other path holds code
+CLASSES = {"points.csv": "data", "riders.csv": "data", "table.csv": "parameter"}  # every other path holds code
 
 
 def revisions_of(*states: dict[str, bytes | None], left_out: dict[str, tuple[str, ...]] | None = None
@@ -199,6 +200,15 @@ def test_a_file_whose_place_a_deletion_left_out_would_free_does_not_fit(blocking
     # The deletion stands first in the result, so that the place is free when the file is written.
     contents = subset_contents([deletion, addition], "git", reader_of(revisions), states[0].get)
     assert list(contents.items()) == [(blocking, None), (added, new)]
+    # So it does when one revision holds both and they are enabled the other way round.
+    revisions = revisions_of({blocking: old}, {added: new})
+    deletion, addition = manifest_of(revisions)["changes"]
+    contents = subset_contents([addition, deletion], "git", reader_of(revisions), states[0].get)
+    assert list(contents.items()) == [(blocking, None), (added, new)]
+    # A file that an enabled element has changed is in the way as well.
+    revisions = revisions_of({blocking: old}, {blocking: new}, {}, {added: new})
+    change, _, addition = manifest_of(revisions)["changes"]
+    assert refusal_of(revisions, [change, addition], states[0]) == ("elements_not_applicable", [addition["id"]])
 
 
 def test_a_deletion_of_the_same_revision_makes_room_as_in_a_manifest_of_one_revision():
@@ -277,6 +287,25 @@ def test_the_release_must_hold_the_older_file_on_every_path_of_the_span():
     assert state_of(revisions, rules, {**older, "notes.txt": b"mine", "own.txt": b"mine"})["own.txt"] == b"mine"
 
 
+def test_the_release_must_not_hold_a_file_that_the_span_adds():
+    revisions = revisions_of(files(x="a"), files(x="b"), files(x="b", y="c"))
+    change, addition = manifest_of(revisions)["changes"]
+    release = files(x="a", y="d")
+    for enabled, named in (([change], []), ([change, addition], [addition["id"]])):
+        assert refusal_of(revisions, enabled, release) == ("invalid_manifest", named)
+        with pytest.raises(Rejection, match="The file 'y' of the base release is not"):
+            state_of(revisions, enabled, release)
+
+
+def test_a_file_of_the_input_data_may_be_another_one_beside_an_enabled_element_of_a_second_one():
+    older = files(points_csv="1 2 3", riders_csv="4 5 6")
+    revisions = revisions_of(older, files(points_csv="1 two 3", riders_csv="4 five 6"))
+    points, riders = manifest_of(revisions)["changes"]
+    release = {**older, "riders.csv": file_of_words("7 8")}
+    assert state_of(revisions, [points], release) == files(points_csv="1 two 3", riders_csv="7 8")
+    assert refusal_of(revisions, [points, riders], release) == ("invalid_manifest", [riders["id"]])
+
+
 def with_span(entry: dict, **members) -> dict:
     """``entry`` with other members of its span; without a member its span is removed."""
     span = {**entry["realisation"]["span"], **members} if members else None
@@ -308,6 +337,11 @@ def test_the_elements_name_one_span_and_stand_in_its_order():
     assert refused([entries[0], entries[5], entries[2], entries[6]]) == ("invalid_manifest", [ids[2]])
     # The order within one revision is not checked, as in a manifest of one revision.
     assert state_of(revisions, [entries[1], entries[0]], older) == state_of(revisions, entries[:2], older)
+    # The first of these two hunks moves the lines of the second one.
+    older, newer = files(x="a b c d e f g h i j k l m n o p"), files(x="a b c d E g h i j k l m n O n p")
+    revisions = revisions_of(older, newer)
+    first, second = manifest_of(revisions)["changes"]
+    assert state_of(revisions, [second, first], older) == newer
 
 
 @pytest.mark.parametrize("span", [
@@ -323,7 +357,8 @@ def test_a_span_of_another_shape_is_a_fault_of_its_element(span):
 
 def test_a_fault_within_one_revision_is_refused_as_in_a_manifest_of_that_revision():
     """A line without a line end inside a file, two ranges in another order after the revision than before it, a range
-    outside the file, a path the revision does not touch, a member no element has, and another source."""
+    outside the file, a path the revision does not touch, a member no element has, and another source. An element
+    written by hand on a line that the revision does not change is no fault, and changes nothing."""
     rows = [f"row {number}\n" for number in range(1, 41)]
     changed = [{5: "five\n", 30: "thirty\n"}.get(number, row) for number, row in enumerate(rows, start=1)] + ["last"]
     revisions = revisions_of(*({"x": "".join(lines).encode()} for lines in (rows, changed)))
@@ -345,6 +380,8 @@ def test_a_fault_within_one_revision_is_refused_as_in_a_manifest_of_that_revisio
             ([entries[0], altered(1, source="folders")], "unsupported_realisation", ids[1:2])):
         assert refusal_of(revisions, enabled, older) == (code, named)
         assert refusal_of(revisions, [with_span(entry) for entry in enabled], older) == (code, named)
+    unchanged = altered(0, old=inside, new=inside)
+    assert state_of(revisions, [unchanged], older) == state_of(revisions, [with_span(unchanged)], older) == older
 
 
 def test_the_first_check_that_fails_gives_the_refusal():
@@ -377,6 +414,21 @@ def test_an_engine_that_returns_a_revision_as_one_before_itself_breaks_the_run_o
     circle = [replace(revisions[0], before="r4"), *revisions[1:]]
     with pytest.raises(RuntimeError, match="returns the revision r4 as one before itself"):
         state_of(circle, entries, STATES[0])
+
+
+def test_a_history_that_is_cut_off_is_no_fault_of_the_manifest():
+    """The engine says so with a usage error, which passes, for elements with a span and without one."""
+    revisions = revisions_of(files(x="a"), files(x="b"))
+    [entry] = manifest_of(revisions)["changes"]
+    error = UsageError("the history of the clone is cut off")
+
+    def cut_off(name: str) -> RevisionFiles:
+        raise error
+
+    for enabled in (entry, with_span(entry)):
+        with pytest.raises(UsageError) as caught:
+            subset_contents([enabled], "git", cut_off, files(x="a").get)
+        assert caught.value is error
 
 
 # --- the comparison of two files, and random histories --------------------------------------------
@@ -669,6 +721,20 @@ def test_long_files_are_compared_as_a_whole_only_for_a_change_that_reaches_throu
     assert len(sizes) >= 34 and len([size for size in sizes if size > 20]) == 4, sizes  # two for each comparison
 
 
+def test_the_comparison_of_long_files_needs_a_few_megabytes():
+    """20,000 lines and the same ones in a random order take 10 MB. They would take 63 MB if every state of the
+    comparison were kept, and 37 MB if the mask of every line were."""
+    lines = [f"{number}\n".encode() for number in range(20_000)]
+    mixed = random.Random(1).sample(lines, len(lines))
+    tracemalloc.start()
+    try:
+        elements_module._Comparison(lines, mixed)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 20_000_000, peak
+
+
 def test_a_file_of_many_lines_is_read_and_released():
     """The lines of a file hold each other in a chain, which must not end the process when it is released."""
     rows = [f"row {number}\n" for number in range(300_000)]
@@ -725,10 +791,14 @@ def test_a_change_left_out_that_another_one_takes_back_is_no_fault():
 
 @pytest.mark.parametrize("blocking, added", [("x", "x/y"), ("x/y", "x")])
 def test_an_added_file_in_the_place_of_a_path_left_out_earlier_is_a_usage_error(blocking, added):
+    """No manifest of the command holds such an element; one written by hand finds its place taken."""
     states = [{blocking: b"1\n"}, {"other": b"1\n"}, {"other": b"1\n", added: b"2\n"}]
     revisions = revisions_of(*states, left_out={"r1": (blocking,)})
     with pytest.raises(UsageError, match=f"adds the file '{added}' in the place of '{blocking}'"):
         manifest_of(revisions)
+    [addition] = split(revisions[1])
+    addition["realisation"]["span"] = {"source": "git", "from": "r0", "to": "r2"}
+    assert refusal_of(revisions, [addition], states[0]) == ("elements_not_applicable", [addition["id"]])
 
 
 def test_an_engine_whose_revisions_do_not_follow_each_other_breaks_the_command_off():

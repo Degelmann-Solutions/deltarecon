@@ -2009,7 +2009,9 @@ def test_the_schema_closes_the_span_of_an_element(name):
 
 def test_a_manifest_of_3_7_alone_may_hold_a_span():
     """A manifest of 3.4 to 3.6 closes the element without ``span``, so the member is refused at its place. One of 3.0
-    to 3.3 leaves the shape open; there the reader refuses the member (``tests/test_elements.py``)."""
+    to 3.3 leaves the shape open; there the reader refuses the member (``tests/test_elements.py``). A type that the
+    engine declares may have a member of that name in every version."""
+    switch = first_change(authored_manifest(), realisation={"type": "engine_switch", "switch": "RC-1", "span": "x"})
     for version, refused in (*((version, False) for version in ("3.0", "3.1", "3.2", "3.3", "3.7")),
                              *((version, True) for version in ("3.4", "3.5", "3.6"))):
         manifest = {**span_example(), "contract_version": version}
@@ -2018,6 +2020,7 @@ def test_a_manifest_of_3_7_alone_may_hold_a_span():
         for change in manifest["changes"]:
             del change["realisation"]["span"]
         assert not list(validator("changes.schema.json").iter_errors(manifest)), version
+        assert not list(validator("changes.schema.json").iter_errors({**switch, "contract_version": version})), version
 
 
 # --- the consistency of the pack ----------------------------------------------------

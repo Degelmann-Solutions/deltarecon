@@ -801,7 +801,7 @@ def test_each_fault_of_an_element_gets_the_refusal_of_a_manifest_of_one_revision
     assert reading == []
 
 
-@pytest.mark.parametrize("version", ["3.0", "3.3", "3.4", "3.5", "3.6"])
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_a_manifest_of_an_earlier_version_holds_no_span(two, reading, tmp_path, version):
     """Up to 3.3 the element keeps the open form, and its reader refuses the member as one that no element has; since
     3.4 the schema closes the element, and it names the place of the member."""
@@ -809,7 +809,7 @@ def test_a_manifest_of_an_earlier_version_holds_no_span(two, reading, tmp_path, 
     manifest = {**of_a_span(repositories, tmp_path / "elements.json", before, later), "contract_version": version}
     enabled = ids_of(manifest, revision, CODE)
     result = run_elements(repositories, tmp_path / "run", before, manifest, enabled)
-    if version in ("3.0", "3.3"):
+    if version not in ("3.4", "3.5", "3.6"):
         assert refusal(result) == ("invalid_manifest", enabled[:1])
         assert "'span'" in result.response["diagnostics"][0]["message"]
         for change in changes_of(manifest, enabled):  # an element without the member runs beside those that have it
@@ -859,6 +859,11 @@ def test_an_added_file_needs_its_place_also_over_several_revisions(tmp_path, rea
 
 def command(repositories: Path, output: Path, revision: str, *options: str, label: str = "N") -> int:
     return main(["elements", "--revision", revision, "--label", label, "--repositories", str(repositories),
+                 "--output", str(output), *options])
+
+
+def span_command(repositories: Path, output: Path, older: str, newer: str, *options: str, label: str = "N") -> int:
+    return main(["elements", "--older", older, "--newer", newer, "--label", label, "--repositories", str(repositories),
                  "--output", str(output), *options])
 
 
@@ -939,24 +944,20 @@ def test_a_shallow_clone_does_not_start_the_command(small, tmp_path, capsys):
 
 
 def test_what_the_caller_names_wrongly_writes_nothing(small, tmp_path, capsys):
-    repositories, _, _, revision = small
+    repositories, _, before, revision = small
     output = tmp_path / "elements.json"
-    for label in ("", "two\nlines"):
-        assert command(repositories, output, revision, label=label) == 2
-        assert "the manifest would violate its schema at base_release" in capsys.readouterr().err
-    assert command(repositories, tmp_path / "absent" / "elements.json", revision) == 2
-    assert "does not exist" in capsys.readouterr().err
-    assert command(repositories, output, revision, "--stage", "other_stage") == 1
-    assert "unsupported_stage" in capsys.readouterr().out
-    assert not output.exists() and not (tmp_path / "absent").exists()
+    for run, *named in ((command, revision), (span_command, before, revision)):
+        for label in ("", "two\nlines"):
+            assert run(repositories, output, *named, label=label) == 2
+            assert "the manifest would violate its schema at base_release" in capsys.readouterr().err
+        assert run(repositories, tmp_path / "absent" / "elements.json", *named) == 2
+        assert "does not exist" in capsys.readouterr().err
+        assert run(repositories, output, *named, "--stage", "other_stage") == 1
+        assert "unsupported_stage" in capsys.readouterr().out
+        assert not output.exists() and not (tmp_path / "absent").exists()
     output.write_bytes(b"mine")
     assert command(repositories, output, revision) == 2
     assert "exists already" in capsys.readouterr().err and output.read_bytes() == b"mine"
-
-
-def span_command(repositories: Path, output: Path, older: str, newer: str) -> int:
-    return main(["elements", "--older", older, "--newer", newer, "--label", "N", "--repositories", str(repositories),
-                 "--output", str(output)])
 
 
 def test_the_command_reads_both_ends_of_a_span_as_names_and_writes_them_in_full(two, tmp_path, capsys):

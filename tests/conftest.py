@@ -1718,6 +1718,7 @@ SELECTIONS = {
     "a file changed and changed back is deleted": ("a b c | a B c | a b c | -", "3", "-"),
     "a file is added in the place of a deleted one": ("a b | - | c d", "2", "refused 2"),
     "a file is deleted and another one added": ("a b | - | c d", "1 2", "c d"),
+    "an added file is deleted": ("- | a b | -", "2", "refused 2"),
     "a file is added and deleted": ("- | a b | -", "1 2", "-"),
     # A block is copied, and a line of the copy is changed: below or above the original, with or without a line of
     # its own above the copy. Without the copy, no line of the original may be changed.
