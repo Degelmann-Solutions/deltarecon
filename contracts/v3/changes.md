@@ -609,14 +609,19 @@ path where there are any. No diagnostic quotes a line of a file. Nothing runs.
 What a selection says:
 
 - **Dependence.** An element may need an earlier one that it does not name as a
-  prerequisite: one that wrote a line it was made on or beside, one that added
-  its file, or one that freed its path. Which ones it needs depends on the rest
-  of the selection, since a change and its reversal can be left out together.
+  prerequisite: one that wrote a line it was made on or beside, one that deleted
+  a line between or beside the lines it was made on, one that added its file, or
+  one that freed its path. Which ones it needs depends on the rest of the
+  selection, since a change and its reversal can be left out together.
 - **Not reproduced.** A selection whose run ends `rejected` counts as not
   reproducing the state it is asked to reproduce. `elements_not_applicable` and
   `unmet_prerequisite` speak of this selection alone, and another one may run.
   `invalid_manifest` speaks of the manifest or of the release of the request,
-  which has to be put right before another selection says anything.
+  which has to be put right before another selection says anything. In two cases
+  both may be right, and another selection may run all the same: an element is
+  enabled together with a change of another type, or an element of the input data
+  is enabled and the release of the request holds other input data than the older
+  state.
 - **Moved files.** A file that is moved is one deleted and one added file. The
   added one is the whole file as the move left it, so it brings every earlier
   change of the old path with it. A selection can thus name the move where an

@@ -134,9 +134,9 @@ A change of the type ``revision_element`` names a part of one commit, see
 their manifest names, are applied to the files of the release of the request before they are written,
 the model point table being that of the input-data commit. Each file an element of one commit touches
 must be, in that release, the file before the commit; no other file is compared. With a span every file
-that an element of the manifest touches must be that of the older commit, but for the model point table
-when no element of it is enabled. ``revision_files`` gives the files of a commit that differ from
-its first parent and have a class, see "History". A path without a class, and one whose mode alone
+that an element of the span touches, enabled or not, must be that of the older commit, but for the model
+point table when no element of it is enabled. ``revision_files`` gives the files of a commit that differ
+from its first parent and have a class, see "History". A path without a class, and one whose mode alone
 changed, is left out.
 
 Model point tables

@@ -155,7 +155,7 @@ the order of the history; each element names both ends in its member ``span``. I
 number of the revisions, those that yield no element, and the revision of each path left out. Any selection of the
 elements runs on the older revision in the same way, and with every element the state is the newer one on the paths
 split. An element may need an earlier one that it does not name as a prerequisite: where the state does not hold the
-lines a hunk was made on, or equal lines leave open whether it does, the run is rejected with
+lines a hunk was made on side by side, or equal lines leave open whether it does, the run is rejected with
 ``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
 line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
 element, one with a revision that cannot be split, and one whose elements together do not give a file of the newer
@@ -933,13 +933,13 @@ def main(argv: list[str] | None = None) -> int:
                                    "revision after the older one up to the newer one, in the order of the history, on "
                                    "the older state. An element of such a manifest may need an earlier one that it does "
                                    "not name as a prerequisite: when the state of a selection does not hold the lines "
-                                   "the element was made on, or leaves open which lines they are, the run is rejected "
-                                   "with elements_not_applicable. A moved file is one deleted and one added file, and "
-                                   "the added one brings the earlier changes of the old path with it. Two revisions are "
-                                   "refused when all elements together are not sure to give the files of the newer one: "
-                                   "the engine leaves out a path before the first or after the last element of that "
-                                   "path, or one in whose place a later revision adds a file, also where only the mode "
-                                   "of the file changed.")
+                                   "the element was made on side by side, or leaves open which lines they are, the run "
+                                   "is rejected with elements_not_applicable. A moved file is one deleted and one added "
+                                   "file, and the added one brings the earlier changes of the old path with it. Two "
+                                   "revisions are refused when all elements together are not sure to give the files of "
+                                   "the newer one: the engine leaves out a path before the first or after the last "
+                                   "element of that path, or one in whose place a later revision adds a file, also "
+                                   "where only the mode of the file changed.")
     splitter.add_argument("--revision", metavar="REVISION",
                           help="the revision to split, a name the engine reads; for the reference model a commit "
                                "of the clone of its repository, named by a full or abbreviated hash, a branch, "

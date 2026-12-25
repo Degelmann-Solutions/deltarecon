@@ -782,7 +782,8 @@ def _check_order(span: dict[str, str], enabled: list[dict], revisions: Iterable[
 
 def _older_files(span: dict[str, str], enabled: list[dict], revisions: Iterable[RevisionFiles],
                  read_base: Callable[[str], bytes | None]) -> dict[str, bytes | None]:
-    """The content of each file of the older state that the span touches, once the base release holds the same ones.
+    """The content of each file of the older state that an element of the span touches, enabled or not, once the base
+    release holds the same ones.
 
     Input data may be another one as long as no element of it is enabled.
     """
