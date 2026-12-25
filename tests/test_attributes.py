@@ -1302,6 +1302,18 @@ def test_model_points_takes_the_record_of_a_target_only_run(world, monkeypatch, 
         assert (world / "target-only" / table).read_bytes() == (world / "whole" / table).read_bytes()
 
 
+@pytest.mark.parametrize("release", ["rel-left", "rel-right"])
+def test_breakdown_rejects_a_comparison_whose_release_the_engine_does_not_find(world, monkeypatch, capsys, release):
+    record = comparison(world, {point: 2 for point in DE})
+    shutil.rmtree(world / release)
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               *STUB_TABLES) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "breakdown: rejected" and out[1].startswith("diagnostic: unknown_reference: "), out
+    assert not (world / "out.json").exists()
+
+
 @pytest.mark.parametrize("edit", ["label", "reference", "left-out", "swapped", "added"])
 def test_a_record_with_other_release_identities_is_rejected(world, monkeypatch, capsys, edit):
     """Reader rule 17: the record of a comparison holds the release identities of the two compared runs, the left

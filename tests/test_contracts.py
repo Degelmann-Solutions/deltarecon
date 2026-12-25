@@ -1149,6 +1149,9 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "every value of a `date` column is the missing value or a calendar date `YYYY-MM-DD` of the years "
                   "0001 to 9999."):
         assert named in section, named
+    left_out = strict_json(SCHEMAS / "run.schema.json")["$defs"]["model_point_tables"]["properties"]["left_out"]
+    assert left_out["description"].endswith(" Since 3.7 no two entries are equal; a document of 3.5 or of 3.6 may hold "
+                                            "an entry twice. A document of 3.4 does not hold the member.")
     profile = " ".join(readme.split("\n### CSV profile\n")[1].split("\n### ")[0].split())
     for named in ("A field is quoted only when it contains a comma, a double quote, or a line break, which is a line "
                   "feed or a carriage return. A double quote inside a quoted field is doubled.",
