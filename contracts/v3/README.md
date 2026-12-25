@@ -295,13 +295,15 @@ The [model point tables](run.md#model-point-tables) and the
   its key column, see also [Deterministic ordering](#deterministic-ordering). A
   key column is no attribute, as before. Up to 3.6 the contract named neither
   the way nor the place of such a column.
-- In a document of 3.7 no two entries of `left_out` are equal. A document of 3.5
-  or of 3.6 may hold an entry twice, as before.
+- The schema refuses two equal entries of `left_out` in a document of 3.7. In a
+  document of 3.5 or of 3.6 it admits them, as before, although `run.md` has
+  asked for one entry per row since 3.5.
 - A quoted field of a model point table may hold a carriage return, which
   belongs to the value, see [CSV profile](#csv-profile). Up to 3.6 the profile
   did not say so; the tool has written such a field in this way since 3.4.
-- A date of a model point table lies in the years 0001 to 9999. Up to 3.6
-  `run.md` named no years; the tool has refused the year 0000 since 3.4.
+- A date of a model point table lies in the years 0001 to 9999, and the
+  Gregorian calendar holds for all of them. Up to 3.6 `run.md` named neither;
+  the tool has read dates in this way since 3.4.
 - A breakdown takes values only from rows that belong to a model point of the
   response of their side. Up to 3.6 `compare.md` said that the rows of further
   model points are not read, which does not hold for a row of a further table

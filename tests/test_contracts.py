@@ -1174,19 +1174,22 @@ def test_the_pack_and_the_readme_say_of_a_rejected_run_that_it_returns_no_result
 
 def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table():
     """The numbers that an engine may give otherwise than its source since 3.7, the second column with the values of a
-    key and its place, the years of a date, the entries of ``left_out`` in a document of 3.7, a carriage return in a
-    value; and beside them what they leave as it was: the reader grammar, every other value, and a key column."""
+    key and its place, which no command checks, the calendar and the years of a date, the entries of ``left_out`` in a
+    document of 3.7, a carriage return in a value; and beside them what they leave as it was: the reader grammar, every
+    other value, and a key column."""
     run_text, readme = (PACK / "run.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
     section = " ".join(run_text.split("\n## Model point tables\n")[1].split("\n## ")[0].split())
     for named in ("| `number` | A decimal number under the reader grammar of the [number "
                   "format](README.md#number-format). Two values are compared by their decimal values, so `30` and "
                   "`30.0` are the same value; the text stands as the engine gives it. |",
-                  "| `date` | A calendar date of the years 0001 to 9999, written `YYYY-MM-DD`. |",
+                  "| `date` | A date of the Gregorian calendar, which holds here for all years from 0001 to 9999, "
+                  "written `YYYY-MM-DD`. |",
                   "| `key` | Text that names a row or links rows. A key column is never an attribute. |",
                   "Since a key column is no attribute, a comparison is not broken down by it. The way to break one "
                   "down by the values of a key is a second column that the engine gives: a `category` that holds these "
                   "values once more. It has a name of its own, and every row holds the same text in both columns. "
-                  "Since 3.7 it stands directly behind its key column.",
+                  "Since 3.7 it stands directly behind its key column. A document does not mark such a column, so no "
+                  "command of the tool checks its place or its texts.",
                   "The header is the column names, in the order of `columns`; each further row has one field per "
                   "column.",
                   "Every value is text as it stands in the source the engine reads. Where the source holds a "
@@ -1199,15 +1202,14 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "The columns stand in the order of the source, but in the first table the model point id column "
                   "stands first, and a second column with the values of a key stands directly behind its key column. "
                   "The rows stand in the order of the source, without those the writer leaves out.",
-                  "whose `rules` are one of the three lists above, and which has no further member; in a document of "
-                  "3.7 no two entries of `left_out` are equal, while a document of 3.5 or of 3.6 may hold an entry "
-                  "twice.",
+                  "whose `rules` are one of the three lists above, and which has no further member; two equal entries "
+                  "of `left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of 3.6.",
                   "every value of a `date` column is the missing value or a calendar date `YYYY-MM-DD` of the years "
                   "0001 to 9999."):
         assert named in section, named
     left_out = strict_json(SCHEMAS / "run.schema.json")["$defs"]["model_point_tables"]["properties"]["left_out"]
-    assert left_out["description"].endswith(" Since 3.7 no two entries are equal; a document of 3.5 or of 3.6 may hold "
-                                            "an entry twice. A document of 3.4 does not hold the member.")
+    assert left_out["description"].endswith(" Since 3.7 the schema refuses two equal entries; in a document of 3.5 or "
+                                            "of 3.6 it admits them. A document of 3.4 does not hold the member.")
     profile = " ".join(readme.split("\n### CSV profile\n")[1].split("\n### ")[0].split())
     for named in ("A field is quoted only when it contains a comma, a double quote, or a line break, which is a line "
                   "feed or a carriage return. A double quote inside a quoted field is doubled.",
@@ -1293,13 +1295,13 @@ def test_readme_states_the_changes_from_3_6():
                   "`category` that holds these values once more, directly behind its key column, see also "
                   "[Deterministic ordering](#deterministic-ordering). A key column is no attribute, as before. Up to "
                   "3.6 the contract named neither the way nor the place of such a column.",
-                  "In a document of 3.7 no two entries of `left_out` are equal. A document of 3.5 or of 3.6 may hold "
-                  "an entry twice, as before.",
+                  "The schema refuses two equal entries of `left_out` in a document of 3.7. In a document of 3.5 or of "
+                  "3.6 it admits them, as before, although `run.md` has asked for one entry per row since 3.5.",
                   "A quoted field of a model point table may hold a carriage return, which belongs to the value, see "
                   "[CSV profile](#csv-profile). Up to 3.6 the profile did not say so; the tool has written such a "
                   "field in this way since 3.4.",
-                  "A date of a model point table lies in the years 0001 to 9999. Up to 3.6 `run.md` named no years; "
-                  "the tool has refused the year 0000 since 3.4.",
+                  "A date of a model point table lies in the years 0001 to 9999, and the Gregorian calendar holds for "
+                  "all of them. Up to 3.6 `run.md` named neither; the tool has read dates in this way since 3.4.",
                   "A breakdown takes values only from rows that belong to a model point of the response of their side. "
                   "Up to 3.6 `compare.md` said that the rows of further model points are not read, which does not hold "
                   "for a row of a further table that one of them shares with a model point of the response. The "
@@ -1552,7 +1554,8 @@ TABLES_SHAPES = {
     "left-out-with-an-empty-id": (lambda: left_out_example(model_point_id=""), False),
     "left-out-with-a-control-character": (lambda: left_out_example(model_point_id="9\x079"), True),
     "left-out-with-a-further-member": (lambda: left_out_example(value="1,5"), False),
-    # Since 3.7 no two entries are equal; two that differ in one member are not, also when they name one row.
+    # Since 3.7 the schema refuses two equal entries; two that differ in one member are not equal, also when they name
+    # one row.
     "left-out-twice-under-3.5": (lambda: left_out_twice("3.5"), True),
     "left-out-twice-under-3.6": (lambda: left_out_twice("3.6"), True),
     "left-out-twice-under-3.7": (lambda: left_out_twice("3.7"), False),

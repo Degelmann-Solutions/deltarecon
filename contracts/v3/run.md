@@ -532,7 +532,7 @@ A column has one of four kinds:
 |---|---|
 | `category` | Text. Two values are the same when their texts are equal, code point by code point. |
 | `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as the engine gives it. |
-| `date` | A calendar date of the years 0001 to 9999, written `YYYY-MM-DD`. |
+| `date` | A date of the Gregorian calendar, which holds here for all years from 0001 to 9999, written `YYYY-MM-DD`. |
 | `key` | Text that names a row or links rows. A key column is never an attribute. |
 
 Every column that is not a key is an attribute of the model points. Which kind
@@ -543,7 +543,8 @@ Since a key column is no attribute, a comparison is not broken down by it. The
 way to break one down by the values of a key is a second column that the engine
 gives: a `category` that holds these values once more. It has a name of its own,
 and every row holds the same text in both columns. Since 3.7 it stands directly
-behind its key column.
+behind its key column. A document does not mark such a column, so no command of
+the tool checks its place or its texts.
 
 The file of a table follows the [CSV profile](README.md#csv-profile) with one
 exception: a field may be empty. An empty field is the missing value, which is
@@ -601,9 +602,9 @@ Schema assertions: all members above but `response`, `left_out`, and the
 column; a name is a lower-case identifier; a kind is one of the four; `links`
 names no column twice; `left_out` holds at least one entry, whose `table` is a
 lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
-of the three lists above, and which has no further member; in a document of 3.7
-no two entries of `left_out` are equal, while a document of 3.5 or of 3.6 may
-hold an entry twice.
+of the three lists above, and which has no further member; two equal entries of
+`left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of
+3.6.
 
 Reader rules:
 

@@ -267,8 +267,9 @@ class TableColumn:
     # ``category``, ``number``, ``date``, or ``key``. A key column is never an attribute; the other
     # three are attributes of the model points. An engine that wants a comparison broken down by the
     # values of a key gives them once more in a second column: a ``category`` under a name of its own,
-    # directly behind the key column, with the text of the key in every row. Which kind a column has is
-    # the engine's statement per table, fixed when its adapter is built.
+    # directly behind the key column, with the text of the key in every row. Nothing marks such a column,
+    # so no command checks its place or its texts. Which kind a column has is the engine's statement per
+    # table, fixed when its adapter is built.
     kind: str
 
 
@@ -289,9 +290,9 @@ class ModelPointTable:
     The engine gives every row the source holds, also one that breaks reader rule 21 or 22 of
     ``contracts/v3/run.md``. Three things hold only for the rows that belong to a model point of the
     run whose state is read: each id stands once, a number is text under the reader grammar of the
-    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD`` in the years 0001 to
-    9999. The core refuses a table in which such a row breaks one of them. It leaves out every other row
-    that does, and a row of the first table without a model point id
+    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD`` of the Gregorian
+    calendar in the years 0001 to 9999. The core refuses a table in which such a row breaks one of them. It
+    leaves out every other row that does, and a row of the first table without a model point id
     (:func:`degelmann.deltarecon.attributes.check_tables`).
     """
 

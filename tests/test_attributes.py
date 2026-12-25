@@ -26,9 +26,9 @@ share; and that the examples of the pack, the element manifest included, are wha
 For the rules that contract 3.7 settles: a number that an engine gives in the reader grammar instead of its text in
 the source; a second column with the values of a key, which a breakdown names and sums by, while the key column is
 refused, also with its table; a carriage return in a value and a column name that holds a dot, with the bytes that the
-commit before wrote; the line that names the second reading of such a name; the years of a date; every number that
-the reader grammar admits by its decimal value, whatever the size of its exponent; and the rows of points outside the
-run, which give a breakdown no value.
+commit before wrote; the line that names the second reading of such a name; the calendar and the years of a date;
+every number that the reader grammar admits by its decimal value, whatever the size of its exponent; and the rows of
+points outside the run, which give a breakdown no value.
 """
 from __future__ import annotations
 
@@ -1573,10 +1573,13 @@ def test_a_carriage_return_in_a_value_is_written_as_under_3_6(world, monkeypatch
 @pytest.mark.parametrize("day, location_csv", [
     ("0001-01-01", "9bb1f0e285e5c40653c7491a006a0b1862ceed8c8b7e1f8857a407c1fbcc510e"),
     ("9999-12-31", "2f29f5dd5d118c47a2c2cda6385715145df62de1bf9718c6f50803dc9455323e"),
-    ("0000-01-01", None), ("0000-12-31", None), ("10000-01-01", None)])
-def test_a_date_lies_in_the_years_0001_to_9999(world, monkeypatch, capsys, day, location_csv):
-    """The first and the last day are taken, with the bytes pinned on ``bd45e31`` on 2026-12-25; the year 0000 and a
-    year of five digits end both commands as before."""
+    ("1582-10-10", "095f526a08bc25d6d0ecd77f1e0d0cc891b38c11e9937409415d7d5eecc46c4a"),
+    ("0000-01-01", None), ("0000-12-31", None), ("10000-01-01", None), ("1500-02-29", None)])
+def test_a_date_is_one_of_the_gregorian_calendar_in_the_years_0001_to_9999(world, monkeypatch, capsys, day,
+                                                                           location_csv):
+    """The first and the last day are taken, and so is a day of the ten that were left out when the Gregorian calendar
+    followed the Julian one, with the bytes pinned on ``bd45e31`` on 2026-12-25. The year 0000, a year of five digits,
+    and a leap day that the Julian calendar alone has end both commands as before."""
     record = comparison(world, {point: 2 for point in DE})
     tables_given(monkeypatch, location=lambda rows: with_value(rows, 4, 8, day))
     for command in BOTH:

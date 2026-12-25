@@ -20,10 +20,10 @@ id of the response; a further table names one or more links, each once, and each
 of the first table. These rules hold for every row. Two more hold for the rows of the run's points only,
 which are the rows of the first table whose id the response names and the rows of a further table that
 belong to such a point: each id stands once (reader rule 21 of the run contract), and a number is decimal
-text under the reader grammar of the number format and a date ``YYYY-MM-DD`` in the years 0001 to 9999
-(reader rule 22). An engine may give a number in that grammar instead of its text in the source (contract
-3.7); nothing here compares the two. A fault is the engine's and a usage error that names the table, the
-column, and the model point; nothing is written.
+text under the reader grammar of the number format and a date ``YYYY-MM-DD`` of the Gregorian calendar in the
+years 0001 to 9999 (reader rule 22). An engine may give a number in that grammar instead of its text in the
+source (contract 3.7); nothing here compares the two. A fault is the engine's and a usage error that names the
+table, the column, and the model point; nothing is written.
 Every other row that breaks one of these two rules is left out: each row of an id that the first table
 repeats, a row of the first table without an id, and a row with an unreadable number or date. So a fault
 under reader rule 21 or 22 stops neither procedure in a row that belongs only to points a subset run leaves
