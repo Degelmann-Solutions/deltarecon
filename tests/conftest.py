@@ -1679,13 +1679,21 @@ SELECTIONS = {
         "a m x x x b | A m x x x b | A m x x b", "2", "a m x x b"),
     # Two equal blocks. The history tells which of them is left, and a search for the text would find the other one.
     # When they change places, one step after the other, until the file is what it was, a change applies where it was
-    # made; when another line has changed as well, the history and the file as a whole name different blocks.
+    # made; when another line has changed as well, the history and the file as a whole name different blocks, also where
+    # the file as a whole leaves open which of two others it is. The files are compared as they stand before a revision:
+    # in the last case every comparison would name the other block without the line that the revision deletes.
     "the first of two equal blocks is deleted, then the line between, and the other one is changed": (
         "p q r y p q r z | y p q r z | p q r z | p Q r z", "3", "p q r y p Q r z"),
     "two equal blocks change places until the file is the same again": (
         "p q r y p q r | y p q r | p q r y | p q r y p q r | p Q r y p q r", "4", "p Q r y p q r"),
     "two equal blocks change places while another line changes": (
         "p q r y p q r a b | y p q r a b | p q r y a b | p q r y p q r a B | p Q r y p q r a B", "4", "refused 4"),
+    "the last of three equal blocks changes places and stands where the file has one of the two others": (
+        "p q p q y z w p q | y p q | p q y | p q y z w p q p q | p x q y z w p q p q", "4", "refused 4"),
+    "the last of two equal blocks is changed together with a line far above it": (
+        "p q r a b c d e f g h k l m n o s t u p q r z | k l m n o s t u p q r z | "
+        "k l m n o s t u p q r a b c d e f g h z | k m n o s t u p Q r a b c d e f g h z",
+        "3 3:2", "p q r a b c d e f g h k m n o s t u p Q r z"),
     # The older file holds ``a b c`` in the upper block, a later one in the lower block, which then becomes like the
     # other one. That change applies where the state holds ``a b c``. The file is then again the one of the history,
     # so that the next change applies where it was made; when another line has changed as well, it does not fit.

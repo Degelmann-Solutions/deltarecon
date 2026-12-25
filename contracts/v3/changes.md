@@ -557,12 +557,15 @@ An enabled element **fits** under these conditions:
   leaves between the first and the last compared line take the place of those
   that stood there. Every other line of the state stays as it is, also a line of
   context that a change left out has altered.
-- A hunk does not fit either when the history and the two files name different
-  places. Equal blocks can change places over several changes left out, none of
-  which leaves a doubt by itself. The place is open when every shortest
+- A hunk does not fit either when the place of one of its compared lines is
+  open. Equal blocks can change places over several changes left out, none of
+  which leaves a doubt by itself, until the history and the two files as a whole
+  name different places. The place of a line is open when every shortest
   comparison of the file of the state with the file of the history, both as they
-  stand before the revision, pairs a compared line of the one file with another
-  line of the other.
+  stand before the revision, pairs the line, in one of the two files, with
+  another line of the other file. It need not be the same line each time: the
+  comparisons may leave open which of several equal lines it is, as long as none
+  of them pairs the line with itself.
 - An element that stands for a whole file fits when the file of the state is the
   file before the revision, byte for byte, or when there is none on either side.
   Both files are then the file after the revision, line for line.

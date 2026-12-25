@@ -48,16 +48,17 @@ revisions" of ``contracts/v3/changes.md`` states the rule; here it is applied li
 - A hunk fits when the state holds its compared lines side by side: from the last unchanged line above its
   first change to the first unchanged line below its last one, where the start and the end of the file count
   as lines. Else the elements are refused with ``elements_not_applicable``, and no other place is looked for.
-- Two equal blocks can change places in several steps, each of which leaves no doubt. Where the history then
-  leads a compared line to one of them and the comparison of the two files as a whole to the other, the hunk
-  does not fit either.
+- Equal blocks can change places in several steps, each of which leaves no doubt. Where the history then leads a
+  compared line to one of them and every shortest comparison of the two files as a whole to another one, be it a
+  different one each time, the hunk does not fit either (:class:`_Places`).
 """
 from __future__ import annotations
 
 import io
 import re
+from collections import Counter
 from difflib import SequenceMatcher
-from functools import lru_cache
+from functools import cached_property, lru_cache, reduce
 from itertools import accumulate, islice, pairwise
 from math import isqrt
 from typing import Callable, Iterable, Iterator, NamedTuple
@@ -459,14 +460,12 @@ def subset_contents(enabled: list[dict], source: str, files_of: Callable[[str], 
 # --- the comparison of two files ------------------------------------------------------
 
 
-def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> set[tuple[int, int]]:
-    """The pairs of one shortest comparison of ``rows`` with ``columns``: of the one that, read from the end, leaves
-    out a line of ``columns`` before a line of ``rows`` wherever the two are open.
+def _by_rows(columns: list[bytes]) -> tuple[int, Callable[[int, bytes], int]]:
+    """The comparison of some rows with ``columns``, one row after the other: the state before the first row, and the
+    function that gives the state after one more.
 
     The bit ``j`` of a state is 0 where the longest common part of the rows so far and the columns up to ``j``
-    is longer than without the column ``j`` (the bit-parallel form of the usual table). Every ``step``-th state is
-    kept and those between are worked out a second time, so a large file whose lines are sorted anew needs a few
-    megabytes and not the square of its lines.
+    is longer than without the column ``j`` (the bit-parallel form of the usual table).
     """
     places: dict[bytes, list[int]] = {}
     for j, line in enumerate(columns):
@@ -475,15 +474,32 @@ def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> set[tuple[int, int]
 
     @lru_cache(maxsize=1024)
     def mask(line: bytes) -> int:
-        return sum(1 << j for j in places[line])
+        return sum(1 << j for j in places.get(line, ()))
 
     def grown(state: int, line: bytes) -> int:
         same = state & mask(line)
         return (state + same | state - same) & full
 
+    return full, grown
+
+
+def _shared(rows: list[bytes], columns: list[bytes]) -> int:
+    """How many lines a shortest comparison of ``rows`` with ``columns`` pairs."""
+    full, grown = _by_rows(columns)
+    return (full ^ reduce(grown, rows, full)).bit_count()
+
+
+def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> Iterator[tuple[int, int]]:
+    """The pairs of one shortest comparison of ``rows`` with ``columns``: of the one that, read from the end, leaves
+    out a line of ``columns`` before a line of ``rows`` wherever the two are open.
+
+    Every ``step``-th state is kept and those between are worked out a second time, so a large file whose lines are
+    sorted anew needs a few megabytes and not the square of its lines.
+    """
+    full, grown = _by_rows(columns)
     step = isqrt(len(rows)) + 1
     kept = list(islice(accumulate(rows, grown, initial=full), 0, None, step))
-    pairs, j = set(), len(columns)
+    j = len(columns)
     for number in reversed(range(len(kept))):
         first = number * step
         states = list(accumulate(rows[first:first + step], grown, initial=kept[number]))
@@ -491,16 +507,16 @@ def _outer_pairs(rows: list[bytes], columns: list[bytes]) -> set[tuple[int, int]
             j = (~states[i - first] & (1 << j) - 1).bit_length()  # without the columns the common part does not need
             if j and rows[i - 1] == columns[j - 1]:
                 j -= 1
-                pairs.add((i - 1, j))
-    return pairs
+                yield i - 1, j
 
 
 class _Comparison:
     """The shortest comparisons of two files: those that remove and add the fewest lines, so they pair the most.
 
-    ``unchanged`` are the lines that the change from ``before`` to ``after`` leaves unchanged, each by its number in
-    both, in their order: those that every shortest comparison pairs. The comparisons are paths through one grid that
-    lie between two outer ones, and what both outer paths pair, every path pairs.
+    They are paths through one grid that lie between two outer ones. ``outer`` are these two, each as its pairs of a
+    line of ``before`` and one of ``after``, by their numbers. ``unchanged`` are the lines that the change from the
+    one file to the other leaves unchanged, in their order: those that every shortest comparison pairs. What both
+    outer ones pair, every one pairs.
     """
 
     def __init__(self, before: list[bytes], after: list[bytes]):
@@ -509,10 +525,34 @@ class _Comparison:
         rows, columns = ([number for number, line in enumerate(lines) if line in common] for lines in (before, after))
         old, new = [before[number] for number in rows], [after[number] for number in columns]
         if old == new:
-            self.unchanged = list(zip(rows, columns))
+            self.outer = (set(zip(rows, columns)),) * 2
         else:
-            pairs = _outer_pairs(old, new) & {(i, j) for j, i in _outer_pairs(new, old)}
-            self.unchanged = [(rows[i], columns[j]) for i, j in sorted(pairs)]
+            self.outer = ({(rows[i], columns[j]) for i, j in _outer_pairs(old, new)},
+                          {(rows[i], columns[j]) for j, i in _outer_pairs(new, old)})
+        self.unchanged = sorted(self.outer[0] & self.outer[1])
+
+    @cached_property
+    def paired(self) -> tuple[set[int], set[int]]:
+        """The lines of ``before`` and those of ``after`` that both outer comparisons pair, with whatever line."""
+        return tuple(set.intersection(*({pair[side] for pair in pairs} for pairs in self.outer)) for side in (0, 1))
+
+    def pairs_elsewhere(self, i: int, j: int) -> bool:
+        """Whether every shortest comparison pairs the line ``i`` of ``before`` with another line than the equal line
+        ``j`` of ``after``, or every one pairs the line ``j`` with another line than the line ``i``. It need not be the
+        same line each time.
+
+        The outer comparisons settle it when one of them pairs the two, or when each of the two lines is left out by
+        one of them. Otherwise one between them may still pair the two or leave a line out: it does when as many lines
+        can be paired in this way.
+        """
+        rows, columns = self.paired
+        if any((i, j) in pairs for pairs in self.outer) or i not in rows and j not in columns:
+            return False
+        before, after, most = self.before, self.after, len(self.outer[0])
+        if _shared(before[:i], after[:j]) + 1 + _shared(before[i + 1:], after[j + 1:]) == most:
+            return False
+        return (i in rows and _shared(before[:i] + before[i + 1:], after) < most
+                or j in columns and _shared(before, after[:j] + after[j + 1:]) < most)
 
 
 def _difference(before: list[bytes], after: list[bytes]) -> tuple[int, int, list[bytes]]:
@@ -575,12 +615,46 @@ def _compare(lines: list[_Line], start: int, count: int, new: list[bytes]) -> tu
         width *= 2
 
 
+class _Places:
+    """The places of the lines before a revision, in the file of the state and in that of the history, each with its
+    start and its end: which of them are open."""
+
+    def __init__(self, state: list[_Line], history: list[_Line]):
+        self.state = state
+        numbers = {line: number for number, line in enumerate(state)}
+        self.numbers = {line: (numbers[line], number) for number, line in enumerate(history) if line in numbers}
+        before, after = _texts(state), _texts(history)
+        self.times = Counter(before + after)
+        self.difference = _difference(before, after)
+
+    @cached_property
+    def comparison(self) -> tuple[int, _Comparison]:
+        return _compare(self.state, *self.difference)
+
+    def is_open(self, line: _Line) -> bool:
+        """Whether every shortest comparison of the two files pairs the line, in one of them, with another line of the
+        other file. It need not be the same line each time.
+
+        Most lines need no comparison. A line that a hunk of the revision has put in stands in neither file. A text
+        that stands once in each file is paired with itself or not at all. A line above every difference or below
+        every one, at the same place in both files, is paired with itself by one of the comparisons.
+        """
+        if line not in self.numbers or self.times[line.text] == 2:
+            return False
+        (old, new), (start, count, lines) = self.numbers[line], self.difference
+        if old == new < start or old - count == new - len(lines) >= start:
+            return False
+        top, comparison = self.comparison
+        if min(old, new) < top or old - top >= len(comparison.before) or new - top >= len(comparison.after):
+            return True  # a line outside the window is always paired with the one at its place, which is another one
+        return comparison.pairs_elsewhere(old - top, new - top)
+
+
 class _StateFile:
     """A file as the history holds it after one change after the other, and as the state holds it beside.
 
     ``lines`` is the file of the history with its start and its end. The state is the chain that ``next`` leads
     through, from the start to the end, which is its own ``next``; it is no chain when the state holds no such file.
-    ``open`` are the lines that a revision may not take for compared ones, see :meth:`compare`.
     """
 
     def __init__(self, content: bytes | None):
@@ -589,7 +663,6 @@ class _StateFile:
     def hold(self, content: bytes | None) -> None:
         """The history and the state both hold the file ``content``, or no such file."""
         self.lines = [_Line(text) for text in _framed(content)]
-        self.open: set[_Line] = set()
         if content is not None:
             _join(self.lines)
             self.lines[-1].next = self.lines[-1]
@@ -638,19 +711,11 @@ class _StateFile:
                     lines[above + 1:below] = between
         self.lines = lines
 
-    def compare(self) -> None:
-        """Find the lines whose place is open, before the hunks of a revision are put in: those that every shortest
-        comparison of the file of the state with that of the history pairs with another line than the history does.
-        """
-        state = self.state
-        pairs = _Comparison(_texts(state), _texts(self.lines)).unchanged
-        self.open = {line for old, new in pairs if state[old] is not self.lines[new]
-                     for line in (state[old], self.lines[new])}
-
-    def put(self, start: int, count: int, new: list[bytes]) -> bool:
+    def put(self, start: int, count: int, new: list[bytes], places: _Places) -> bool:
         """Put the lines ``new`` in the place of ``count`` lines of the history, the first of which has the number
         ``start``, in the history and in the state. ``False``, and nothing is changed, when the state does not hold
-        the compared lines side by side or when the place of one of them is open.
+        the compared lines side by side or when the place of one of them is open. ``places`` are those before the
+        revision.
         """
         top, comparison = _compare(self.lines, start, count, new)
         gaps = [(above, below) for above, below in pairwise(comparison.unchanged)
@@ -661,7 +726,7 @@ class _StateFile:
         compared = self.lines[top + old_above:top + old_below + 1]
         if any(line.next is not following for line, following in pairwise(compared)):
             return False
-        if self.open.intersection(compared):
+        if any(map(places.is_open, compared)):
             return False
         lines = [_Line(text) for text in comparison.after[new_above + 1:new_below]]
         _join([compared[0], *lines, compared[-1]])
@@ -752,13 +817,13 @@ def _apply(revision: str, file: ChangedFile, changes: list[dict], state_file: _S
         state_file.hold(file.after)
         return
     after, shift = _lines(file.after), 0
-    places = [(*(_read_range(change["realisation"][member]) for member in RANGES), change) for change in changes]
-    places.sort(key=lambda place: place[:2])
+    hunks = [(*(_read_range(change["realisation"][member]) for member in RANGES), change) for change in changes]
+    hunks.sort(key=lambda hunk: hunk[:2])
     if state_file.content is None:
-        raise _misfit(places[0][2], f"there is no file {file.path!r}, of which the revision {revision} changes lines.")
-    state_file.compare()
-    for old, new, change in places:
-        if not state_file.put(old.start + shift, old.count, new.of(after)):
+        raise _misfit(hunks[0][2], f"there is no file {file.path!r}, of which the revision {revision} changes lines.")
+    places = _Places(state_file.state, state_file.lines)
+    for old, new, change in hunks:
+        if not state_file.put(old.start + shift, old.count, new.of(after), places):
             raise _misfit(change, f"in the file {file.path!r} it changed a line that the revision {revision} changes, "
                           "or one beside it, or equal lines leave open whether it did.")
         shift += new.count - old.count

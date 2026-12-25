@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import random
+from collections import Counter
 from dataclasses import replace
 from functools import lru_cache
 from itertools import combinations, compress, count, pairwise, product
@@ -381,29 +382,50 @@ def test_an_engine_that_returns_a_revision_as_one_before_itself_breaks_the_run_o
 
 
 @lru_cache(maxsize=4096)
-def in_every_shortest_comparison(before: tuple, after: tuple) -> list[tuple[int, int]]:
-    """The pairs of equal lines that every shortest comparison of two files holds, from an enumeration of them all. A
-    shortest comparison removes and adds the fewest lines, so it pairs the most."""
+def partners(before: tuple, after: tuple) -> tuple[list[set], list[set]]:
+    """For each line of two files the numbers of the lines that the shortest comparisons pair it with in the other
+    file, and ``None`` where one of them leaves the line out; from a walk through them all. A shortest comparison
+    removes and adds the fewest lines, so it pairs the most."""
     @lru_cache(maxsize=None)
     def most(i: int, j: int) -> int:
         if i == len(before) or j == len(after):
             return 0
         return max(most(i + 1, j), most(i, j + 1), 1 + most(i + 1, j + 1) if before[i] == after[j] else 0)
 
-    @lru_cache(maxsize=None)
-    def shared(i: int, j: int) -> frozenset:
-        """What the shortest comparisons of the lines from ``i`` and from ``j`` on have in common."""
-        if i == len(before) or j == len(after):
-            return frozenset()
-        ways = [shared(*step) for step in ((i + 1, j), (i, j + 1)) if most(*step) == most(i, j)]
-        if before[i] == after[j] and 1 + most(i + 1, j + 1) == most(i, j):
-            ways.append(shared(i + 1, j + 1) | {(i, j)})
-        return frozenset.intersection(*ways)
+    of_before, of_after = [set() for _ in before], [set() for _ in after]
+    places, seen = [(0, 0)], {(0, 0)}
+    for i, j in places:  # where a shortest comparison comes to, and every step that one can take from there
+        steps = []
+        if i < len(before) and most(i + 1, j) == most(i, j):
+            of_before[i].add(None)
+            steps.append((i + 1, j))
+        if j < len(after) and most(i, j + 1) == most(i, j):
+            of_after[j].add(None)
+            steps.append((i, j + 1))
+        if i < len(before) and j < len(after) and before[i] == after[j] and 1 + most(i + 1, j + 1) == most(i, j):
+            of_before[i].add(j)
+            of_after[j].add(i)
+            steps.append((i + 1, j + 1))
+        places += [step for step in steps if step not in seen]
+        seen.update(steps)
+    return of_before, of_after
 
-    return sorted(shared(0, 0))
+
+def in_every_shortest_comparison(before: tuple, after: tuple) -> list[tuple[int, int]]:
+    """The pairs of equal lines that every shortest comparison of two files holds."""
+    of_before, _ = partners(before, after)
+    return [(i, *others) for i, others in enumerate(of_before) if len(others) == 1 and None not in others]
 
 
-def test_an_unchanged_line_is_one_that_every_shortest_comparison_pairs():
+def is_always_paired_elsewhere(before: tuple, after: tuple, i: int, j: int) -> bool:
+    """Whether every shortest comparison of two files pairs the line ``i`` of the first one with another line than
+    ``j``, or every one pairs the line ``j`` of the second one with another line than ``i``. It may be another one
+    each time."""
+    of_before, of_after = partners(before, after)
+    return of_before[i].isdisjoint({j, None}) or of_after[j].isdisjoint({i, None})
+
+
+def pairs_of_files() -> list[tuple[tuple, tuple]]:
     """Every pair of files of up to four lines with three texts, and longer ones with few texts."""
     small = [tuple(lines) for size in range(5) for lines in product((b"a", b"b", b"c"), repeat=size)]
     generator = random.Random(7)
@@ -411,9 +433,30 @@ def test_an_unchanged_line_is_one_that_every_shortest_comparison_pairs():
                + (b"a",) * generator.randrange(3))
               for before in (tuple(generator.choices((b"a", b"b", b"c", b"d"), k=generator.randrange(8, 24)))
                              for _ in range(300))]
-    for before, after in (*product(small, small), *longer):
+    return [*product(small, small), *longer]
+
+
+def test_an_unchanged_line_is_one_that_every_shortest_comparison_pairs():
+    for before, after in pairs_of_files():
         unchanged = elements_module._Comparison(list(before), list(after)).unchanged
         assert unchanged == in_every_shortest_comparison(before, after)
+
+
+def test_the_place_of_a_line_is_open_when_every_shortest_comparison_pairs_it_with_another_one():
+    """Each line of the one file as the same line as each equal one of the other, among them lines that the
+    comparisons pair with different ones."""
+    found = Counter()
+    for before, after in pairs_of_files():
+        before, after = ((b"", *lines, b"") for lines in (before, after))
+        of_before, of_after = partners(before, after)
+        state, history = ([elements_module._Line(line) for line in lines] for lines in (before, after))
+        for i, j in product(range(1, len(before) - 1), range(1, len(after) - 1)):
+            if before[i] == after[j]:
+                places = elements_module._Places(state, [*history[:j], state[i], *history[j + 1:]])
+                expected = is_always_paired_elsewhere(before, after, i, j)
+                assert places.is_open(state[i]) == expected, (before, after, i, j)
+                found[expected, len(of_before[i]) > 1 and len(of_after[j]) > 1] += 1
+    assert min(found[case] for case in product((False, True), repeat=2)) > 100, found
 
 
 START, END = (-1, "start"), (-2, "end")
@@ -431,20 +474,23 @@ def by_the_terms(texts: list[list[str]], hunks: list[list[tuple]], chosen, given
     state = [START, *((next(fresh), text) for text in texts[0]), END]
     history = list(state)
 
-    def compared_with(lines: list[str], file: list[tuple] | None = None) -> list[tuple[int, int]]:
-        return in_every_shortest_comparison(tuple(text for _, text in file or history), tuple(lines))
+    def words(file: list[tuple]) -> tuple[str, ...]:
+        return tuple(text for _, text in file)
+
+    def compared_with(lines: list[str]) -> list[tuple[int, int]]:
+        return in_every_shortest_comparison(words(history), tuple(lines))
 
     for revision, own in enumerate(hunks, start=1):
         shift = 0
-        # The two files as a whole may name another line for one of the history: then its place is open.
-        doubtful = [line for old, new in compared_with([text for _, text in history], state)
-                    for line in (state[old], history[new]) if state[old] != history[new]]
+        # The two files as a whole may name another line for one that both hold: then its place is open.
+        doubtful = [line for number, line in enumerate(history) if line in state and is_always_paired_elsewhere(
+            words(state), words(history), state.index(line), number)]
         for number, (start, taken, new) in enumerate(own, start=1):
             if (revision, number) not in chosen:
                 continue
             place = start + shift
             shift += len(new) - taken
-            lines = [text for _, text in history]
+            lines = [*words(history)]
             lines[place:place + taken] = new
             unchanged = compared_with(lines)
             changes = [(above, below) for above, below in pairwise(unchanged)
@@ -461,14 +507,14 @@ def by_the_terms(texts: list[list[str]], hunks: list[list[tuple]], chosen, given
         after = ["start", *texts[revision], "end"]
         kept = {new: history[old] for old, new in compared_with(after)}
         history = [kept.get(number, (next(fresh), text)) for number, text in enumerate(after)]
-        if given_back and [text for _, text in state] == after:
+        if given_back and [*words(state)] == after:
             history = list(state)
         elif given_back:
             for above, below in pairwise([number for number, line in enumerate(history) if line in state]):
                 between = state[state.index(history[above]) + 1:state.index(history[below])]
-                if [text for _, text in between] == after[above + 1:below]:
+                if [*words(between)] == after[above + 1:below]:
                     history[above + 1:below] = between
-    return [text for _, text in state[1:-1]]
+    return [*words(state[1:-1])]
 
 
 def by_the_author(older: list[tuple], edits: list[list[tuple]], chosen) -> list[str] | None:
@@ -597,8 +643,7 @@ def test_many_changes_of_a_long_file_are_put_together_line_by_line():
 def test_long_files_are_compared_as_a_whole_only_for_a_change_that_reaches_through_them(monkeypatch):
     """The time of a comparison grows with the square of its lines. Fifteen changes left out put a blank line beside
     another one, and one moves a row to the end. Of the five later changes, all enabled, each stands between lines
-    that the file holds once. The row that moves takes a comparison of many lines, and each later revision one of the
-    file of the state with that of the history."""
+    that the file holds once. Only the row that moves takes a comparison of many lines."""
     sizes, outer_pairs = [], elements_module._outer_pairs
 
     def watched(rows, columns):
@@ -619,7 +664,7 @@ def test_long_files_are_compared_as_a_whole_only_for_a_change_that_reaches_throu
     monkeypatch.setattr(elements_module, "_outer_pairs", watched)
     expected = "".join(changed.get(line, line) for line in states[0]).encode()
     assert state_of(revisions, enabled, {"x": contents[0]}) == {"x": expected}
-    assert len(sizes) >= 32 and len([size for size in sizes if size > 20]) == 2 * 6, sizes  # two for each comparison
+    assert len(sizes) >= 32 and len([size for size in sizes if size > 20]) == 2, sizes  # two for each comparison
 
 
 def test_a_file_of_many_lines_is_read_and_released():
