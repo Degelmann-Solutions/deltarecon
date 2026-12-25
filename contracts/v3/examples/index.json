@@ -825,7 +825,7 @@
         "changes.md#change-entry",
         "README.md#deterministic-ordering"
       ],
-      "shows": "The elements of the first three revisions of reference/changes.derived.json in one change manifest on the older state: one element of the revision that lowers a lapse rate, two of the one that reads the claim expense from a parameter, and none of the one that describes the release folder. The elements stand in the order of their revisions; each names the span in its realisation, the source and the two ends of the history, with the same values in each. The lapse rate and the claim expense stand in different files, so any selection of the elements fits on the older state. A document of version 3.7, the first whose schema holds the member span.",
+      "shows": "The elements of the first three revisions of reference/changes.derived.json in one change manifest on the older state: one element of the revision that lowers a lapse rate, two of the one that reads the claim expense from a parameter, and none of the one that describes the release folder. The elements stand in the order of their revisions; each names the span in its realisation, the source of the history and the older and the newer revision of the span, with the same values in each. The lapse rate and the claim expense stand in different files, so any selection of the elements fits on the older state. A document of version 3.7, the first whose schema holds the member span.",
       "documents": [
         {
           "path": "reference/changes.elements.span.json",

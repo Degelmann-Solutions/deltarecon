@@ -270,9 +270,11 @@ def _without_the_folder(text: str, folder: str, placeholder: str, rest: str) -> 
 def error_message(error: BaseException, repositories: Path) -> str:
     """``<kind>: <last line>`` of an exception, with the scratch and repositories folders as placeholders.
 
-    So a repeated run that ends with the same error writes the same text, also with other folders. Only absolute
-    forms of the two folders are replaced; a relative path stands as the error words it. A text does not tell where a
-    path begins, so the folder is also replaced within a longer one that holds its whole path.
+    So a repeated run that ends with the same error writes the same text, also with other folders. Only the absolute
+    path of the two folders is replaced, as given and with every link in it resolved; any other path stands as the
+    error words it, also that of one of the two whose name the error writes with escapes of its own, such as ``\\xa0``.
+    A text does not tell where a path begins, so the folder is also replaced within a longer one that holds its whole
+    path.
     """
     lines = error_text(error).strip().splitlines()
     text = type(error).__name__ + (f": {lines[-1].strip()}" if lines else "")

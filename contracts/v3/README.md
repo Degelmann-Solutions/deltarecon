@@ -208,20 +208,22 @@ and 3.6:
 ### Changes from 3.6
 
 Version 3.7 is a minor version. It lets a run apply any selection of the
-elements of several revisions, and it gives a run whose calculation breaks off
-with an error the outcome `error`. It also settles open rules of the model point
-tables and of the breakdown. Further changes concern the manifest beside a target
-view, the entries of an isolation result, and an artifact path that names a drive.
+elements of several revisions, as long as each element of the selection fits,
+and it gives a run whose calculation breaks off with an error the outcome
+`error`. It also settles open rules of the model point tables and of the
+breakdown. Further changes concern the manifest beside a target view, the
+entries of an isolation result, and an artifact path that names a drive.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
 
-- One change manifest may hold the elements of every revision between two states,
-  in the order of the history, on the older state. A run enables any selection of
-  them. The new section of `changes.md` states what such a manifest holds, how the
-  place of a hunk follows from the history of its file when earlier changes are
-  left out, when an element fits, and the order of the checks. Up to 3.6 a run
-  applied elements of one revision alone.
+- One change manifest may hold the elements of every revision between two
+  states, in the order of the history, on the older state. A run can enable any
+  selection of them. The new section of `changes.md` states what such a manifest
+  holds, how the place of a hunk follows from the history of its file when
+  earlier changes are left out, when an element fits, the order of the checks,
+  and what a selection says. Up to 3.6 a run applied elements of one revision
+  alone.
 - The member `span` of a `revision_element`: the source of the history and its
   older and newer revision, in every element of such a manifest. An element
   without it belongs to a manifest of one revision, to which rule 13 applies
@@ -261,11 +263,20 @@ and a walk, a search, and an isolation treat it as every run with that outcome:
 - The diagnostic `state_not_calculated` of such a run, see
   [Diagnostics](#diagnostics). Its message follows the rule of the message of
   `state_not_readable`, whose definition is unchanged; an error while the engine
-  closes the state after the calculation gives `state_not_readable`, as before.
-- The rule of that message says what it promises: an absolute path of one of the
-  two folders does not stand in it, any other path may stand in it as the error
-  words it, and a character that UTF-8 cannot encode is written as its escape. Up
-  to 3.6 it promised a message without a path of one machine.
+  closes the state after the calculation gives `state_not_readable`, as before,
+  unless an error or a rejection has ended the run already.
+- The rule of that message says what it promises, see
+  [run.md](run.md#error-outcome): the two folders are written as `<scratch>` and
+  `<repositories>` where their absolute path names them, as given or with every
+  link resolved, any other path may stand in it as the error words it, and a
+  character that UTF-8 cannot encode is written as the six characters of its
+  escape. Up to 3.6 it promised a message without a path of one machine.
+- A folder whose name begins with that of the repositories and goes on with a
+  letter, a digit, or an underscore, also after hyphens or a full stop, keeps
+  its name in such a message: `repos-old` or `repos.bak` beside `repos`. On
+  Windows the two folders are also found where a file error doubles every
+  backslash. Up to 3.6 neither held, so a run recorded under 3.6 with the
+  outcome `error` and such a message is not reproduced.
 - A rejected run returns no result, see [run.md](run.md#rejection). An engine may
   find only while it calculates the selected model points that it does not accept
   the request; what it has calculated by then is not returned. Up to 3.6 `run.md`
@@ -276,13 +287,16 @@ and a walk, a search, and an isolation treat it as every run with that outcome:
   and the next state that runs carries its revision; a subset of elements fails in
   the core. So is the replay criterion: a succeeded run whose repetition ends so is
   not reproduced.
-- An error can pass, so the same inputs give the same walk, search, or isolation
-  result, byte for byte, when every run ends as it did, and the switch
-  `reuse_walk`, without `target_only`, changes no value when every run of the walk
-  ended as it would end again. Up to 3.6 `localise.md` named no such condition. It
-  also names what the two switches do together, which is unchanged: a state that
-  did not succeed in the walk for a reason outside the target is taken as it
-  ended, although a run on the target would succeed.
+- An error can pass, and an engine may not repeat its results exactly. So the
+  same inputs give the same walk, search, or isolation result, byte for byte,
+  when every run gives the same response again, and the switch `reuse_walk`,
+  without `target_only`, changes no value when every run of the walk would give
+  the same response again. Up to 3.6 `localise.md` named no such condition, and
+  among the inputs it left out the tolerance profile of a walk and of a search
+  and the target of a search. It now also names what the two switches do
+  together, which is unchanged: a state that did not succeed in the walk for a
+  reason outside the target is taken as it ended, although a run on the target
+  would succeed.
 - The example
   [negative/state-not-calculated/](examples/negative/state-not-calculated/). The
   row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the
@@ -304,10 +318,16 @@ The [model point tables](run.md#model-point-tables) and the
   the way nor the place of such a column.
 - The schema refuses two equal entries of `left_out` in a document of 3.7. In a
   document of 3.5 or of 3.6 it admits them, as before, although `run.md` has
-  asked for one entry per row since 3.5.
+  asked for one entry per row since 3.5. A reader may compare the entries by a
+  key instead of in pairs, as `run.md` now says.
 - A quoted field of a model point table may hold a carriage return, which
   belongs to the value, see [CSV profile](#csv-profile). Up to 3.6 the profile
-  did not say so; the tool has written such a field in this way since 3.4.
+  did not say so; the tool has written such a field in this way since 3.4. Since
+  a value may hold a line break, `run.md` now says that each further row of such
+  a table, and not each further line, has one field per column.
+- An export and a deviation file hold no carriage return, and a reader rejects
+  one that does with `export_format`. Up to 3.6 the profile did not say so
+  either; the tool has rejected such a file since 1.0.
 - A date of a model point table lies in the years 0001 to 9999, and the
   Gregorian calendar holds for all of them. Up to 3.6 `run.md` named neither;
   the tool has read dates in this way since 3.4.
@@ -365,10 +385,11 @@ The schemas:
 A 3.7 reader reads every document written under 3.6 as before, except one with a
 path that its operating system takes for one with a drive. The replay of a run
 recorded under 3.6 with the outcome `error` writes its repeated response under
-3.7; the two responses may differ in `contract_version` only. The examples of
-this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid;
-the new ones carry `3.7`. A reader of 3.6 rejects a 3.7 document with
-`unsupported_version`, since a reader accepts exactly the versions it implements.
+3.7; for the run to be reproduced the two responses may differ in
+`contract_version` only. The examples of this pack keep the version they carry,
+`3.0`, `3.5`, or `3.6`, and stay valid; the new ones carry `3.7`. A reader of
+3.6 rejects a 3.7 document with `unsupported_version`, since a reader accepts
+exactly the versions it implements.
 
 ### Changes from 3.5
 
@@ -1393,7 +1414,7 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved, and names the held kinds as a walk result does; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. The writer leaves out every row that belongs to no model point of the run and breaks reader rule 21 or 22: each row of an id that the first table repeats, a row of the first table without an id, and a row with a number or a date that is none. The document, of 3.5, 3.6, or 3.7, names each row left out in `left_out` by its table, its number among the rows the engine gives, the rules it breaks, and, for a row of the first table that has one, its model point id. When a row of a model point of the run breaks one of these rules, no document is written. In a document, a table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, 3.6, or 3.7, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
-| `revision-elements` | A change manifest of the elements of one revision, or of several revisions of a span, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. Over several revisions they stand in the order of the revisions first, and each names the span. The state of an enabled set is the release of the request with the enabled elements applied to its files, each hunk at the place that the history of its file gives. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, an element that does not fit because a change of an earlier revision is not enabled `elements_not_applicable`, and in a manifest of 3.4, 3.5, 3.6, or 3.7 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile), [changes.md](changes.md#elements-of-several-revisions) |
+| `revision-elements` | A change manifest of the elements of one revision, or of several revisions of a span, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. Over several revisions they stand in the order of the revisions first, and each names the span. An older revision that does not lie on the main line of the newer one gives `unrelated_revisions` and no manifest. The state of an enabled set is the release of the request with the enabled elements applied to its files, each hunk at the place that the history of its file gives. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, an element that does not fit because a change of an earlier revision is not enabled `elements_not_applicable`, and in a manifest of 3.4, 3.5, 3.6, or 3.7 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile), [changes.md](changes.md#elements-of-several-revisions) |
 | `isolate` | A walk folder or a search folder, and a revision that a step of the walk or a contribution of the search carries alone and that contributes | The elements of the revision, as the revision-element profile cuts them, are searched with `ddmin`, over the files, then over the groups of the elements of one file that share an identifier by the token rule, then over the elements, and then, until a level leaves nothing out, over the groups of the selected elements over all files and over the elements in turn, for a set that alone reproduces the step or the contribution under the tolerance profile of the folder, on every coordinate for a walk and on the target for a search, and does not without any one of its elements or any one of its groups over all files. Each subset is a full run of the state before the revision with the held kinds of the folder taken from the older release; the elements of the classes of held kinds are left out and named. The states before and after the revision are taken from the folder; the empty and the full subset do not run, and no subset runs twice. A run that ends `rejected` does not apply, one that ends `failed` or `error` fails in the core; neither reproduces, and both are counted apart. The result names every element by id, every subset run with its outcome and, when it succeeded, its comparison with the state after, the selected set, and the outcome of the selected set without each of its elements and without each of its groups over all files. Of up to three selected elements every combination has been judged; of more, nothing is promised on any other combination. A step or a contribution that carries several revisions gives `several_revisions`, a step that contributes to nothing `no_deviation`, a revision no step or contribution carries `revision_not_carried`, a walk folder that does not fit `walk_mismatch` or `walk_not_attributed`, a search folder that does not fit `search_mismatch`, and nothing runs. An order file gives the groups and the order of the first level instead of the files and the identifiers, and the levels over the groups over all files follow it as well; one that names an unknown id or an id twice gives `invalid_order`. Where the state before or after the revision is a target-only run of the search, a subset may fail where that state computed nothing; such a failure of the full subset, which does not run, is not seen, and the isolation may then select every element. | [localise.md](localise.md#isolation) |
 | `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. A record or a document that breaks a reader rule is rejected with its diagnostic, among them `request_mismatch`, `stage_mismatch`, `result_mismatch`, `response_mismatch`, and `uncompared_model_point`, and no breakdown is written. | [compare.md](compare.md#breakdown-result) |
 

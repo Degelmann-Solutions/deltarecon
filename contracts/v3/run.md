@@ -325,19 +325,26 @@ state the request names, the run ends with the outcome `error`:
 | `state_not_calculated` | Since 3.7: the engine has read the state, and an error ends the calculation of the selected model points, other than the engine's report that it cannot calculate one of them: for example, the process that calculates them ends. |
 
 An error while the engine closes the state after the calculation gives
-`state_not_readable`, as before 3.7: for example, the folder the state was restored
-to cannot be removed.
+`state_not_readable`, as before 3.7: for example, the folder the state was
+restored to cannot be removed. Such an error decides the outcome also when a
+model point has failed. When an error or a rejection has ended the run already,
+that one decides, and an error while the state is closed changes nothing.
 
 - The message of `state_not_readable` and of `state_not_calculated` is the kind of
   error and the last line of its own message, `<kind>: <last line>`; an error with
-  an empty message gives `<kind>` alone. Where it names, by an absolute path, the
-  folder the state was restored to or the folder that holds what the engine
-  restores a release from, these folders are written as `<scratch>` and
-  `<repositories>`, and a character that UTF-8 cannot encode is written as its
-  escape, such as `\udce9`. So a repeated run that ends with the same error writes
-  the same message, also with other folders, as long as an absolute path names
+  an empty message gives `<kind>` alone.
+- Where this message names one of two folders by its absolute path, as given or
+  with every link in it resolved, the folder the state was restored to is
+  written as `<scratch>`, and the folder that holds what the engine restores a
+  release from as `<repositories>`, also where a file error on Windows doubles
+  every backslash of the path. So a repeated run that ends with the same error
+  writes the same message, also with other folders, as long as such a path names
   them. Any other path, a relative one included, may stand in it as the error
-  words it.
+  words it; so may one of the two folders when the error writes its name with
+  escapes of its own, such as `\xa0` for a no-break space.
+- A character that UTF-8 cannot encode is written in this message as the six
+  characters of its escape, such as `\udce9`: the backslash belongs to the
+  message, so JSON writes it as `\\udce9`.
 - A model point the engine reports as one it cannot calculate still gives
   `failed`, and a request the engine does not accept still gives `rejected`.
   `error` is for a state that was accepted and cannot be read, or whose
@@ -558,7 +565,8 @@ grammar of the [number format](README.md#number-format) instead of its text in
 the source, when the decimal value stays the same: `0.50` for `.50`, or `0` for
 a zero with a space behind it. Every other value stays the text of its source.
 The reader grammar is unchanged, so reader rule 22 does not admit `.50` itself.
-No command of the tool compares a number that an engine gives with its source.
+No command of the tool reads the source itself, so none compares with it a
+value, the order of the columns, or the order of the rows that an engine gives.
 
 The columns stand in the order of the source, but in the first table the model
 point id column stands first, and a second column with the values of a key

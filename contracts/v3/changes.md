@@ -468,8 +468,9 @@ unknown member, which rule 13 refuses.
 
 Since 3.7 a manifest may hold the elements of several revisions, those of a
 span: the revisions on the main line after an older one, up to and including a
-newer one. A run applies any selection of them to the older state. Each element
-names the span in its realisation:
+newer one. A run can enable any selection of them on the older state; one that
+holds an element that does not fit is refused. Each element names the span in
+its realisation:
 
 ```json
 { "type": "revision_element", "source": "git", "revision": "9f2c41d07b6e5a3c8d1f0e2b4a6c8e0f1a3b5c7d", "path": "pack/rules.txt", "old": { "start": 10, "count": 7 }, "new": { "start": 10, "count": 8 }, "span": { "source": "git", "from": "41ab…", "to": "c07d…" } }
@@ -629,7 +630,9 @@ What a selection says:
   of which equal lines leave open whether it did. Which ones it needs depends on
   the rest of the selection, since a change and its reversal can be left out
   together.
-- **Not reproduced.** A selection whose run ends `rejected` counts as not
+- **Not reproduced.** No command of the tool searches selections of the elements
+  of several revisions: an isolation searches those of one revision. For a
+  program that does, a selection whose run ends `rejected` counts as not
   reproducing the state it is asked to reproduce. `elements_not_applicable` and
   `unmet_prerequisite` speak of this selection alone, and another one may run.
   `invalid_manifest` speaks of the manifest or of the release of the request,

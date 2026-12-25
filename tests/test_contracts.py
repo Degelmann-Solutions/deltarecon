@@ -1142,16 +1142,20 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
                   "calculation of the selected model points, other than the engine's report that it cannot calculate "
                   "one of them",
                   "An error while the engine closes the state after the calculation gives `state_not_readable`, as "
-                  "before 3.7",
+                  "before 3.7: for example, the folder the state was restored to cannot be removed. Such an error decides "
+                  "the outcome also when a model point has failed. When an error or a rejection has ended the run "
+                  "already, that one decides, and an error while the state is closed changes nothing.",
                   "The message of `state_not_readable` and of `state_not_calculated` is the kind of error and the last "
                   "line of its own message",
-                  "a character that UTF-8 cannot encode is written as its escape, such as `\\udce9`",
-                  "Where it names, by an absolute path, the folder the state was restored to or the folder that holds "
-                  "what the engine restores a release from, these folders are written as `<scratch>` and "
-                  "`<repositories>`",
-                  "So a repeated run that ends with the same error writes the same message, also with other folders, as "
-                  "long as an absolute path names them. Any other path, a relative one included, may stand in it as the "
-                  "error words it.",
+                  "Where this message names one of two folders by its absolute path, as given or with every link in it "
+                  "resolved, the folder the state was restored to is written as `<scratch>`, and the folder that holds "
+                  "what the engine restores a release from as `<repositories>`, also where a file error on Windows "
+                  "doubles every backslash of the path. So a repeated run that ends with the same error writes the same "
+                  "message, also with other folders, as long as such a path names them. Any other path, a relative one "
+                  "included, may stand in it as the error words it; so may one of the two folders when the error writes "
+                  "its name with escapes of its own, such as `\\xa0` for a no-break space.",
+                  "A character that UTF-8 cannot encode is written in this message as the six characters of its escape, "
+                  "such as `\\udce9`: the backslash belongs to the message, so JSON writes it as `\\\\udce9`.",
                   "A model point the engine reports as one it cannot calculate still gives `failed`, and a request the "
                   "engine does not accept still gives `rejected`.",
                   "or whose calculation breaks off with any other error, also one that arises at a single model point",
@@ -1160,14 +1164,21 @@ def test_the_pack_states_the_outcome_of_a_state_that_cannot_be_calculated():
         assert named in section, named
     failed = " ".join(run_text.split("\n## Failure outcome\n")[1].split("\n## ")[0].split())
     assert "When it goes on and an error ends the calculation, the outcome is `error`" in failed
-    # An error can pass, so equal inputs give an equal result only when the runs end alike.
+    # An error can pass, and an engine may not repeat its results exactly, so equal inputs give an equal result only
+    # when the runs give the same responses. Each sentence names every input on which its result depends.
     localise = " ".join((PACK / "localise.md").read_text("utf-8").split())
-    for result, condition in (("walk result", ", for a writer that writes the same value in the same way and when every "
-                               "run ends as it did"), ("search result", ", when every run ends as it did"),
-                              ("isolation result", ", when every run ends as it did")):
-        assert f"give the same {result}, byte for byte{condition}" in localise, result
-    assert "Without `target_only` the switch changes no value when every run of the walk ended as it would end again." \
-        in localise
+    for named in ("so the same two records, the same tolerance profile or none, and the same history give the same walk "
+                  "result, byte for byte, for a writer that writes the same value in the same way and when every run "
+                  "gives the same response again: an error can pass, see [run.md](run.md#error-outcome), and an engine "
+                  "may not repeat its results exactly, see [compare.md](compare.md#replay-criterion).",
+                  "so the same two records, the same target, the same tolerance profile or none, the same walk folder or "
+                  "none, the same switches, and the same history give the same search result, byte for byte, when every "
+                  "run gives the same response again.",
+                  "so the same folder, the same order file or none, the same revision, and the same history give the same "
+                  "isolation result, byte for byte, when every run gives the same response again.",
+                  "Without `target_only` the switch changes no value when every run of the walk would give the same "
+                  "response again."):
+        assert named in localise, named
     assert ("An error can pass, see [run.md](run.md#error-outcome): a state that ended with `error` in the walk is taken "
             "as it ended, also when a run of the search would succeed. With [`target_only`](#target-only-inner-states) the "
             "search would run an inner state on the target alone: one that did not succeed in the walk for a reason outside "
@@ -1228,8 +1239,9 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "number of a `number` column in the reader grammar of the [number format](README.md#number-format) "
                   "instead of its text in the source, when the decimal value stays the same: `0.50` for `.50`, or `0` "
                   "for a zero with a space behind it. Every other value stays the text of its source. The reader "
-                  "grammar is unchanged, so reader rule 22 does not admit `.50` itself. No command of the tool "
-                  "compares a number that an engine gives with its source.",
+                  "grammar is unchanged, so reader rule 22 does not admit `.50` itself. No command of the tool reads the "
+                  "source itself, so none compares with it a value, the order of the columns, or the order of the rows "
+                  "that an engine gives.",
                   "The columns stand in the order of the source, but in the first table the model point id column "
                   "stands first, and a second column with the values of a key stands directly behind its key column. "
                   "The rows stand in the order of the source, without those the writer leaves out.",
@@ -1289,25 +1301,42 @@ def test_readme_states_the_changes_from_3_6():
                   "of them, which gives `failed` as before.",
                   "Such an error decides the outcome also when a model point has failed before it",
                   "The diagnostic `state_not_calculated` of such a run",
-                  "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged;",
-                  "The rule of that message says what it promises: an absolute path of one of the two folders does not "
-                  "stand in it, any other path may stand in it as the error words it",
+                  "Its message follows the rule of the message of `state_not_readable`, whose definition is unchanged; "
+                  "an error while the engine closes the state after the calculation gives `state_not_readable`, as "
+                  "before, unless an error or a rejection has ended the run already.",
+                  "The rule of that message says what it promises, see [run.md](run.md#error-outcome): the two folders are "
+                  "written as `<scratch>` and `<repositories>` where their absolute path names them, as given or with "
+                  "every link resolved, any other path may stand in it as the error words it, and a character that UTF-8 "
+                  "cannot encode is written as the six characters of its escape. Up to 3.6 it promised a message without "
+                  "a path of one machine.",
+                  "A folder whose name begins with that of the repositories and goes on with a letter, a digit, or an "
+                  "underscore, also after hyphens or a full stop, keeps its name in such a message: `repos-old` or "
+                  "`repos.bak` beside `repos`. On Windows the two folders are also found where a file error doubles every "
+                  "backslash. Up to 3.6 neither held, so a run recorded under 3.6 with the outcome `error` and such a "
+                  "message is not reproduced.",
                   "A rejected run returns no result, see [run.md](run.md#rejection). An engine may find only while it "
                   "calculates the selected model points that it does not accept the request; what it has calculated by "
                   "then is not returned. Up to 3.6 `run.md` said that a rejected run has calculated nothing.",
                   "The rules of the walk, the search, and the isolation are unchanged",
-                  "the same inputs give the same walk, search, or isolation result, byte for byte, when every run ends "
-                  "as it did, and the switch `reuse_walk`, without `target_only`, changes no value when every run of the "
-                  "walk ended as it would end again.",
+                  "An error can pass, and an engine may not repeat its results exactly. So the same inputs give the same "
+                  "walk, search, or isolation result, byte for byte, when every run gives the same response again, and "
+                  "the switch `reuse_walk`, without `target_only`, changes no value when every run of the walk would give "
+                  "the same response again. Up to 3.6 `localise.md` named no such condition, and among the inputs it left "
+                  "out the tolerance profile of a walk and of a search and the target of a search.",
                   "a state that did not succeed in the walk for a reason outside the target is taken as it ended, "
                   "although a run on the target would succeed.",
                   "a succeeded run whose repetition ends so is not reproduced",
                   "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
                   "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",
+                  "The replay of a run recorded under 3.6 with the outcome `error` writes its repeated response under "
+                  "3.7; for the run to be reproduced the two responses may differ in `contract_version` only.",
                   "The examples of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid; the "
                   "new ones carry `3.7`.",
-                  "It lets a run apply any selection of the elements of several revisions, and it gives a run whose "
-                  "calculation breaks off with an error the outcome `error`.",
+                  "It lets a run apply any selection of the elements of several revisions, as long as each element of the "
+                  "selection fits, and it gives a run whose calculation breaks off with an error the outcome `error`.",
+                  "A run can enable any selection of them. The new section of `changes.md` states what such a manifest "
+                  "holds, how the place of a hunk follows from the history of its file when earlier changes are left "
+                  "out, when an element fits, the order of the checks, and what a selection says.",
                   "Up to 3.6 a run applied elements of one revision alone.",
                   "The member `span` of a `revision_element`: the source of the history and its older and newer "
                   "revision, in every element of such a manifest. An element without it belongs to a manifest of one "
@@ -1334,10 +1363,15 @@ def test_readme_states_the_changes_from_3_6():
                   "[Deterministic ordering](#deterministic-ordering). A key column is no attribute, as before. Up to "
                   "3.6 the contract named neither the way nor the place of such a column.",
                   "The schema refuses two equal entries of `left_out` in a document of 3.7. In a document of 3.5 or of "
-                  "3.6 it admits them, as before, although `run.md` has asked for one entry per row since 3.5.",
+                  "3.6 it admits them, as before, although `run.md` has asked for one entry per row since 3.5. A reader "
+                  "may compare the entries by a key instead of in pairs, as `run.md` now says.",
                   "A quoted field of a model point table may hold a carriage return, which belongs to the value, see "
                   "[CSV profile](#csv-profile). Up to 3.6 the profile did not say so; the tool has written such a "
-                  "field in this way since 3.4.",
+                  "field in this way since 3.4. Since a value may hold a line break, `run.md` now says that each further "
+                  "row of such a table, and not each further line, has one field per column.",
+                  "An export and a deviation file hold no carriage return, and a reader rejects one that does with "
+                  "`export_format`. Up to 3.6 the profile did not say so either; the tool has rejected such a file since "
+                  "1.0.",
                   "A date of a model point table lies in the years 0001 to 9999, and the Gregorian calendar holds for "
                   "all of them. Up to 3.6 `run.md` named neither; the tool has read dates in this way since 3.4.",
                   "A breakdown takes values only from rows that belong to a model point of the response of their side. "
@@ -1503,8 +1537,24 @@ def test_the_order_of_the_elements_compares_paths_by_code_point():
             "manifest of that revision alone.") in ordering
     assert ("The elements stand in the order of their revisions in the history, those of one revision in the order "
             "stated above.") in changes
-    assert "Over several revisions they stand in the order of the revisions first, and each names the span." in row
+    assert ("Over several revisions they stand in the order of the revisions first, and each names the span. An older "
+            "revision that does not lie on the main line of the newer one gives `unrelated_revisions` and no manifest."
+            ) in row
     assert "README.md#deterministic-ordering" in case("element-manifest-span")["rules"]
+
+
+def test_the_pack_states_what_a_run_does_with_a_selection_of_the_elements_of_several_revisions():
+    """One that does not fit is refused, and what a refused run says; what each element of the example names."""
+    section = " ".join((PACK / "changes.md").read_text("utf-8").split("\n### Elements of several revisions\n")[1]
+                       .split("\n## ")[0].split())
+    for named in ("A run can enable any selection of them on the older state; one that holds an element that does not fit "
+                  "is refused. Each element names the span in its realisation:",
+                  "**Not reproduced.** No command of the tool searches selections of the elements of several revisions: "
+                  "an isolation searches those of one revision. For a program that does, a selection whose run ends "
+                  "`rejected` counts as not reproducing the state it is asked to reproduce."):
+        assert named in section, named
+    assert ("each names the span in its realisation, the source of the history and the older and the newer revision of "
+            "the span, with the same values in each.") in case("element-manifest-span")["shows"]
 
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():

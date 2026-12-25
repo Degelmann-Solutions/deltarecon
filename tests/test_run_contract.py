@@ -863,10 +863,10 @@ def test_a_message_names_a_folder_beside_the_repositories_as_it_is(tmp_path):
 
 
 class ClosingFails(ProjectionBreaks):
-    """Raises ``closing`` while a state is closed whose projection broke off."""
+    """Raises ``closing`` while a state is closed whose projection raised ``error`` for the second model point."""
 
-    def __init__(self, closing: BaseException):
-        super().__init__("project", error=lambda message: ValueError("no rate for age 37"))
+    def __init__(self, closing: BaseException, error: BaseException = ValueError("no rate for age 37")):
+        super().__init__("project", error=lambda message: error)
         self.closing = closing
 
     @contextmanager
@@ -883,6 +883,17 @@ class ClosingFails(ProjectionBreaks):
 def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world, closing):
     result, _ = run_stub(world, engine=ClosingFails(closing))
     assert assert_error_run(world, result, "state_not_calculated")["message"] == "ValueError: no rate for age 37"
+
+
+def test_an_error_while_a_state_is_closed_decides_after_a_failed_model_point_and_not_after_a_rejection(world):
+    """A rejection has ended the run already, as an error has; a model point that has failed has not."""
+    closing = PermissionError("the scratch folder is in use")
+    result, _ = run_stub(world, engine=ClosingFails(closing, ModelPointFailure("no rate for age 37")), folder="failed")
+    assert assert_error_run(world, result, "state_not_readable", folder="failed")["message"] == \
+        "PermissionError: the scratch folder is in use"
+    result, _ = run_stub(world, engine=ClosingFails(closing, Rejection("invalid_manifest", "no such table")))
+    assert result.outcome == "rejected"
+    assert result.response["diagnostics"] == [{"code": "invalid_manifest", "message": "no such table"}]
 
 
 @pytest.mark.parametrize("where", ENGINE_CALLS)

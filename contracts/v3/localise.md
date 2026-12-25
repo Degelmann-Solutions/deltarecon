@@ -245,11 +245,13 @@ their full content. [examples/walk/](examples/walk/) holds the walk result of a 
 | `totals` | Per quantity the signed sum of `newer - older` over every coordinate of the two recorded exports, computed and written as a contribution. |
 | `findings` | The findings, see [Findings](#findings). Each has a `code` and a `message`, and where they apply the `state`, the `revisions`, the `quantity`, the `diagnostic`, and the comparison (`compare`). |
 
-The walk result references the manifest, the responses and exports of the states,
-and the compare results with their deviation files. It references no run record,
-so the same two records and the same history give the same walk result, byte for
-byte, for a writer that writes the same value in the same way and when every run
-ends as it did; an error can pass, see [run.md](run.md#error-outcome).
+The walk result references the manifest, the responses and exports of the
+states, and the compare results with their deviation files. It references no run
+record, so the same two records, the same tolerance profile or none, and the
+same history give the same walk result, byte for byte, for a writer that writes
+the same value in the same way and when every run gives the same response again:
+an error can pass, see [run.md](run.md#error-outcome), and an engine may not
+repeat its results exactly, see [compare.md](compare.md#replay-criterion).
 
 Ids: a state run has the run id `<walk_id>-state-<k>`. A step is numbered by the
 state it ends at; its comparison has the compare id `<walk_id>-step-<k>`. The
@@ -459,7 +461,7 @@ and nothing is written. A walk the search refuses, see
 well, before anything runs.
 
 Without `target_only` the switch changes no value when every run of the walk
-ended as it would end again. The environment rule, see
+would give the same response again. The environment rule, see
 [Same environment](#same-environment), has established before anything runs that
 every state of the walk ran on the request the search would send on the present
 engine. A state of the walk is therefore the run the search would make, and
@@ -706,8 +708,9 @@ references, directly or through a referenced document, in their relative layout,
 so that every reference of the copied walk resolves inside the search folder.
 
 The search result references no run record, so the same two records, the same
-walk folder or none, the same switches, and the same history give the same search
-result, byte for byte, when every run ends as it did.
+target, the same tolerance profile or none, the same walk folder or none, the
+same switches, and the same history give the same search result, byte for byte,
+when every run gives the same response again.
 
 Ids: a state run has the run id `<search_id>-state-<k>`; the comparison kept for
 a contribution the compare id `<search_id>-interval-<a>-<b>`; the checks of the
@@ -1067,7 +1070,7 @@ step or the contribution in the copy, the response of every subset run, and the
 comparison of every subset run that succeeded. It references no run record and
 holds no time, so the same folder, the same order file or none, the same
 revision, and the same history give the same isolation result, byte for byte,
-when every run ends as it did.
+when every run gives the same response again.
 
 Orders:
 

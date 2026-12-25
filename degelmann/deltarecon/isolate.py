@@ -83,7 +83,7 @@ The output folder receives:
 
 The isolation result names every element by its id and holds no line of a file and no token the grouping
 read. It holds no time and references no run record, so the same folder, the same order file or none, the same
-revision, and the same history give the same bytes when every run ends as it did.
+revision, and the same history give the same bytes when every run gives the same response again.
 """
 from __future__ import annotations
 
