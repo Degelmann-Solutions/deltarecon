@@ -1,0 +1,54 @@
+# The published reference attribution (oracle/) and the pinned quick start, computed again for every
+# pull request on hardware that is not the maintainer's. The runs compare with the published hashes
+# and commit nothing; a run that differs is a finding, not a reason to change a hash.
+name: Reference runs
+
+on:
+  pull_request:
+    paths-ignore: ["docs/**"] # the documentation site changes no result
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    name: Oracle and quick start (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Name the machine
+        run: |
+          uname -srm
+          lscpu | grep -E '^(Architecture|CPU\(s\)|Vendor ID|Model name)'
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Clone the reference model
+        run: git clone https://github.com/Degelmann-Solutions/delib-history repositories/delib-history
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0" # an older uv may not know the pinned Python, see the README
+          enable-cache: false
+
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - name: Compute the reference runs and compare the hashes
+        env:
+          DELTARECON_ORACLE: "1"
+          DELTARECON_QUICK_START: "1"
+        run: uv run --locked pytest -ra tests/test_oracle.py tests/test_quick_start.py
