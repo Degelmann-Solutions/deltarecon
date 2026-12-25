@@ -1,17 +1,19 @@
-# The published reference attribution (oracle/) and the pinned quick start, computed again after every
-# merge on hardware that is not the maintainer's. The runs compare with the published hashes and
-# commit nothing; a run that differs is a finding, not a reason to change a hash.
+# The published reference attribution (oracle/) and the pinned quick start, computed again for every
+# pull request on hardware that is not the maintainer's. The runs compare with the published hashes
+# and commit nothing; a run that differs is a finding, not a reason to change a hash.
 name: Reference runs
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    paths: [.github/workflows/reference-runs.yml] # a change to this file is tried before its merge
+    paths-ignore: ["docs/**"] # the documentation site changes no result
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   reference:
