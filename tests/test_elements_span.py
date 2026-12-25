@@ -801,6 +801,17 @@ def test_an_added_file_in_the_place_of_a_path_left_out_earlier_is_a_usage_error(
     assert refusal_of(revisions, [addition], states[0]) == ("elements_not_applicable", [addition["id"]])
 
 
+def test_the_file_before_the_first_revision_that_splits_a_path_stands_for_that_of_the_older_state():
+    """No manifest of the command holds such an element either: the engine names the path that an earlier revision
+    leaves out, and does not say what became of the file."""
+    states = [files(x=words) for words in ("a b", "a c", "a d")]
+    revisions = revisions_of(*states, left_out={"r1": ("x",)})
+    [entry] = split(revisions[1])
+    entry["realisation"]["span"] = {"source": "git", "from": "r0", "to": "r2"}
+    assert state_of(revisions, [entry], states[1]) == states[2]
+    assert refusal_of(revisions, [entry], states[0]) == ("invalid_manifest", [entry["id"]])
+
+
 def test_an_engine_whose_revisions_do_not_follow_each_other_breaks_the_command_off():
     first, second = revisions_of(files(x="a"), files(x="b"), files(x="c"))
     for revisions in ([first, replace(second, before="r9")], [first, replace(second, source="folders")], [second]):
@@ -903,7 +914,9 @@ def test_the_help_names_the_limits_of_the_elements_of_several_revisions(capsys):
     for named in ("With --older and --newer one manifest holds the elements of every revision after the older one up "
                   "to the newer one", "may need an earlier one that it does not name as a prerequisite",
                   "the run is rejected with elements_not_applicable", "A moved file is one deleted and one added file",
-                  "also where only the mode of the file changed"):
+                  "the engine leaves out a path before the first or after the last element of that path, or a path that "
+                  "blocks the path of a file which an element of a later revision adds, also where only the mode of the "
+                  "file changed."):
         assert named in text, named
 
 

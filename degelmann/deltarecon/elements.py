@@ -220,9 +220,9 @@ def split_span(span: dict[str, str], revisions: list[RevisionFiles]) -> list[dic
 
     ``revisions`` is what the revisions of the span change, the oldest first. Raises :class:`UsageError` when
     :func:`split` refuses one of them, and when all elements together are not sure to give a file they touch: the
-    engine leaves out a change of the path before its first or after its last element, or a change of a path in whose
-    place a later revision adds the file. An engine names a path it leaves out and does not say what became of the
-    file, so the name alone decides, also where only the mode of the file changed.
+    engine leaves out a change of the path before its first or after its last element, or, before the revision that
+    adds the file, a change of a path that blocks its path. An engine names a path it leaves out and does not say what
+    became of the file, so the name alone decides, also where only the mode of the file changed.
     """
     entries: list[dict] = []
     numbers: dict[str, list[int]] = {}  # per path the numbers of the revisions that have an element of it
@@ -856,7 +856,8 @@ def _span_contents(enabled: list[dict], source: str, files_of: Callable[[str], R
 
     def blocking(path: str, deleted: set[str]) -> str | None:
         """A file of the state in the place of the file ``path``: at a folder of the path or below the path. The
-        deletions of the same revision that the split holds are enabled, and what they delete is out of the way."""
+        deletions of the same revision that block the path and that the split holds are enabled, and what they delete
+        is out of the way."""
         folders = path.split("/")[:-1]
         others = {"/".join(folders[:depth]) for depth in range(1, len(folders) + 1)}
         others |= {other for other in named if other.startswith(f"{path}/")}

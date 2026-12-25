@@ -147,8 +147,8 @@ state is the one before the revision, with every element the one after it on the
 element whose file in the release is not the file before the revision is rejected with
 ``invalid_manifest``. A revision without a state before it, or one the history does not hold, is
 rejected with ``unknown_reference``; a revision that yields no element, a path with a control
-character, an added file that takes the place of a path left out, and an engine that does not
-offer the split are usage errors; nothing is written then.
+character, an element that would add a file whose path is blocked by one left out, as ``x/y`` is by a
+file ``x``, and an engine that does not offer the split are usage errors; nothing is written then.
 
 With ``--older`` and ``--newer`` in the place of ``--revision``, ``elements`` splits every revision after the older
 one up to the newer one, each as it is split alone, and writes all elements into one manifest on the older state, in
@@ -159,11 +159,11 @@ split. An element may need an earlier one that it does not name as a prerequisit
 lines a hunk was made on side by side, or equal lines leave open whether it does, the run is rejected with
 ``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
 line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
-element, one with a revision in which a path to split holds a control character or an element would add a file in the
-place of a path that the revision leaves out, and one whose elements together do not give a file of the newer state,
-or are not sure to, because the engine leaves out a change of its path or an element adds a file in the place of a
-path that an earlier revision leaves out; the engine names such a path only, so a change of the file mode alone counts
-as well.
+element, one with a revision in which a path to split holds a control character or an element would add a file whose
+path is blocked by one that the revision leaves out, and one whose elements together do not give a file of the newer
+state, or are not sure to, because the engine leaves out a change of its path or an element adds a file whose path is
+blocked by one that an earlier revision leaves out; the engine names such a path only, so a change of the file mode
+alone counts as well.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
@@ -947,8 +947,8 @@ def main(argv: list[str] | None = None) -> int:
                                    "file, and the added one brings the earlier changes of the old path with it. Two "
                                    "revisions are refused when all elements together are not sure to give the files of "
                                    "the newer one: the engine leaves out a path before the first or after the last "
-                                   "element of that path, or one in whose place a later revision adds a file, also "
-                                   "where only the mode of the file changed.")
+                                   "element of that path, or a path that blocks the path of a file which an element of "
+                                   "a later revision adds, also where only the mode of the file changed.")
     splitter.add_argument("--revision", metavar="REVISION",
                           help="the revision to split, a name the engine reads; for the reference model a commit "
                                "of the clone of its repository, named by a full or abbreviated hash, a branch, "

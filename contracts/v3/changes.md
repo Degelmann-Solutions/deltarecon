@@ -442,10 +442,10 @@ Reader rule for the engine, after the combination rules:
     another type, or unknown; a revision the history does not hold by its full
     identifier; a path the revision does not touch or that has no element; an
     element that names lines of a file that is one element, or none of a file
-    cut into hunks; two elements of a file that is one element; a range outside
-    its file, or two ranges of one file that overlap or stand in another order
-    before the revision than after it; enabled elements that would put a line
-    without a line end inside a file, not at its end; an added file whose
+    cut into hunks; two enabled elements of a file that is one element; a range
+    outside its file, or two ranges of one file that overlap or stand in another
+    order before the revision than after it; enabled elements that would put a
+    line without a line end inside a file, not at its end; an added file whose
     blocking deletion is not enabled; and a file that is not, in the release of
     the request, the file before the revision. Nothing runs. The rule applies
     when an element is enabled. A run that enables no change is the run of the
@@ -611,9 +611,12 @@ is reported, with `invalid_manifest` where no other code is named:
   same revision rule 8 has refused the selection before, with
   `unmet_prerequisite`. Where the split leaves such a deletion out, it has no
   element, and the last check decides, by the place of the added file.
-- The release of the request holds the file of the older state on every path that
-  an element of the span touches, enabled or not. A path whose elements are all
-  of the class `data` is not compared when none of them is enabled.
+- The release of the request holds the file of the older state on every path
+  that an element of the span touches, enabled or not. Where an earlier revision
+  of the span leaves the path out, the file before the first revision that
+  splits it stands for that one, since the engine does not say what became of
+  the file. A path whose elements are all of the class `data` is not compared
+  when none of them is enabled.
 - Every enabled element fits, in the order in which they are applied; otherwise
   the engine rejects with `elements_not_applicable`.
 

@@ -1342,8 +1342,8 @@ def test_readme_states_the_changes_from_3_6():
                   "revision, in every element of such a manifest. An element without it belongs to a manifest of one "
                   "revision, to which rule 13 applies unchanged; elements of two revisions without `span` are refused "
                   "as before. The rule now also says when it applies, namely when an element is enabled, that a run "
-                  "that enables no change is the run of the release itself, and that a file that is one element has "
-                  "no second one; all this held before.",
+                  "that enables no change is the run of the release itself, and that two enabled elements of a file "
+                  "that is one element are refused; all this held before.",
                   "The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics)",
                   "admits the optional member `span` in a document of `3.7` alone",
                   "An isolation still searches the elements of one revision.",
@@ -1544,11 +1544,19 @@ def test_the_order_of_the_elements_compares_paths_by_code_point():
 
 
 def test_the_pack_states_what_a_run_does_with_a_selection_of_the_elements_of_several_revisions():
-    """One that does not fit is refused, and what a refused run says; what each element of the example names."""
-    section = " ".join((PACK / "changes.md").read_text("utf-8").split("\n### Elements of several revisions\n")[1]
-                       .split("\n## ")[0].split())
+    """One that does not fit is refused, and what a refused run says; the release that the elements apply to, and what
+    rule 13 asks of two elements of a file; what each element of the example names."""
+    rules, section = (" ".join(part.split()) for part in (PACK / "changes.md").read_text("utf-8").split(
+        "\n### Elements of several revisions\n"))
+    assert ("an element that names lines of a file that is one element, or none of a file cut into hunks; two enabled "
+            "elements of a file that is one element; a range outside its file") in rules
     for named in ("A run can enable any selection of them on the older state; one that holds an element that does not fit "
                   "is refused. Each element names the span in its realisation:",
+                  "The release of the request holds the file of the older state on every path that an element of the "
+                  "span touches, enabled or not. Where an earlier revision of the span leaves the path out, the file "
+                  "before the first revision that splits it stands for that one, since the engine does not say what "
+                  "became of the file. A path whose elements are all of the class `data` is not compared when none of "
+                  "them is enabled.",
                   "**Not reproduced.** No command of the tool searches selections of the elements of several revisions: "
                   "an isolation searches those of one revision. For a program that does, a selection whose run ends "
                   "`rejected` counts as not reproducing the state it is asked to reproduce."):

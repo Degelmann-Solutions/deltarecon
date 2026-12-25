@@ -229,8 +229,9 @@ The elements of several revisions, see
   without it belongs to a manifest of one revision, to which rule 13 applies
   unchanged; elements of two revisions without `span` are refused as before. The
   rule now also says when it applies, namely when an element is enabled, that a
-  run that enables no change is the run of the release itself, and that a file
-  that is one element has no second one; all this held before.
+  run that enables no change is the run of the release itself, and that two
+  enabled elements of a file that is one element are refused; all this held
+  before.
 - The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics): the
   manifest is sound, and an enabled element does not fit, because a change of an
   earlier revision is not enabled or equal lines leave open where it belongs. A
