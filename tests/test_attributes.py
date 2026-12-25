@@ -26,9 +26,9 @@ share; and that the examples of the pack, the element manifest included, are wha
 For the rules that contract 3.7 settles: a number that an engine gives in the reader grammar instead of its text in
 the source; a second column with the values of a key, which a breakdown names and sums by, while the key column is
 refused, also with its table; a carriage return in a value and a column name that holds a dot, with the bytes that the
-commit before wrote; the line that names the second reading of such a name; the calendar and the years of a date;
-every number that the reader grammar admits by its decimal value, whatever the size of its exponent; and the rows of
-points outside the run, which give a breakdown no value.
+commit before wrote; the line that names the second reading of such a name, which the older side alone gives; the
+calendar and the years of a date; every number that the reader grammar admits by its decimal value, whatever the size
+of its exponent; and the rows of points outside the run, which give a breakdown no value.
 """
 from __future__ import annotations
 
@@ -1697,9 +1697,34 @@ def test_a_key_column_is_refused_with_and_without_its_table(world, monkeypatch, 
     assert (status, error) == (2, f"error: {name} is a key column, which is no attribute\n") and not target.exists()
 
 
+@pytest.mark.parametrize("given", [{}, {"table": "a"}, {"table": "a", "account": {"PolNumber": "b"}}],
+                         ids=["no-table-a", "a-without-b", "b-is-a-key-column-too"])
+@pytest.mark.parametrize("name", ["a.b", "location.a.b"])
+def test_a_key_column_whose_name_holds_a_dot_is_refused_by_it(world, monkeypatch, capsys, name, given):
+    """The location number named ``a.b``, when no table ``a`` has an attribute ``b``, whose name it would be too."""
+    record = comparison(world, {point: 2 for point in DE})
+    names_given(monkeypatch, location={"LocNumber": "a.b"}, **given)
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name)
+    assert (status, error) == (2, f"error: {name} is a key column, which is no attribute\n") and not target.exists()
+
+
+def test_an_attribute_is_taken_by_a_name_that_a_key_column_has_too(world, monkeypatch, capsys):
+    """The peril of the accounts named ``LocNumber``, as a key column of the locations: the name needs no table, since
+    the peril alone is an attribute, and there is no other reading."""
+    record = comparison(world, {point: 2 for point in DE})
+    names_given(monkeypatch, account={"AccPeril": "LocNumber"})
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "peril.json", "--attribute",
+                  "LocNumber", "--repositories", world, *STUB_TABLES)
+    document = stored(world / "peril.json")
+    assert document["attribute"] == {"table": "account", "name": "LocNumber", "kind": "category"}
+    assert [entry["value"] for entry in document["groups"][0]["detail"]] == ["QQ1", "WTC", "WW1", None]
+    assert not [line for line in out if "read as" in line]
+
+
 @pytest.mark.parametrize("name", ["Nothing", "location.Nothing", "nothing.LocNumber", "LocNumber.location", "location.",
-                                  ".LocNumber", "."])
+                                  ".LocNumber", ".", ""])
 def test_a_name_of_no_column_is_no_attribute(world, monkeypatch, capsys, name):
+    """Also the empty name: it does not stand for a breakdown without an attribute."""
     record = comparison(world, {point: 2 for point in DE})
     status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name)
     assert (status, error) == (2, f"error: the older side has no attribute {name}\n") and not target.exists()
@@ -1741,6 +1766,22 @@ def test_a_column_whose_name_holds_a_dot_is_taken_as_under_3_6(world, monkeypatc
     assert (document["attribute"]["table"], document["attribute"]["name"]) == attribute
     assert [line for line in out if "read as" in line] == out[len(out) - other:] == [OTHER_READING] * other
     assert out[:len(out) - other] == render(document, "compare")
+
+
+@pytest.mark.parametrize("older", [True, False], ids=["on-the-older-side", "on-the-newer-side"])
+def test_the_second_reading_is_that_of_the_older_side(world, monkeypatch, capsys, older):
+    """The attribute is one of the older side, and so is the other one that the name can be read as: the peril ``b`` of
+    the table ``a`` is named when the older side alone has it, and is not when the newer side alone does."""
+    rows = [line.split(",") for line in ACCOUNT.splitlines()]
+    without = "".join(",".join(row[:3] + row[4:]) + "\n" for row in rows)  # the accounts without their peril
+    record = comparison(world, {point: 2 for point in DE}, left={"account": ACCOUNT if older else without},
+                        account=without if older else ACCOUNT)
+    names_given(monkeypatch, location={"OccupancyCode": "a.b"}, account={"AccPeril": "b"}, table="a")
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "side.json", "--attribute", "a.b",
+                  "--repositories", world, *STUB_TABLES)
+    assert [line for line in out if "read as" in line] == [OTHER_READING] * older
+    assert stored(world / "side.json")["differing"] == [
+        {"table": "a", "attribute": "b", "side": "left" if older else "right"}]
 
 
 def test_the_second_reading_is_one_line_before_the_rows_left_out(world, monkeypatch, capsys):

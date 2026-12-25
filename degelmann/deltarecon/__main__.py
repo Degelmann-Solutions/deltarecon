@@ -229,14 +229,15 @@ sides counts as an attribute that each side has alone and so gives two entries, 
 a key column on one side only is an attribute of the other side alone and gives one entry; and it
 breaks the added and the removed model points down over the points of the newer and the older side.
 ``--attribute NAME`` adds, per group and per value of that attribute, the compared points, the
-deviating ones, and per quantity the sum of right minus left over the deviation file. ``NAME`` is a
-column name, or ``<table>.<column>``, which a name that two tables have needs; a key column is no
-attribute, named in either way. A name that is a column name and also ``<table>.<column>`` of another
-attribute is read as the column name, and a line after the breakdown names the column taken and the
-other reading. The command prints the breakdown and states counts, values, and ranges only. From the
-tables of each side it leaves out the rows that ``model-points`` leaves out for the run of that side,
-and it prints after the breakdown one line with their number per side that has such rows; the
-breakdown result does not name them. The same comparison gives the same bytes.
+deviating ones, and per quantity the sum of right minus left over the deviation file. ``NAME`` is the
+column name of an attribute, or its ``<table>.<column>``, which is needed when attributes of two
+tables have the same column name; a key column is no attribute, named in either way. A name that is
+the column name of an attribute and also the ``<table>.<column>`` of another one is read as the column
+name, and a line after the breakdown names the column taken and the other reading. The command prints
+the breakdown and states counts, values, and ranges only. From the tables of each side it leaves out
+the rows that ``model-points`` leaves out for the run of that side, and it prints after the breakdown
+one line with their number per side that has such rows; the breakdown result does not name them. The
+same comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (such as a table name
 that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link
@@ -245,7 +246,7 @@ id of the run missing from the first table or held twice, a link column the firs
 number or date that is not one in a row of a model point of the run), the record of another
 procedure, of a run that did not succeed, or of a comparison whose own outcome is not ``compared``, a
 request, the response of a run, or a compare result that does not sit beside the record, and an
-attribute that the older side does not have, that is a key column, or that two tables have and that is
+attribute that the older side does not have, such as a key column, or that two tables have and that is
 given without its table are usage errors; a record or a document that breaks a reader rule is rejected
 with its diagnostic, and so is a release that the engine does not find (``unknown_reference``).
 ``breakdown`` rejects among others a response the request names that is missing or altered
@@ -351,9 +352,8 @@ no element, the elements of several revisions do not give the newer state, ``ele
 nor two ends, or both, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a
 prefix of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
 exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
-model point tables or gives faulty ones, ``breakdown`` is given an attribute that the older side does not have or
-that is a key column, or the engine gives a faulty answer of ``stage_classes`` to a walk or a search that holds a
-kind.
+model point tables or gives faulty ones, ``breakdown`` is given an attribute that the older side does not have, such
+as a key column, or the engine gives a faulty answer of ``stage_classes`` to a walk or a search that holds a kind.
 """
 from __future__ import annotations
 
@@ -976,10 +976,10 @@ def main(argv: list[str] | None = None) -> int:
     breaker.add_argument("--output", required=True,
                          help="path of the breakdown result to write; its folder must exist")
     breaker.add_argument("--attribute", metavar="NAME",
-                         help="an attribute of the older side, a column name or TABLE.COLUMN, but no key column: per "
-                              "value of it the model points, the deviating ones, and per quantity the sum of right "
-                              "minus left; a name that can be read in both ways is taken as the column name, and a "
-                              "line says so")
+                         help="an attribute of the older side, by its column name or as TABLE.COLUMN, but no key "
+                              "column: per value of it the model points, the deviating ones, and per quantity the sum "
+                              "of right minus left; a name that is the column name of one attribute and TABLE.COLUMN "
+                              "of another is taken as the column name, and a line says so")
     breaker.set_defaults(handler=command_breakdown)
 
     stepper = commands.add_parser("walk", help="run every state between two recorded runs and attribute "

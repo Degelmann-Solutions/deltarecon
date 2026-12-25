@@ -73,8 +73,10 @@ folder:
   value, the deviating ones, and per quantity of the group the sum of right minus left over its rows
   in the deviation file, every period, undiscounted, rounded once (``walk.exact_sum``) and written in the
   writer form of the number format. A point with several linked rows counts under each of its values. The
-  name is that of a column, or ``<table>.<column>``; one that is both is read as the name of the column, and
-  the printout says so. A key column is refused under either name (:func:`resolve_attribute`).
+  name is the column name of an attribute, or its ``<table>.<column>``; one that is the column name of one
+  attribute and the ``<table>.<column>`` of another is read as the column name, and the printout says so. A key
+  column is refused under either name, but a name that an attribute has too, in either way, is read as that of
+  the attribute (:func:`resolve_attribute`).
 
 The breakdown states counts, values, and ranges; it names no cause. Neither document holds a time or
 a generated id, so the same input gives the same bytes. :func:`render` prints a breakdown result from the
@@ -607,11 +609,13 @@ def differing(left: PointTables, right: PointTables, compared: list[str]) -> lis
 
 
 def resolve_attribute(tables: PointTables, name: str) -> tuple[int, int | None]:
-    """The position of the attribute ``name`` of the older side: a column name of one table, or
-    ``<table>.<column>``. A name that is no attribute is a usage error.
+    """The position of the attribute ``name`` of the older side: the column name of one attribute, or its
+    ``<table>.<column>``. A name that no attribute has, such as that of a key column alone, is a usage error, and
+    so is a column name that attributes of two tables have.
 
-    A column whose name holds a dot is taken by that name. When the name is also the ``<table>.<column>`` of
-    another attribute, the position of that one, which is not taken, comes second; else ``None`` does."""
+    An attribute whose column name holds a dot is taken by that name. When the name is also the
+    ``<table>.<column>`` of another attribute, the position of that one, which is not taken, comes second; else
+    ``None`` does."""
     table, _, column = name.partition(".")  # the name of a table holds no dot
     qualified = tables.position(table, column)
     named = [p for p, (_, own, _) in enumerate(tables.attributes) if own == name]
