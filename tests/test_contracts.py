@@ -1117,9 +1117,10 @@ def test_the_pack_and_the_readme_say_of_a_rejected_run_that_it_returns_no_result
 
 
 def test_readme_states_the_changes_from_3_6():
-    """Contract 3.7: the wider outcome ``error`` with its code and what it leaves as it was; the version, the document
-    types, the closed element shape, and the members of 3.4 to 3.6 under 3.7, the replay of a 3.6 record, and the
-    examples, which keep their version."""
+    """Contract 3.7: the elements of several revisions with their member, their code, and what stays as it was; the
+    wider outcome ``error`` with its code and what it leaves as it was; the version, the document types, the closed
+    element shape, and the members of 3.4 to 3.6 under 3.7, the replay of a 3.6 record, and the examples, which keep
+    their version."""
     readme = (PACK / "README.md").read_text("utf-8")
     assert "The contract version is the string `3.7`" in readme
     assert readme.index("### Changes from 3.6") < readme.index("### Changes from 3.5")
@@ -1152,7 +1153,17 @@ def test_readme_states_the_changes_from_3_6():
                   "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
                   "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",
                   "The examples of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid; the "
-                  "new one carries `3.7`."):
+                  "new ones carry `3.7`.",
+                  "It lets a run apply any selection of the elements of several revisions, and it gives a run whose "
+                  "calculation breaks off with an error the outcome `error`.",
+                  "Up to 3.6 a run applied elements of one revision alone.",
+                  "The member `span` of a `revision_element`: the source of the history and its older and newer "
+                  "revision, in every element of such a manifest. A manifest of one revision does not hold it, and "
+                  "rule 13 applies to it unchanged; elements of two revisions without `span` are refused as before.",
+                  "The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics)",
+                  "admits the optional member `span` in a document of `3.7` alone",
+                  "An isolation still searches the elements of one revision.",
+                  "[reference/changes.elements.span.json](examples/reference/changes.elements.span.json)"):
         assert named in section, named
 
 
@@ -1279,6 +1290,14 @@ def test_the_order_of_the_elements_compares_paths_by_code_point():
     assert "README.md#deterministic-ordering" in case("element-manifest")["rules"]
     capability = text.split("| Elements of a revision |")[1].split("\n")[0]
     assert "[Deterministic ordering](#deterministic-ordering)" in capability
+    # Since 3.7 a manifest may hold the elements of several revisions, those of the older one first.
+    assert ("In a manifest of the elements of several revisions, whose order is its application order as well: the "
+            "revisions in the order of the history, the older one first, and the elements of each revision as in a "
+            "manifest of that revision alone.") in ordering
+    assert ("The elements stand in the order of their revisions in the history, those of one revision in the order "
+            "stated above.") in changes
+    assert "Over several revisions they stand in the order of the revisions first, and each names the span." in row
+    assert "README.md#deterministic-ordering" in case("element-manifest-span")["rules"]
 
 
 def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_element_manifest():
@@ -1287,14 +1306,15 @@ def test_the_examples_carry_3_0_apart_from_the_two_of_the_types_of_3_4_and_the_e
     every document of the example of a walk that holds a kind, which the tool wrote under 3.5 on a test engine; every
     document of the example of an isolation carries 3.6, under which the tool computed it with its reference model, the
     engine version set to a neutral value while it ran (contracts/v3/README.md, Examples); the request and the response
-    of a state that cannot be calculated carry 3.7, whose code the response holds."""
+    of a state that cannot be calculated carry 3.7, whose code the response holds, and so does the manifest of the
+    elements of several revisions, whose member ``span`` is one of 3.7."""
     for path in EXAMPLES.rglob("*.json"):
         if path.name == "index.json" or "unsupported-version" in path.parts or "duplicate-member" in path.parts:
             continue
         document = strict_json(path)
         if path.relative_to(EXAMPLES).parts[0] == "isolate":
             assert document["contract_version"] == "3.6", path
-        elif "state-not-calculated" in path.parts:
+        elif "state-not-calculated" in path.parts or path == EXAMPLES / "reference" / "changes.elements.span.json":
             assert document["contract_version"] == "3.7", path
         elif document.get("document") in ("model_point_tables", "breakdown_result") \
                 or path == EXAMPLES / "reference" / "changes.elements.json" \
@@ -1734,6 +1754,70 @@ def test_the_element_example_is_a_manifest_of_the_elements_of_one_revision():
     assert list(validator("changes.schema.json").iter_errors(manifest))
 
 
+def span_example() -> dict:
+    return strict_json(EXAMPLES / "reference" / "changes.elements.span.json")
+
+
+def test_the_element_example_of_several_revisions_holds_those_of_each_in_the_order_of_the_history():
+    """The example splits the first three revisions of the derived example, the third of which changes no file of the
+    stage. Every element names the same span, whose ends are those of the history, and no other revision than its own
+    as a prerequisite; a file that two revisions change would have elements of both."""
+    manifest, derived = span_example(), derived_manifest()
+    line = [derived["history"]["from"], *(change["id"] for change in derived["changes"][:3])]
+    assert manifest["contract_version"] == "3.7" and "history" not in manifest
+    assert manifest["manifest_id"] == f"elements-{line[0]}-{line[3]}"
+    assert manifest["base_release"] == derived["base_release"]
+    assert [(change["realisation"]["revision"], change["realisation"]["path"], change["class"])
+            for change in manifest["changes"]] == [
+        (line[1], "lapse_table.csv", "parameter"), (line[2], "parameters.csv", "parameter"),
+        (line[2], "projection.rules", "code")]
+    for change in manifest["changes"]:
+        realisation = change["realisation"]
+        assert realisation["span"] == {"source": "git", "from": line[0], "to": line[3]}
+        assert change["id"] == f"{realisation['revision']}:{realisation['path']}:1"
+        assert change["prerequisites"] == change["conflicts"] == []
+
+
+SPAN_SHAPES = {
+    "example": (lambda span: span, True),
+    "another-source": (lambda span: {**span, "source": "toy_folders"}, True),
+    "without-source": (lambda span: {name: value for name, value in span.items() if name != "source"}, False),
+    "without-from": (lambda span: {name: value for name, value in span.items() if name != "from"}, False),
+    "without-to": (lambda span: {name: value for name, value in span.items() if name != "to"}, False),
+    "another-member": (lambda span: {**span, "count": 3}, False),
+    "a-source-that-is-no-identifier": (lambda span: {**span, "source": "Git"}, False),
+    "an-empty-end": (lambda span: {**span, "from": ""}, False),
+    "an-end-that-is-no-text": (lambda span: {**span, "to": 3}, False),
+    "no-object": (lambda span: [span["source"], span["from"], span["to"]], False),
+    "null": (lambda span: None, False),
+}
+
+
+@pytest.mark.parametrize("name", SPAN_SHAPES)
+def test_the_schema_closes_the_span_of_an_element(name):
+    """Since 3.7: ``span`` holds the source and the two ends and nothing else. The faults stand at the span."""
+    alter, accepted = SPAN_SHAPES[name]
+    manifest = span_example()
+    realisation = manifest["changes"][0]["realisation"]
+    realisation["span"] = alter(realisation["span"])
+    errors = list(validator("changes.schema.json").iter_errors(manifest))
+    assert (not errors) == accepted
+    assert all(list(error.absolute_path)[:4] == ["changes", 0, "realisation", "span"] for error in errors)
+
+
+def test_a_manifest_of_3_7_alone_may_hold_a_span():
+    """A manifest of 3.4 to 3.6 closes the element without ``span``, so the member is refused at its place. One of 3.0
+    to 3.3 leaves the shape open; there the reader refuses the member (``tests/test_elements.py``)."""
+    for version, refused in (*((version, False) for version in ("3.0", "3.1", "3.2", "3.3", "3.7")),
+                             *((version, True) for version in ("3.4", "3.5", "3.6"))):
+        manifest = {**span_example(), "contract_version": version}
+        places = [list(error.absolute_path) for error in validator("changes.schema.json").iter_errors(manifest)]
+        assert places == [["changes", number, "realisation", "span"] for number in range(3) if refused], version
+        for change in manifest["changes"]:
+            del change["realisation"]["span"]
+        assert not list(validator("changes.schema.json").iter_errors(manifest)), version
+
+
 # --- the consistency of the pack ----------------------------------------------------
 #
 # Each check is a function of a pack folder and, for the codes, the folder of the package, so that it runs on the
@@ -2025,9 +2109,18 @@ def test_each_version_has_its_own_schemas():
             assert list(validator("run.schema.json", other).iter_errors(request)), (minor, other)
 
 
+# What a document of 3.7 may hold and one of 3.6 may not: per schema and place of the member (``*`` is any entry of a
+# list) the versions that the schema names to refuse it. Apart from this list 3.7 is 3.6 to every schema, which the next
+# two tests check; a further member of 3.7 joins it.
+MEMBERS_OF_3_7 = {
+    ("changes.schema.json", ("changes", "*", "realisation", "span")): ["3.4", "3.5", "3.6"],
+}
+
+
 def test_every_schema_that_compares_the_version_treats_3_7_as_3_6():
-    """Contract 3.7 changes what ends a run, and no document type and no member: a schema that lists versions names
-    both or neither, and one that asks for a single version asks for neither."""
+    """Contract 3.7 changes what ends a run and what a run may select, and no document type: apart from the members of
+    ``MEMBERS_OF_3_7`` a schema that lists versions names both or neither, and one that asks for a single version asks
+    for neither."""
     def compared(node):
         if isinstance(node, dict):
             for name, value in node.items():
@@ -2043,14 +2136,15 @@ def test_every_schema_that_compares_the_version_treats_3_7_as_3_6():
         lists = list(compared(schema))
         # No version stands in the schema outside the lists found.
         assert (SCHEMAS / name).read_text("utf-8").count('"3.') == sum(map(len, lists)), name
-        for versions in lists:
-            assert ("3.6" in versions) == ("3.7" in versions), (name, versions)
+        apart = [versions for versions in lists if ("3.6" in versions) != ("3.7" in versions)]
+        assert apart == [versions for (schema_name, _), versions in MEMBERS_OF_3_7.items() if schema_name == name], name
 
 
 def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
     """Every example of the pack, as it is, without each of its members, and with a member no schema names in each of
-    its objects, has the same faults under 3.6 and under 3.7. The entries of a list count as one place, so each
-    alteration is tried once per document type, place, and type of realisation."""
+    its objects, has the same faults under 3.6 and under 3.7, but for the members of ``MEMBERS_OF_3_7``: 3.6 refuses
+    each at its place, and 3.7 never does. The entries of a list count as one place, so each alteration is tried once
+    per document type, place, and type of realisation."""
     def objects(node, place=()):
         if isinstance(node, dict):
             yield place, node
@@ -2061,15 +2155,30 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
                 yield from objects(value, (*place, "*"))
 
     def faults(document, schema, version):
-        errors = validator(schema).iter_errors({**document, "contract_version": version})
-        return sorted((str(error.absolute_path), error.message.replace("3.7", "3.6")) for error in errors)
+        """The faults of a document, and the places of those that forbid a member as such, whatever its value."""
+        found, forbidden = [], set()
+        for error in validator(schema).iter_errors({**document, "contract_version": version}):
+            if error.schema == {"not": {}}:
+                forbidden.add(tuple("*" if isinstance(step, int) else step for step in error.absolute_path))
+            else:
+                found.append((str(error.absolute_path), error.message.replace("3.7", "3.6")))
+        return sorted(found), forbidden
+
+    def compared(document, schema):
+        """The faults under 3.6, which are those under 3.7 but for the members of 3.7 that the document holds."""
+        (under_3_6, forbidden), under_3_7 = (faults(document, schema, version) for version in ("3.6", "3.7"))
+        held = {(*place, name) for place, node in objects(document) for name in node}
+        new = {place for name, place in MEMBERS_OF_3_7 if name == schema} & held
+        shown.update((schema, place) for place in new)
+        assert (under_3_6, forbidden - new) == under_3_7 and new <= forbidden, (path, new)
+        return under_3_6
 
     schemas = {document["path"]: document["schema"] for example in cases() if example.get("level") != "parse"
                for document in example["documents"]}
-    seen, refused = set(), 0
+    seen, shown, refused = set(), set(), 0
     for path, schema in schemas.items():
         document = strict_json(EXAMPLES / path)
-        assert faults(document, schema, "3.6") == faults(document, schema, "3.7"), path
+        compared(document, schema)
         for place, node in objects(document):
             for name in [*node, None]:
                 alteration = (document.get("document"), place, str(node.get("type")), name)
@@ -2081,12 +2190,10 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
                     node["named_by_no_schema"] = 1
                 else:
                     del node[name]
-                under_3_6, under_3_7 = (faults(document, schema, version) for version in ("3.6", "3.7"))
-                assert under_3_6 == under_3_7, (path, *alteration)
-                refused += bool(under_3_6)
+                refused += bool(compared(document, schema))
                 node.clear()
                 node.update(members)
-    assert refused > 500
+    assert refused > 500 and shown == set(MEMBERS_OF_3_7)
 
 
 def test_schema_level_cases_exist():

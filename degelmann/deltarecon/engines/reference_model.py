@@ -3,7 +3,7 @@
 This is the only module that imports modelx and the only one that reads the clone, with
 dulwich; no module of the package starts a process, so no installed Git is needed. It checks
 the release identity, restores the state of the named revisions to a scratch folder,
-applies the enabled text patches or elements of a revision there, lists the model points,
+applies the enabled text patches or elements of revisions there, lists the model points,
 projects a selection, maps the model's variables to the quantity names of the domain
 reference, reports failures, and builds the parameter inventory. It also reads the history
 between two revisions (the main line, the log messages, and the classes of the touched
@@ -60,7 +60,7 @@ import of the exported package that fails ends the run with the outcome ``error`
 
 Within one engine object the package exported for a state is kept, keyed by the files of the
 product folder (the model point table as laid over it), and copied into a later state with the
-same files instead of being exported again; a state with text patches or elements of a revision
+same files instead of being exported again; a state with text patches or elements of revisions
 is always exported. The copies lie in a temporary folder that lives no longer than the engine
 object.
 
@@ -130,10 +130,12 @@ the label of the base identity, and the present engine version of the computatio
 base identity names.
 
 A change of the type ``revision_element`` names a part of one commit, see
-:mod:`degelmann.deltarecon.elements`. The enabled elements of one commit are applied to the files
-of the release of the request before they are written, the model point table being that of the
-input-data commit. Each file an element touches must be, in that release, the file before the
-commit; no other file is compared. ``revision_files`` gives the files of a commit that differ from
+:mod:`degelmann.deltarecon.elements`. The enabled elements, of one commit or of the span of commits
+their manifest names, are applied to the files of the release of the request before they are written,
+the model point table being that of the input-data commit. Each file an element of one commit touches
+must be, in that release, the file before the commit; no other file is compared. With a span every file
+that an element of the manifest touches must be that of the older commit, but for the model point table
+when no element of it is enabled. ``revision_files`` gives the files of a commit that differ from
 its first parent and have a class, see "History". A path without a class, and one whose mode alone
 changed, is left out.
 
@@ -1293,7 +1295,7 @@ class ReferenceModel:
     def _state_files(self, stage: str, release: dict, enabled: list[dict], repositories: Path, hold,
                      identity) -> tuple[Path, dict[str, str], dict[str, bytes | None], list[dict]]:
         """The clone, the files of the state the arguments of :meth:`open` name (path and blob id), the
-        content the enabled elements of a commit give (empty without an element), and the enabled text
+        content the enabled elements give (empty without an element), and the enabled text
         patches, which are applied to a written tree only.
 
         ``identity`` reads the state revision and the input-data revision of ``release``: :meth:`open`
@@ -1317,7 +1319,7 @@ class ReferenceModel:
         def base_content(name: str) -> bytes | None:
             return file_contents(clone, files, [name])[name] if name in files else None
 
-        # The content of the files the enabled elements of a commit touch; empty without an element.
+        # The content of the files the enabled elements touch; empty without an element.
         changed = subset_contents(enabled, SOURCE, lambda name: self.revision_files(stage, name, repositories),
                                   base_content)
         if revisions:  # the state after the last enabled revision; the request's state is the base

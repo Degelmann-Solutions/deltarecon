@@ -16,9 +16,10 @@ run, the comparison, the walk, the search, and the replay of a 3.3 record, and i
 every 3.4 document as before: the requests, the records, and the replay of a 3.4 record are here, a walk folder
 written under 3.4 in ``test_search.py``. Contract 3.6 (the last levels of an isolation) reads every 3.5 document
 as before, tested here and there in the same way, and an isolation reads a folder and an order file of 3.5
-(``test_isolate.py``). Contract 3.7 (a run whose state breaks off) reads every 3.6 document as before, tested in
-the same places, and its schemas treat a document of 3.7 as they treat the same one of 3.6 (``test_contracts.py``);
-a document carrying a later version, ``3.8``, is rejected with ``unsupported_version``.
+(``test_isolate.py``). Contract 3.7 (a run whose state breaks off, and the elements of several revisions) reads every
+3.6 document as before, tested in the same places, and its schemas treat a document of 3.7 as they treat the same one
+of 3.6, apart from the members that are new with 3.7 (``test_contracts.py``, ``MEMBERS_OF_3_7``); a document carrying a
+later version, ``3.8``, is rejected with ``unsupported_version``.
 """
 from __future__ import annotations
 

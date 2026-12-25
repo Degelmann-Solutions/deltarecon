@@ -1568,3 +1568,31 @@ def test_the_element_example_of_the_pack_is_what_the_tool_writes(tmp_path):
         for path, change_class in (("parameters.csv", "parameter"), ("projection.rules", "code"))), ())
     assert split(files) == example["changes"]
     assert build_element_manifest(files, "liability_cashflow", example["base_release"]) == example
+
+
+@written_under("3.7")  # the example is a document of 3.7
+def test_the_element_example_of_several_revisions_is_what_the_tool_writes(tmp_path):
+    """The manifest of the elements of the first three revisions of ``changes.derived.json`` on the release of the
+    example: the text patches of ``changes.json`` for the lapse rate and for the claim expense give the files after
+    the first and the second revision, and the third one changes a file without a class."""
+    from degelmann.deltarecon.derive import build_span_manifest
+    from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles
+    derived = stored(EXAMPLE / "changes.derived.json")
+    ids = [derived["history"]["from"], *(change["id"] for change in derived["changes"][:3])]
+    patches = {change["id"]: change for change in stored(EXAMPLE / "changes.json")["changes"]}
+    states = [EXAMPLE / "release"]
+    for number, names in enumerate((["chg-lapse-year-1-down"], ["chg-claim-expense-parameter",
+                                                                "chg-claim-expense-rule"], [])):
+        states.append(tmp_path / str(number))
+        shutil.copytree(states[-2], states[-1])
+        changes_contract.apply_changes(states[-1], [patches[name] for name in names], EXAMPLE)
+    revisions = []
+    for before, after, old, new in zip(ids, ids[1:], states, states[1:]):
+        changed = [path for path in ("lapse_table.csv", "parameters.csv", "projection.rules")
+                   if (old / path).read_bytes() != (new / path).read_bytes()]
+        revisions.append(RevisionFiles("git", before, after, tuple(
+            ChangedFile(path, "code" if path.endswith(".rules") else "parameter", (old / path).read_bytes(),
+                        (new / path).read_bytes()) for path in changed), () if changed else ("README.md",)))
+    manifest = build_span_manifest({"source": "git", "from": ids[0], "to": ids[-1]}, revisions, derived["stage"],
+                                   derived["base_release"])
+    assert document_bytes(manifest) == (EXAMPLE / "changes.elements.span.json").read_bytes()

@@ -1,0 +1,87 @@
+{
+  "document": "change_manifest",
+  "contract_version": "3.7",
+  "stage": "liability_cashflow",
+  "manifest_id": "elements-1d6a0d0cde197b83580e5e17c93192c34572d838-0767d650b32a037f9a98260a8a7531c7ade3d8af",
+  "base_release": "N",
+  "changes": [
+    {
+      "id": "f291e79376fd8157cefa009bc06d213711b6490b:lapse_table.csv:1",
+      "class": "parameter",
+      "description": "lapse_table.csv: lines 1 to 5 before, lines 1 to 5 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "f291e79376fd8157cefa009bc06d213711b6490b",
+        "path": "lapse_table.csv",
+        "old": {
+          "start": 1,
+          "count": 5
+        },
+        "new": {
+          "start": 1,
+          "count": 5
+        },
+        "span": {
+          "source": "git",
+          "from": "1d6a0d0cde197b83580e5e17c93192c34572d838",
+          "to": "0767d650b32a037f9a98260a8a7531c7ade3d8af"
+        }
+      }
+    },
+    {
+      "id": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f:parameters.csv:1",
+      "class": "parameter",
+      "description": "parameters.csv: lines 7 to 9 before, lines 7 to 10 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f",
+        "path": "parameters.csv",
+        "old": {
+          "start": 7,
+          "count": 3
+        },
+        "new": {
+          "start": 7,
+          "count": 4
+        },
+        "span": {
+          "source": "git",
+          "from": "1d6a0d0cde197b83580e5e17c93192c34572d838",
+          "to": "0767d650b32a037f9a98260a8a7531c7ade3d8af"
+        }
+      }
+    },
+    {
+      "id": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f:projection.rules:1",
+      "class": "code",
+      "description": "projection.rules: lines 1 to 4 before, lines 1 to 4 after",
+      "prerequisites": [],
+      "conflicts": [],
+      "realisation": {
+        "type": "revision_element",
+        "source": "git",
+        "revision": "0b2f58ed2d975f2ebd8bc4ac58a1c37d3d62997f",
+        "path": "projection.rules",
+        "old": {
+          "start": 1,
+          "count": 4
+        },
+        "new": {
+          "start": 1,
+          "count": 4
+        },
+        "span": {
+          "source": "git",
+          "from": "1d6a0d0cde197b83580e5e17c93192c34572d838",
+          "to": "0767d650b32a037f9a98260a8a7531c7ade3d8af"
+        }
+      }
+    }
+  ]
+}

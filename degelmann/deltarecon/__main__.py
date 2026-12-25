@@ -16,6 +16,8 @@
         --walk runs/walk --output runs/search
     uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
         --label before --output runs/elements.json
+    uv run python -m degelmann.deltarecon elements --older fa368575a66d97c94e96dffc62b273ec95511b12 \\
+        --newer 887b7181d22550eda2fb52fa1a6bd77376d4eb2e --label N --output runs/elements-of-the-history.json
     uv run python -m degelmann.deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate
     uv run python -m degelmann.deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points
     uv run python -m degelmann.deltarecon breakdown runs/regression-n/compare.run-record.json \\
@@ -146,6 +148,19 @@ element whose file in the release is not the file before the revision is rejecte
 rejected with ``unknown_reference``; a revision that yields no element, a path with a control
 character, an added file that takes the place of a path left out, and an engine that does not
 offer the split are usage errors; nothing is written then.
+
+With ``--older`` and ``--newer`` in the place of ``--revision``, ``elements`` splits every revision after the older
+one up to the newer one, each as it is split alone, and writes all elements into one manifest on the older state, in
+the order of the history; each element names both ends in its member ``span``. It prints the same, and besides the
+number of the revisions, those that yield no element, and the revision of each path left out. Any selection of the
+elements runs on the older revision in the same way, and with every element the state is the newer one on the paths
+split. An element may need an earlier one that it does not name as a prerequisite: where the state does not hold the
+lines a hunk was made on, or equal lines leave open whether it does, the run is rejected with
+``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
+line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
+element, one with a revision that cannot be split, and one whose elements together do not give a file of the newer
+state, or are not sure to, because the engine leaves out a change of its path or of a file in its place; the engine
+names such a path only, so a change of the file mode alone counts as well.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
@@ -313,7 +328,8 @@ reproduced, also with missed contributions, or an isolation that selects a set; 
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
 comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
-manifest that cannot be derived, a revision without a state before it, a walk that is refused,
+manifest that cannot be derived, a revision without a state before it, a split between two revisions that do not
+lie on one line, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
 search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
 that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
@@ -325,8 +341,9 @@ walk or search folder cannot be read (only the run record of the folder of an is
 folder is refused with ``walk_mismatch`` or ``search_mismatch``), an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
 from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
-no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
-of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
+no element, the elements of several revisions do not give the newer state, ``elements`` is given neither one revision
+nor two ends, or both, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a
+prefix of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
 exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
 model point tables or gives faulty ones, or the engine gives a faulty answer of ``stage_classes`` to a walk or a
 search that holds a kind.
@@ -344,7 +361,7 @@ from . import interruption, quickstart
 from .attributes import breakdown, model_points, render
 from .documents import Rejection
 from .compare import CompareResult, compare
-from .derive import derive, derive_elements
+from .derive import derive, derive_elements, derive_span
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
 from .isolate import isolate
 from .search import TARGET_ONLY, search
@@ -603,23 +620,49 @@ def command_derive(args) -> int:
 
 
 def command_elements(args) -> int:
+    several = args.older is not None
+    if several != (args.newer is not None) or several == (args.revision is not None):
+        raise UsageError("elements splits one revision, named by --revision, or every revision after one up to "
+                         "another, named by --older and --newer together")
     try:
         # One worker: the split projects no point, so DELTARECON_WORKERS does not concern it.
-        result = derive_elements(engine(1), Path(args.output), stage=args.stage, label=args.label,
-                                 revision=args.revision, repositories=args.repositories)
+        if several:
+            result = derive_span(engine(1), Path(args.output), stage=args.stage, label=args.label,
+                                 older=args.older, newer=args.newer, repositories=args.repositories)
+        else:
+            result = derive_elements(engine(1), Path(args.output), stage=args.stage, label=args.label,
+                                     revision=args.revision, repositories=args.repositories)
     except Rejection as rejection:  # nothing is written
         print("elements: rejected")
         print_diagnostic(rejection.diagnostic())
         return 1
-    files, changes = result.files, result.manifest["changes"]
-    say(f"elements: {len(changes)} of {files.revision}")
-    say(f"state before: {files.before}")
+    changes = result.manifest["changes"]
+
+    def printable(path: str) -> str:
+        """No id holds a path left out, so it may hold a control character, which would start another line."""
+        return path if path.isprintable() else ascii(path)
+
+    if several:
+        older, newer, revisions = result.span["from"], result.span["to"], result.revisions
+        say(f"elements: {len(changes)} from {len(revisions)} revision{'' if len(revisions) == 1 else 's'} after "
+            f"{older} up to {newer}")
+        named = {change["realisation"]["revision"] for change in changes}
+        without = [files.revision for files in revisions if files.revision not in named]
+        left_out = [f"{files.revision}: {printable(path)}" for files in revisions for path in files.left_out]
+    else:
+        older, without = result.files.before, None
+        say(f"elements: {len(changes)} of {result.files.revision}")
+        left_out = [printable(path) for path in result.files.left_out]
+    say(f"state before: {older}")
     for change in changes:
         say(f"  {change['id']} [{change['class']}] {change['description']}")
-    say(f"left out: {len(files.left_out) or 'none'}")
-    for path in files.left_out:
-        # No id holds such a path, so it may hold a control character, which would start another line.
-        say(f"  {path if path.isprintable() else ascii(path)}")
+    if without is not None:
+        say(f"without an element: {len(without) or 'none'}")
+        for revision in without:
+            say(f"  {revision}")
+    say(f"left out: {len(left_out) or 'none'}")
+    for line in left_out:
+        say(f"  {line}")
     print(f"manifest: {os.path.relpath(result.manifest_path)}")
     return 0
 
@@ -882,15 +925,34 @@ def main(argv: list[str] | None = None) -> int:
                          help="path of the manifest to write; its folder must exist")
     history.set_defaults(handler=command_derive)
 
-    splitter = commands.add_parser("elements", help="split one revision into its elements and write them as a "
-                                                    "change manifest on the state before it")
-    splitter.add_argument("--revision", required=True, metavar="REVISION",
+    splitter = commands.add_parser("elements", help="split one revision, or every revision between two states, into "
+                                                    "elements and write them as one change manifest on the older state",
+                                   description="Split one revision into its elements, each a hunk of a file or a whole "
+                                   "file, and write them as a change manifest on the state before it; a run enables any "
+                                   "set of them. With --older and --newer one manifest holds the elements of every "
+                                   "revision after the older one up to the newer one, in the order of the history, on "
+                                   "the older state. An element of such a manifest may need an earlier one that it does "
+                                   "not name as a prerequisite: when the state of a selection does not hold the lines "
+                                   "the element was made on, or leaves open which lines they are, the run is rejected "
+                                   "with elements_not_applicable. A moved file is one deleted and one added file, and "
+                                   "the added one brings the earlier changes of the old path with it. Two revisions are "
+                                   "refused when all elements together are not sure to give the files of the newer one: "
+                                   "the engine leaves out a path before the first or after the last element of that "
+                                   "path, or one in whose place a later revision adds a file, also where only the mode "
+                                   "of the file changed.")
+    splitter.add_argument("--revision", metavar="REVISION",
                           help="the revision to split, a name the engine reads; for the reference model a commit "
                                "of the clone of its repository, named by a full or abbreviated hash, a branch, "
-                               "a tag, or HEAD (no suffix such as HEAD~1)")
+                               "a tag, or HEAD (no suffix such as HEAD~1); either this option or --older and --newer")
+    splitter.add_argument("--older", metavar="REVISION",
+                          help="the state to start from, named like --revision: every revision after it is split, up "
+                               "to that of --newer; the older one itself is not; only together with --newer")
+    splitter.add_argument("--newer", metavar="REVISION",
+                          help="the last revision to split, named like --revision; the older one must lie on its main "
+                               "line; only together with --older")
     splitter.add_argument("--label", required=True,
-                          help="label of the state before the revision, the base release of the manifest; a request "
-                               "that enables elements names that state with the same label")
+                          help="label of the state before the revision, or of the older state, the base release of the "
+                               "manifest; a request that enables elements names that state with the same label")
     splitter.add_argument("--stage", help="the stage of the manifest, one the engine declares "
                                           "(default: the engine's only stage)")
     splitter.add_argument("--output", required=True,

@@ -1598,6 +1598,134 @@ def record(world: Path, name: str, engine=None, folder: str | None = None, furth
     return result.record_path
 
 
+# --- selections of elements of several revisions, worked out by hand ---
+
+NO_FILE = "-"
+# Per case one file as each revision of a history leaves it, the oldest first and set apart by ``|``, then the
+# elements of it that a run enables, and the file of the state or the element that does not fit. A word is a line, the
+# same word the same line. An element is the number of its revision, counted from 1, and after a colon its number in
+# the file where that is not 1.
+SELECTIONS = {
+    # The place of a change, and the lines beside it.
+    "a line two above it is changed": ("a b c d e f | a B c d e f | a B c D e f", "2", "a b c D e f"),
+    "a line two below it is changed": ("a b c d e f | a b c d E f | a b C d E f", "2", "a b C d e f"),
+    "lines above are added": ("a b c d e f g h | a x y b c d e f g h | a x y b c d e F g h", "2", "a b c d e F g h"),
+    "a line above is deleted": ("a b c d e f g h | a c d e f g h | a c d e f G h", "2", "a b c d e f G h"),
+    "a line is moved to the end": ("a b c d e f g h | a c d e f g h b | a c D e f g h b", "2", "a b c D e f g h"),
+    "a later revision changes the line below": ("a b c d | a B c d | a B C d", "1", "a B c d"),
+    "the line above is changed": ("a b c d | a B c d | a B C d", "2", "refused 2"),
+    "the line below is changed": ("a b c d | a b C d | a B C d", "2", "refused 2"),
+    "the line itself is changed": ("a b c | a x c | a y c", "2", "refused 2"),
+    "the line itself is changed, and that is enabled": ("a b c | a x c | a y c", "1 2", "a y c"),
+    "a line is deleted where one is added": ("a b c d | a b d | a b x d", "2", "refused 2"),
+    "a line is deleted beside the changed one": ("a b c d | a b d | a B d", "2", "refused 2"),
+    "a line is added beside the changed one": ("a b c d | a b x c d | a b x C d", "2", "refused 2"),
+    "a line is added two above the changed one": ("a b c d e | a x b c d e | a x b c D e", "2", "a b c D e"),
+    "a line between two changes of a hunk is changed": (
+        "a b c d e f g | a b c D e f g | a B c D e F g", "2", "refused 2"),
+    "the middle one of three, on the line below": ("a b c d | a x c d | a x y d | a z y d", "1 3", "refused 3"),
+    "the middle one of three, two lines below": ("a b c d e | a x c d e | a x c y e | a z c y e", "1 3", "a z c d e"),
+    # Two hunks of one revision.
+    "the other hunk of the earlier revision": (
+        "a b c d e f g h i j k l m n o p q r s t | a b C d e f g h i j k l m n o p Q r s t | "
+        "a b C d e f g h i j k l m n o P Q r s t", "1:2 2", "a b c d e f g h i j k l m n o P Q r s t"),
+    "the hunk of the earlier revision beside the change": (
+        "a b c d e f g h i j k l m n o p q r s t | a b C d e f g h i j k l m n o p Q r s t | "
+        "a b C d e f g h i j k l m n o P Q r s t", "1 2", "refused 2"),
+    "two hunks below added lines": (
+        "a b c d e f g h i j k l m n o p | a x y b c d e f g h i j k l m n o p | "
+        "a x y b c d E g h i j k l m n O n p", "2 2:2", "a b c d E g h i j k l m n O n p"),
+    "the first of two hunks moves the second": (
+        "a b c d e f g h i j k l m n o p | a b x y c d e f g h i j k l m n O p", "1:2",
+        "a b c d e f g h i j k l m n O p"),
+    # Lines given back.
+    "a line is changed and changed back": ("a b c d e | a b x d e | a b c d e | a b C d e", "3", "a b C d e"),
+    "a line beside is changed and changed back": ("a b c d e | a b x d e | a b c d e | a B c d e", "3", "a B c d e"),
+    "one of two changed lines is changed back": (
+        "a b c d e | a b x y e | a b c y e | a b C y e", "3", "refused 3"),
+    "one of two changed lines beside is changed back": (
+        "a b c d e | a b x d e | a b x y e | a b c y e | a B c y e", "4", "refused 4"),
+    "a line is changed back after a change beside it": (
+        "a b c d e | a b x d e | a b x D e | a b c D e", "2", "refused 2"),
+    "lines are deleted and put back": ("a b c d | a d | a b c d | a B c d", "3", "a B c d"),
+    "lines are put back in another order": ("a b c d | a d | a c b d | a c B d", "3", "refused 3"),
+    "a file is deleted and put back": ("a b c | - | a b c | a B c", "3", "a B c"),
+    "a file is deleted and put back with other lines": ("a b c | - | d e f | d E f", "3", "refused 3"),
+    # The start and the end of a file.
+    "the first line is deleted where one is added": ("a b c | b c | x b c", "2", "refused 2"),
+    "the last line is deleted where one is added": ("a b c | a b | a b x", "2", "refused 2"),
+    "a line is added at the start": ("a b c | a b C | x a b C", "2", "x a b c"),
+    "a line is added at the end": ("a b c | A b c | A b c x", "2", "a b c x"),
+    "a line is added at the start before an added one": ("a b | x a b | y x a b", "2", "refused 2"),
+    "a file is emptied and filled": ("a |  | b", "2", "refused 2"),
+    "an empty file is filled": (" | a | a b", "1", "a"),
+    "an empty file is filled further": (" | a | a b", "2", "refused 2"),
+    # Equal lines.
+    "one of two equal blocks is deleted, the other changed": ("t p q p q z | t p q z | t P q z", "2", "refused 2"),
+    "a block that ends like the one above it is deleted, and that one gets a line": (
+        "f a r g b r z | f a r z | f a r n z", "2", "refused 2"),
+    "a block is copied below, and the original changed": ("t p q z | t p q p q z | t P q p q z", "2", "refused 2"),
+    "the compared lines stand elsewhere": (
+        "a b c m A b c z | A b c m A b c z | A B c m A b c z", "2", "refused 2"),
+    "a line further down than a doubled one is changed": ("a b c d | a b b c d | a b b c D", "2", "a b c D"),
+    "two lines are exchanged, and one is changed": ("a b c d | a c b d | a c B d", "2", "refused 2"),
+    "one of three equal lines is deleted beside a change": ("a x x x b | A x x x b | A x x b", "2", "refused 2"),
+    "one of three equal lines is deleted two below a change": (
+        "a m x x x b | A m x x x b | A m x x b", "2", "a m x x b"),
+    # Two equal blocks. The history tells which of them is left, and a search for the text would find the other one.
+    # When they change places, one step after the other, until the file is what it was, a change applies where it was
+    # made; when another line has changed as well, the history and the file as a whole name different blocks.
+    "the first of two equal blocks is deleted, then the line between, and the other one is changed": (
+        "p q r y p q r z | y p q r z | p q r z | p Q r z", "3", "p q r y p Q r z"),
+    "two equal blocks change places until the file is the same again": (
+        "p q r y p q r | y p q r | p q r y | p q r y p q r | p Q r y p q r", "4", "p Q r y p q r"),
+    "two equal blocks change places while another line changes": (
+        "p q r y p q r a b | y p q r a b | p q r y a b | p q r y p q r a B | p Q r y p q r a B", "4", "refused 4"),
+    # Whole files, and lines of a file that the state does not hold.
+    "the file is added": ("- | a b c | a B c", "2", "refused 2"),
+    "the file is added, and that is enabled": ("- | a b c | a B c", "1 2", "a B c"),
+    "a changed file is deleted": ("a b c | a B c | -", "2", "refused 2"),
+    "a changed file is deleted, and the change is enabled": ("a b c | a B c | -", "1 2", "-"),
+    "a file changed and changed back is deleted": ("a b c | a B c | a b c | -", "3", "-"),
+    "a file is added in the place of a deleted one": ("a b | - | c d", "2", "refused 2"),
+    "a file is deleted and another one added": ("a b | - | c d", "1 2", "c d"),
+    "a file is added and deleted": ("- | a b | -", "1 2", "-"),
+    # A block is copied, and a line of the copy is changed: below or above the original, with or without a line of
+    # its own above the copy. Without the copy, no line of the original may be changed.
+    **{f"line {number} of a copy of {len(block)} lines {place} the original{', with a head' if head else ''}": (
+        " | ".join(" ".join(lines) for lines in (
+            ["t", *block, "z"], ["t", *copy, "z"], ["t", *copy[:at], "X", *copy[at + 1:], "z"])),
+        "2", "refused 2")
+       for block in (["p", "q"], ["p", "q", "r", "s", "u"]) for place in ("below", "above") for head in ([], ["h"])
+       for number in range(1, len(block) + 1)
+       for copy in [[*block, *head, *block] if place == "below" else [*head, *block, *block]]
+       for at in [len(head) + number - 1 + (len(block) if place == "below" else 0)]},
+}
+
+
+def file_of_words(words: str) -> bytes | None:
+    """A file of :data:`SELECTIONS`: one line per word, ``None`` for no file. Each line holds the text ``marked``, by
+    which a test finds a line that a message quotes, and is a rule as the stub engine of the isolation reads them."""
+    if words.strip() == NO_FILE:
+        return None
+    return "".join(f"{word} = 1  # marked\n" for word in words.split()).encode("utf-8")
+
+
+def selection_history(name: str) -> list[bytes | None]:
+    """The file of a case of :data:`SELECTIONS` after each revision, the oldest first."""
+    return [file_of_words(words) for words in SELECTIONS[name][0].split("|")]
+
+
+def selected(entries: list[dict], revisions: list[str], path: str, words: str) -> list[dict]:
+    """The change entries of the elements that ``words`` names in :data:`SELECTIONS`, for the file ``path``;
+    ``revisions`` are the ids of the revisions, the older state first."""
+    named = [f"{revisions[int(number)]}:{path}:{place or 1}"
+             for number, _, place in (word.partition(":") for word in words.split())]
+    chosen = [entry for entry in entries if entry["id"] in named]
+    assert [entry["id"] for entry in chosen] == named, (words, [entry["id"] for entry in entries])
+    return chosen
+
+
 # The domain reference ``TwoStages`` names for its second stage, qualified by a prefix of its own.
 OTHER_REFERENCE = DomainReference("deltarecon-tests/other_stage", "1")
 

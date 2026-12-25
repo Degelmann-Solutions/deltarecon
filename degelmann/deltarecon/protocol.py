@@ -140,8 +140,9 @@ class UsageError(_Report):
     a number of workers is not a whole number of at least 1; a switch is given without the
     switch or the value it needs; an option has a value it does not take; the engine a command
     selects cannot be loaded or called, or does not offer the operation the command needs; a
-    revision yields no element, or one no manifest can hold; or the history of a clone is cut off.
-    It writes no document and is not a :class:`Rejection`.
+    revision, or every one of a span, yields no element; a revision yields one no manifest can hold;
+    the elements of a span do not give its newer state, or are not sure to; or the history of a clone
+    is cut off. It writes no document and is not a :class:`Rejection`.
     """
 
 
@@ -320,12 +321,12 @@ class Engine(Protocol):
 
     Three operations are optional, all described at the end of this class. ``revision_files``: an
     engine offers it together with the realisation type ``revision_element``, and ``elements`` then
-    splits a revision into changes a run can enable one by one. ``model_point_tables``: with it
-    ``model-points`` writes the model point tables of a recorded run, and ``breakdown`` breaks a
-    comparison down by the attributes of its model points. ``stage_classes``: with it ``walk`` and
-    ``search`` name, for each kind they hold, the revisions that change a path the stage uses. An
-    engine without one of them works with every other command, and ``walk`` and ``search`` work
-    without ``stage_classes``.
+    splits a revision, or every revision between two states, into changes a run can enable one by
+    one. ``model_point_tables``: with it ``model-points`` writes the model point tables of a recorded
+    run, and ``breakdown`` breaks a comparison down by the attributes of its model points.
+    ``stage_classes``: with it ``walk`` and ``search`` name, for each kind they hold, the revisions
+    that change a path the stage uses. An engine without one of them works with every other command,
+    and ``walk`` and ``search`` work without ``stage_classes``.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -406,20 +407,24 @@ class Engine(Protocol):
         ``release`` instead of from that revision; each is a kind of ``holdable``.
 
         For changes of the type ``revision_element``, which only an engine that declares the type
-        receives, the state is the one ``release`` names with the enabled elements of one revision
-        applied to its files. The engine takes the new content of each touched file from
-        :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
-        is faulty or does not fit the release. It passes a function that reads a file of the
-        release, and that function returns the content the run computes from: a table that a state
-        holds twice, in a package and as input data, is read from the input data. A run with
-        elements raises a :class:`UsageError` when the history at hand is cut off.
+        receives, the state is the one ``release`` names with the enabled elements applied to its
+        files: elements of one revision, or of several when each one names the span of its manifest.
+        The engine passes them on as it received them and takes the new content of each touched file
+        from :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
+        is faulty or does not fit. It passes a function that gives the files of a revision, which is
+        asked for every revision of a span, and one that reads a file of the release, ``None`` for a
+        path that is no file of it. That function returns the content the run computes from: a table
+        that a state holds twice, in a package and as input data, is read from the input data. A run
+        with elements raises a :class:`UsageError` when the history at hand is cut off.
 
         The engine realises revisions of its own history source only: an enabled change of the
         type ``revision`` whose ``source`` is not the engine's is a change it cannot realise,
         and it raises a :class:`Rejection` with ``unsupported_realisation`` before it restores
         anything (rule 11 of ``contracts/v3/changes.md``).
 
-        Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
+        Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply, and with
+        ``elements_not_applicable`` when an element of several revisions does not fit because a change
+        of an earlier one is not enabled.
         Any other exception, here or from a call of the session, ends the run with the outcome
         ``error``, that of a ``sys.exit`` included. A :class:`UsageError` ends the command, and so does
         Ctrl+C or another signal that asks the command to end, whatever handler the engine has set up
@@ -468,7 +473,9 @@ class Engine(Protocol):
     # for the stage ``stage``. The revision before it is the one before it on the main line; a merge
     # of the source ``git`` is read against its first parent. The engine reads the files and their
     # classes; the core splits them into elements, see :mod:`degelmann.deltarecon.elements`. Renames
-    # are not detected: a moved file is one deleted and one added file. Nothing is restored and
+    # are not detected: a moved file is one deleted and one added file. A run with elements of several
+    # revisions reads the span of its manifest from the newer end back: it asks for each revision by
+    # its full identifier, and ``before`` names the next one to ask for. Nothing is restored and
     # nothing is written. It raises a :class:`Rejection` with ``unknown_reference`` when the history
     # holds no such revision or none before it, and a :class:`UsageError` when the history at hand
     # is cut off. An engine that offers it declares ``revision_element`` in ``realisations`` and

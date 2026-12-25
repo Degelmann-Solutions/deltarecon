@@ -201,13 +201,47 @@ and 3.6:
   `revision_element` in the open form of a type an engine declares; a reader
   of 3.4, 3.5, 3.6, or 3.7 reads and runs it as before, see
   [changes.md](changes.md#revision-element-profile). A change manifest of 3.4,
-  one of 3.5, one of 3.6, and one of 3.7 hold it in the same closed shape.
+  one of 3.5, one of 3.6, and one of 3.7 hold it in the same closed shape, but
+  that 3.7 admits the member `span` of the elements of several revisions.
 
 ### Changes from 3.6
 
-Version 3.7 is a minor version. A run whose calculation breaks off with an error
-ends with the outcome `error`, and a walk, a search, and an isolation treat it as
-every run with that outcome:
+Version 3.7 is a minor version. It lets a run apply any selection of the
+elements of several revisions, and it gives a run whose calculation breaks off
+with an error the outcome `error`.
+
+The elements of several revisions, see
+[changes.md](changes.md#elements-of-several-revisions):
+
+- One change manifest may hold the elements of every revision between two states,
+  in the order of the history, on the older state. A run enables any selection of
+  them. The new section of `changes.md` states what such a manifest holds, how the
+  place of a hunk follows from the history of its file when earlier changes are
+  left out, when an element fits, and the order of the checks. Up to 3.6 a run
+  applied elements of one revision alone.
+- The member `span` of a `revision_element`: the source of the history and its
+  older and newer revision, in every element of such a manifest. A manifest of
+  one revision does not hold it, and rule 13 applies to it unchanged; elements
+  of two revisions without `span` are refused as before.
+- The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics): the
+  manifest is sound, and an enabled element does not fit, because a change of an
+  earlier revision is not enabled or equal lines leave open where it belongs. A
+  release that is not the older state and elements in another order than the
+  history give `invalid_manifest`.
+- Two sentences of the [combination rules](changes.md#combination-rules) and of
+  the [change manifest](changes.md#change-manifest) name the exception: a
+  combination of such elements that the rules allow can still be refused, and an
+  element may need an earlier one that it does not name as a prerequisite.
+- `unrelated_revisions` also covers two states whose elements are asked for and
+  whose revisions do not lie on one main line.
+- The [order](#deterministic-ordering) of the elements of several revisions, and
+  the row `revision-elements` of the [behaviour matrix](#behaviour-matrix), which
+  names them. An isolation still searches the elements of one revision.
+- The example
+  [reference/changes.elements.span.json](examples/reference/changes.elements.span.json).
+
+A run whose calculation breaks off with an error ends with the outcome `error`,
+and a walk, a search, and an isolation treat it as every run with that outcome:
 
 - The outcome `error`, see [run.md](run.md#error-outcome), also covers an error
   the engine raises while it calculates the selected model points, other than its
@@ -245,11 +279,15 @@ every run with that outcome:
   [negative/state-not-calculated/](examples/negative/state-not-calculated/). The
   row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the
   calculation, and so does the description of the outcome in `run.schema.json`.
+
+The schemas:
+
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, `3.5`, `3.6`, or `3.7`. `run.schema.json` and `compare.schema.json`: the
   document types `model_point_tables` and `breakdown_result` accept `3.4`, `3.5`,
   `3.6`, and `3.7`. `changes.schema.json`: the closed shape of `revision_element`
-  applies to a change manifest of 3.4, of 3.5, of 3.6, and of 3.7.
+  applies to a change manifest of 3.4, of 3.5, of 3.6, and of 3.7, and admits the
+  optional member `span` in a document of `3.7` alone.
   `localise.schema.json`: the document types `isolation_result` and
   `element_order` accept `3.5`, `3.6`, and `3.7`, an `isolation_result` admits the
   optional member `without_groups` in a document of `3.6` and of `3.7`, and a
@@ -260,7 +298,7 @@ A 3.7 reader reads every document written under 3.6 as before. The replay of a
 run recorded under 3.6 with the outcome `error` writes its repeated response
 under 3.7; the two responses may differ in `contract_version` only. The examples
 of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid;
-the new one carries `3.7`. A reader of 3.6 rejects a 3.7 document with
+the new ones carry `3.7`. A reader of 3.6 rejects a 3.7 document with
 `unsupported_version`, since a reader accepts exactly the versions it implements.
 
 ### Changes from 3.5
@@ -1109,6 +1147,10 @@ A writer orders its output as follows, so that the same content gives the same f
   whose path blocks an added one and comes after it stands directly before the
   added file, several such by path; the elements of one file by their lines.
   See [changes.md](changes.md#revision-element-profile).
+- In a manifest of the elements of several revisions, whose order is its
+  application order as well: the revisions in the order of the history, the older
+  one first, and the elements of each revision as in a manifest of that revision
+  alone. See [changes.md](changes.md#elements-of-several-revisions).
 - In a walk result: states, steps, and the revisions of a step in history order;
   contributions and totals in quantity order; the held kinds by name, the
   revisions of `not_shown` and of `not_shown_for_stage` of each in history
@@ -1172,10 +1214,12 @@ A reader checks in this order: the JSON profile, the contract version, the
 schema, and then the reader rules in the numbered order of the contract, unless
 the contract states another order for them, as
 [run.md](run.md#model-point-tables) does for rule 23 and
-[compare.md](compare.md#breakdown-result) for the rules of a breakdown. A rule
-of this file applies at the point where a contract rule refers to it. When
-several rules are broken, the reader reports at least the diagnostic of the
-first broken rule in that order.
+[compare.md](compare.md#breakdown-result) for the rules of a breakdown. For the
+elements of several revisions
+[changes.md](changes.md#elements-of-several-revisions) states the order within
+rule 13. A rule of this file applies at the point where a contract rule refers
+to it. When several rules are broken, the reader reports at least the diagnostic
+of the first broken rule in that order.
 
 `code` is one of the names below. `message` is free text for a person.
 `model_point_ids` and `change_ids` name the subjects where there are any.
@@ -1199,9 +1243,10 @@ first broken rule in that order.
 | `invalid_inventory` | A parameter inventory repeats a name or a key, or a row does not fit its columns. |
 | `invalid_manifest` | A manifest breaks a manifest rule of the changes contract. |
 | `unmet_prerequisite` | An enabled change lacks an enabled prerequisite. |
+| `elements_not_applicable` | An enabled element of a manifest over several revisions does not fit the state of the selection: a change of an earlier revision that is not enabled changed the lines around it, its file, or the place of its file, or equal lines leave open which lines it was made on. |
 | `change_conflict` | Two enabled changes conflict. |
 | `unsupported_realisation` | The engine cannot realise a change of this realisation type. |
-| `unrelated_revisions` | A change manifest cannot be derived: the older revision does not lie on the main line of the newer one. |
+| `unrelated_revisions` | A change manifest cannot be derived, or the elements of the revisions between two states not be written: the older revision does not lie on the main line of the newer one. |
 | `model_point_failed` | The engine could not calculate a model point. Implied by the outcome `failed`. |
 | `no_model_point` | The engine has accepted the request and the state it restored holds no model point. Outcome `error`. |
 | `invalid_model_point_id` | The engine has accepted the request and the state yields a model point id that the schema of an id forbids. Outcome `error`. |
@@ -1269,7 +1314,7 @@ in [examples/index.json](examples/index.json) as `matrix_rows`.
 | `search` | Two recorded results as for a walk, a target of quantities and periods, and optionally a walk folder of the same two records | State 0 and state n run and are checked as the ends of a walk; the history is halved for the target, and only the states needed run. An interval whose ends agree on the target is not divided; an interval of one revision that differs is a contribution in the shape of a walk step; an interval that differs while neither half does gives `interval_not_resolved`. The result states the intervals judged, the contributions, and the runs of both arms with the runs saved, and names the held kinds as a walk result does; checked against a walk, it names the contributions it missed. A walk that does not attribute every revision gives `walk_not_attributed`, one that does not fit `walk_mismatch`, also one with a state whose request names a target, the record of a target-only run `target_only_record`, and nothing runs. Contributions that cancel within one interval are not seen. | [localise.md](localise.md#search) |
 | `derived-manifest` | Two results whose release identities name two revisions of one history | One change per revision on the main line after the older revision, in history order, each with the change before it as its only prerequisite; the references no revision fixes and that differ are named as the remainder. The same two results give the same manifest. Revisions that are not on one main line give `unrelated_revisions`, the record of a target-only run `target_only_record`, and no manifest. | [changes.md](changes.md#derived-manifest) |
 | `model-point-tables` | The model point tables of the state a run read | One CSV file per table and one document that names each file with its hash, its columns with their kinds, and its links. The first column of the first table is a key that holds every model point id of the run once; an empty field is the missing value. The writer leaves out every row that belongs to no model point of the run and breaks reader rule 21 or 22: each row of an id that the first table repeats, a row of the first table without an id, and a row with a number or a date that is none. The document, of 3.5, 3.6, or 3.7, names each row left out in `left_out` by its table, its number among the rows the engine gives, the rules it breaks, and, for a row of the first table that has one, its model point id. When a row of a model point of the run breaks one of these rules, no document is written. In a document, a table or column named twice, a further table without a link, a link the first table lacks, a missing or repeated id, or a number or date that is none gives `invalid_model_point_table`; in a document of 3.5, 3.6, or 3.7, a `response` that names a response of another stage than the document gives `stage_mismatch`, and one that names a response other than the succeeded run whose `run_id`, `release`, and `changes` the document repeats gives `response_mismatch`. | [run.md](run.md#model-point-tables) |
-| `revision-elements` | A change manifest of the elements of one revision, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. The state of an enabled set is the release of the request with the enabled elements applied to its files. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, and in a manifest of 3.4, 3.5, 3.6, or 3.7 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile) |
+| `revision-elements` | A change manifest of the elements of one revision, or of several revisions of a span, and a set of its elements enabled in a run request | One change per element, a hunk of a file or a whole file, realised as a `revision_element` that names the revision, the path, and the lines before and after it and holds no line of the file; the elements stand in the order of their paths, compared by Unicode code point, a deleted file that blocks an added one before it, then of their lines. Over several revisions they stand in the order of the revisions first, and each names the span. The state of an enabled set is the release of the request with the enabled elements applied to its files, each hunk at the place that the history of its file gives. An element of another history source gives `unsupported_realisation`, a faulty element `invalid_manifest`, an element that does not fit because a change of an earlier revision is not enabled `elements_not_applicable`, and in a manifest of 3.4, 3.5, 3.6, or 3.7 a realisation of the wrong shape `schema_violation`; nothing runs. | [changes.md](changes.md#revision-element-profile), [changes.md](changes.md#elements-of-several-revisions) |
 | `isolate` | A walk folder or a search folder, and a revision that a step of the walk or a contribution of the search carries alone and that contributes | The elements of the revision, as the revision-element profile cuts them, are searched with `ddmin`, over the files, then over the groups of the elements of one file that share an identifier by the token rule, then over the elements, and then, until a level leaves nothing out, over the groups of the selected elements over all files and over the elements in turn, for a set that alone reproduces the step or the contribution under the tolerance profile of the folder, on every coordinate for a walk and on the target for a search, and does not without any one of its elements or any one of its groups over all files. Each subset is a full run of the state before the revision with the held kinds of the folder taken from the older release; the elements of the classes of held kinds are left out and named. The states before and after the revision are taken from the folder; the empty and the full subset do not run, and no subset runs twice. A run that ends `rejected` does not apply, one that ends `failed` or `error` fails in the core; neither reproduces, and both are counted apart. The result names every element by id, every subset run with its outcome and, when it succeeded, its comparison with the state after, the selected set, and the outcome of the selected set without each of its elements and without each of its groups over all files. Of up to three selected elements every combination has been judged; of more, nothing is promised on any other combination. A step or a contribution that carries several revisions gives `several_revisions`, a step that contributes to nothing `no_deviation`, a revision no step or contribution carries `revision_not_carried`, a walk folder that does not fit `walk_mismatch` or `walk_not_attributed`, a search folder that does not fit `search_mismatch`, and nothing runs. An order file gives the groups and the order of the first level instead of the files and the identifiers, and the levels over the groups over all files follow it as well; one that names an unknown id or an id twice gives `invalid_order`. Where the state before or after the revision is a target-only run of the search, a subset may fail where that state computed nothing; such a failure of the full subset, which does not run, is not seen, and the isolation may then select every element. | [localise.md](localise.md#isolation) |
 | `breakdown` | A compare result with the outcome `compared`, its deviation file, and the model point tables of both compared runs | Per group of quantities that deviate for the same model points, a line per attribute of the left run that confines them, with the values or the range of the deviating points and the number of compared points with such a value, the fewest first; the attributes whose values differ between the runs; the added and the removed points as groups of their own. Counts, values, and ranges only, no cause. A record or a document that breaks a reader rule is rejected with its diagnostic, among them `request_mismatch`, `stage_mismatch`, `result_mismatch`, `response_mismatch`, and `uncompared_model_point`, and no breakdown is written. | [compare.md](compare.md#breakdown-result) |
 
@@ -1290,7 +1335,7 @@ by the sections named here and shown by at least one example.
 | Search | [localise.md, Search](localise.md#search); [localise.md, Reader rules of a walk folder](localise.md#reader-rules-of-a-walk-folder); [localise.md, Search result](localise.md#search-result) | `search-result` |
 | Model point tables | [run.md, Model point tables](run.md#model-point-tables); [CSV profile](#csv-profile); [Number format](#number-format) | `model-point-tables`, `model-points-left-out`, `invalid-model-point-table` |
 | Breakdown | [compare.md, Breakdown result](compare.md#breakdown-result); [run.md, Model point tables](run.md#model-point-tables); [Deterministic ordering](#deterministic-ordering) | `breakdown-result` |
-| Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Combination rules](changes.md#combination-rules); [Deterministic ordering](#deterministic-ordering) | `element-manifest` |
+| Elements of a revision | [changes.md, Revision-element profile](changes.md#revision-element-profile); [changes.md, Elements of several revisions](changes.md#elements-of-several-revisions); [changes.md, Combination rules](changes.md#combination-rules); [Deterministic ordering](#deterministic-ordering) | `element-manifest`, `element-manifest-span` |
 | Isolation | [localise.md, Isolation](localise.md#isolation); [localise.md, Reader rules of a search folder](localise.md#reader-rules-of-a-search-folder); [localise.md, Isolation result](localise.md#isolation-result); [localise.md, Element order](localise.md#element-order); [localise.md, Run record of an isolation](localise.md#run-record-of-an-isolation); [changes.md, Revision-element profile](changes.md#revision-element-profile) | `isolation-result`, `element-order` |
 
 ## Examples
@@ -1315,7 +1360,7 @@ a subset run.
 
 | Folder | Content |
 |---|---|
-| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`, and the model point tables name the response `full-run.response.json` in their member `response`, with its hash. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. |
+| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`, and the model point tables name the response `full-run.response.json` in their member `response`, with its hash. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. Since 3.7 also `changes.elements.span.json`, a change manifest of the elements of its first three revisions on the older state, which carries `3.7` and stands for itself too. |
 | [examples/opaque-identity/](examples/opaque-identity/) | A run whose release identity has no byte hash, whose time basis is the valuation year, whose model points are output groups, and which exports six of the eleven quantities. |
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |

@@ -53,6 +53,7 @@ from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQ
                         Rejection, artifact_reference, check_artifact, check_schema, check_version,
                         document_bytes, is_file, key_order, new_record_id, parse_document, read_bytes,
                         read_document, schema_errors, typed_key, validator, write_document, write_new)
+from .elements import refuse_span
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
@@ -67,6 +68,8 @@ RECORD_NAME = "run-record.json"
 # The contract versions whose run responses have no member ``domain_reference``: a run written under
 # one of them, as the tests write genuine earlier documents, names no domain reference.
 WITHOUT_DOMAIN_REFERENCE = ("1.0", "2.0", "3.0", "3.1")
+# The contract versions of a manifest whose elements name no span of several revisions.
+WITHOUT_SPAN = ("1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6")
 
 
 def check_supported_stage(stage: str, stages) -> None:
@@ -141,7 +144,9 @@ def load_change_set(request: dict, manifest_path: Path, realisations) -> list[di
 
     Order: the manifest as a document, the artifacts of the enabled changes, the
     manifest rules, the combination rules. The caller has checked the manifest artifact.
-    ``realisations`` are the types the engine declares; they are passed on uncut.
+    ``realisations`` are the types the engine declares; they are passed on uncut. The engine
+    does not see the version of the manifest, so an element that names a span in a manifest
+    of an earlier version is refused here.
     """
     manifest = read_document(manifest_path, CHANGES_SCHEMA)
     enabled = set(request["changes"]["enabled"])
@@ -155,7 +160,10 @@ def load_change_set(request: dict, manifest_path: Path, realisations) -> list[di
                 rejection.change_ids = [change["id"]]
                 raise
     changes_contract.check_manifest_rules(manifest)
-    return changes_contract.check_combination(manifest, request, frozenset(realisations))
+    selected = changes_contract.check_combination(manifest, request, frozenset(realisations))
+    if manifest["contract_version"] in WITHOUT_SPAN:
+        refuse_span(selected)
+    return selected
 
 
 def select(request: dict, available: list[str]) -> list[str]:

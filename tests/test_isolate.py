@@ -12,6 +12,9 @@ the check forms on its own. The reference model is tested on a throw-away clone 
 The subset runs of an isolation run on the input data of the older record when the folder holds it. A request on the
 input data of a recorded run, ``request --input-data-from``, names the same release; it is tested here beside them, on
 a history whose later states hold no ``points.csv``.
+
+The stub engine hands the enabled elements on as it receives them, so it applies those of several revisions as well,
+which ``elements`` writes and ``isolate`` does not search. Their rule is tested in ``test_elements_span.py``.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from pathlib import Path
 import pytest
 
 from degelmann.deltarecon.__main__ import main
+from degelmann.deltarecon.derive import derive_span
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
                                             read_document, schema_errors, sha256_file)
 from degelmann.deltarecon.elements import REVISION_ELEMENT, changed_lines, subset_contents
@@ -36,10 +40,10 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, PARAMS, POINTS, ROOT, StubEngine, WalkSession, WalkStub,
-                      assert_each_unreadable_file_is_named, at_a_terminal, deviates,
-                      export_coordinates, folder_hashes, interrupted, projection_periods, record, stored,
-                      through_main, unreadable)
+from conftest import (INTERRUPTED, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
+                      assert_each_unreadable_file_is_named, at_a_terminal, deviates, export_coordinates,
+                      file_of_words, folder_hashes, interrupted, projection_periods, record, selected,
+                      selection_history, stored, through_main, unreadable)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -926,6 +930,77 @@ def test_a_request_on_recorded_input_data_takes_a_selection_and_an_enabled_eleme
     assert export_coordinates(folder / "results.csv") == by_hand({
         ("MP-A", 12): (1.5, 59.085), ("MP-A", 13): (1.5, 63.63), ("MP-B", 0): (2, 6.06), ("MP-B", 1): (2, 12.12),
         ("MP-B", 2): (2, 18.18)})
+
+
+# --- elements of several revisions ---------------------------------------------------------------
+
+
+def test_every_selection_worked_out_by_hand_gives_its_files_on_the_stub(world):
+    """Each case of ``SELECTIONS`` is one file below ``lib/`` of a history. The selections that fit are enabled
+    together, and each of the others is refused before a state is opened."""
+    texts = {f"lib/{number}.txt": selection_history(name) for number, name in enumerate(SELECTIONS)}
+    line = build_line(world, *({path: history[min(number, len(history) - 1)] for path, history in texts.items()}
+                               for number in range(max(map(len, texts.values())))))[1:]
+    engine = ElementStub()
+    entries = derive_span(engine, world / "elements.json", stage=None, label="N", older=line[0], newer=line[-1],
+                          repositories=world).manifest["changes"]
+    release = engine.describe("liability_cashflow", "N", line[0], {}, world)
+
+    def files(enabled: list[dict]) -> dict[str, bytes]:
+        with engine.open("liability_cashflow", release, enabled, world, world) as session:
+            return folder_files(session.folder)
+
+    fitting, expected = [], folder_files(world / line[0])
+    for path, (name, (_, words, result)) in zip(texts, SELECTIONS.items()):
+        enabled = selected(entries, line, path, words)
+        if result.startswith("refused "):
+            [misfit] = selected(entries, line, path, result.removeprefix("refused "))
+            with pytest.raises(Rejection) as caught:
+                files(enabled)
+            assert (caught.value.code, caught.value.change_ids) == ("elements_not_applicable", [misfit["id"]]), name
+        else:
+            fitting += enabled
+            expected[path] = file_of_words(result)
+    assert engine.opened == 0 and len(fitting) > 30
+    assert files(sorted(fitting, key=entries.index)) == {path: content for path, content in expected.items()
+                                                         if content is not None}
+
+
+def test_a_selection_over_several_revisions_runs_on_the_input_data_of_a_recorded_run(world, monkeypatch, capsys):
+    """r1 doubles the factor, r2 raises MP-B, and r3 changes the factor again and adds an offset. The recorded run is
+    one of r2, so its MP-B has the base 4. On these points r0 runs with the offset alone and with every element but
+    that of the points; the changed factor of r3 without the one of r1 does not fit."""
+    build_line(world, {"rules.txt": rules_text(_10="factor = 2")}, {"points.csv": POINTS_B},
+               {"rules.txt": rules_text(_10="factor = 3", _20="offset = 1")})
+    recorded = record(world, "r2", ElementStub())
+    monkeypatch.chdir(world)
+    options = ["--repositories", str(world), "--engine", "test_isolate:ElementStub"]
+    assert main(["elements", "--older", "r0", "--newer", "r3", "--label", "N", "--output",
+                 str(world / "elements.json"), *options]) == 0
+    assert [change["id"] for change in stored(world / "elements.json")["changes"]] == [
+        "r1:rules.txt:1", "r2:points.csv:1", "r3:rules.txt:1", "r3:rules.txt:2"]
+
+    def run(folder: str, *enabled: str) -> int:
+        (world / folder).mkdir()
+        shutil.copyfile(world / "elements.json", world / folder / "elements.json")
+        assert request_for(world, "r0", folder, "--input-data-from", recorded, "--subset", "MP-A", "MP-B",
+                           "--manifest", world / folder / "elements.json", "--enable", *enabled) == 0
+        return main(["run", str(world / folder / "request.json"), *options])
+
+    assert run("offset", "r3:rules.txt:2") == 0
+    assert export_coordinates(world / "offset" / "results.csv") == by_hand({
+        ("MP-A", 12): (2.5, 19.695), ("MP-A", 13): (2.5, 21.21), ("MP-B", 0): (5, 4.04), ("MP-B", 1): (5, 8.08),
+        ("MP-B", 2): (5, 12.12)})
+    assert run("newer", "r1:rules.txt:1", "r3:rules.txt:1", "r3:rules.txt:2") == 0
+    assert export_coordinates(world / "newer" / "results.csv") == by_hand({
+        ("MP-A", 12): (2.5, 59.085), ("MP-A", 13): (2.5, 63.63), ("MP-B", 0): (5, 12.12), ("MP-B", 1): (5, 24.24),
+        ("MP-B", 2): (5, 36.36)})
+    for folder, enabled, code in (("factor", "r3:rules.txt:1", "elements_not_applicable"),
+                                  ("points", "r2:points.csv:1", "invalid_manifest")):
+        assert run(folder, enabled) == 1
+        [diagnostic] = stored(world / folder / "response.json")["diagnostics"]
+        assert (diagnostic["code"], diagnostic["change_ids"]) == (code, [enabled])
+        assert not (world / folder / "results.csv").exists()
 
 
 @pytest.mark.parametrize("members", [
