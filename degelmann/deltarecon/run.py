@@ -146,8 +146,8 @@ def load_change_set(request: dict, manifest_path: Path, realisations, holdable) 
     manifest rules, the combination rules. The caller has checked the manifest artifact.
     ``realisations`` are the types the engine declares; they are passed on uncut. The engine
     does not see the version of the manifest, so an element that names a span in a manifest
-    of an earlier version is refused here, by rule 13. The held kinds, of which ``holdable``
-    are those of the engine, are rule 12 and so come before it.
+    of an earlier version is refused here, by rule 13. Rule 12 comes first, so the held kinds
+    of the request are judged before that; ``holdable`` are the kinds the engine can hold.
     """
     manifest = read_document(manifest_path, CHANGES_SCHEMA)
     enabled = set(request["changes"]["enabled"])

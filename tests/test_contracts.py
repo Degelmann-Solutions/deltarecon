@@ -1326,9 +1326,9 @@ def test_readme_states_the_changes_from_3_6():
                   "walk, search, or isolation result, byte for byte, when every run gives the same response again, and "
                   "the switch `reuse_walk`, without `target_only`, changes no value when every run of the walk would give "
                   "the same response again. Up to 3.6 `localise.md` named no such condition, and among the inputs it left "
-                  "out the tolerance profile of a walk and of a search and the target of a search.",
-                  "a state that did not succeed in the walk for a reason outside the target is taken as it ended, "
-                  "although a run on the target would succeed.",
+                  "out the tolerance profile of a walk and of a search and the target of a search. It now also names "
+                  "what the two switches do together, which is unchanged: a state that did not succeed in the walk for "
+                  "a reason outside the target is taken as it ended, although a run on the target would succeed.",
                   "a succeeded run whose repetition ends so is not reproduced",
                   "[negative/state-not-calculated/](examples/negative/state-not-calculated/)",
                   "The row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the calculation",

@@ -108,7 +108,7 @@ def test_a_selection_gives_the_file_worked_out_by_hand_or_names_the_element_that
 
 # The examples of ``contracts/v3/changes.md``: the file after each revision, the revisions whose elements are enabled,
 # the file of the state, and the condition that decides.
-EXAMPLES = [
+WORKED_EXAMPLES = [
     ("`a b c`, `a B c`, `a B x c`", "2", "does not fit",
      "The compared lines of revision 2 are `B` and `c`. Revision 1 wrote `B` and is left out, so the state does not hold "
      "it."),
@@ -138,7 +138,7 @@ def test_the_tool_gives_the_result_of_each_example_of_the_pack():
         "of their revisions, and \"does not fit\" stands for a run that is refused with `elements_not_applicable`.")
     rows = [tuple(line.removeprefix("| ").removesuffix(" |").split(" | ")) for line in
             table.split("\n\n")[0].splitlines()]
-    assert rows == EXAMPLES
+    assert rows == WORKED_EXAMPLES
     history: list[str] = []
     for after_each, enabled, result, _ in rows:
         if after_each != "the same":
@@ -849,8 +849,8 @@ def test_an_added_file_in_the_place_of_a_path_left_out_earlier_is_a_usage_error(
 
 
 def test_the_file_before_the_first_revision_that_splits_a_path_stands_for_that_of_the_older_state():
-    """No manifest of the command holds such an element either: the engine names the path that an earlier revision
-    leaves out, and does not say what became of the file."""
+    """A writer refuses such a span, since the engine names the path that ``r1`` leaves out and does not say what became
+    of the file. An engine that is given the element all the same compares the release with the file before ``r2``."""
     states = [files(x=words) for words in ("a b", "a c", "a d")]
     revisions = revisions_of(*states, left_out={"r1": ("x",)})
     [entry] = split(revisions[1])
