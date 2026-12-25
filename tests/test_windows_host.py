@@ -58,6 +58,12 @@ def test_paths_round_trip_exactly(windows, wsl):
     assert helpers.windows_path(helpers.wsl_path(windows)) == windows
 
 
+def test_on_windows_itself_the_drive_is_opened_under_its_own_name(monkeypatch):
+    monkeypatch.setattr(helpers, "MOUNT", helpers.DRIVE)
+    assert helpers.wsl_path("C:\\tmp\\a b") == "C:/tmp/a b"
+    assert helpers.windows_path("C:/tmp/a b") == "C:\\tmp\\a b"
+
+
 @pytest.mark.parametrize("wsl", ["/home/x", "/mnt/d/x", "/mnt/cx", "/mnt/c/", "/mnt/c//x", "/mnt/c/a\\b",
                                  "/mnt/c/../x", "/mnt/c/a:b", "mnt/c/x"])
 def test_other_wsl_forms_are_refused(wsl):

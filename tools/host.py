@@ -1,11 +1,13 @@
-"""Run scripts natively on the Windows host of a WSL session through ``powershell.exe``.
+"""Run scripts natively on Windows through ``powershell.exe``: on the Windows host of a WSL session,
+or on this machine when the tool itself runs on Windows.
 
 Every script runs as ``powershell.exe -NoProfile -NonInteractive -EncodedCommand`` (UTF-16LE base64)
 with UTF-8 output, so no quoting passes through two shells; values enter a script only as PowerShell
 single-quoted literals (``literal``). A host work folder must be an absolute local path under ``C:\\``
 (``require_host_folder``); WSL paths, UNC paths, other drives and relative paths raise ``Refused`` of
 ``tools/common.py``. ``compare`` checks a search folder against the pin
-``measurements/quick-start-search.SHA256SUMS`` with ``sha256sum -c``, run from WSL inside that folder.
+``measurements/quick-start-search.SHA256SUMS`` with ``sha256sum -c``, run inside that folder; on
+Windows itself Git Bash brings ``sha256sum``.
 ``stream`` runs a script with its output echoed as it comes and collected; ``step_line`` reads the
 line a host script prints for each step it ran.
 """
@@ -20,8 +22,9 @@ from pathlib import Path
 
 from tools.common import PIN, Refused
 
-MOUNT = "/mnt/c"
 DRIVE = "C:"
+# Where this process opens the drive: in WSL at its mount, on Windows itself under its own name.
+MOUNT = DRIVE if sys.platform == "win32" else "/mnt/c"
 # Characters Windows refuses in a path component, and the quote characters PowerShell reads as '.
 FORBIDDEN = re.compile(r'[<>:"/|?*\x00-\x1f]')
 QUOTES = "'\u2018\u2019\u201a\u201b"
@@ -56,7 +59,8 @@ def windows_path(wsl: str) -> str:
 
 
 def wsl_path(windows: str) -> str:
-    """The WSL form ``/mnt/c/...`` of a Windows path ``C:\\...``; other forms are refused."""
+    """The form of a Windows path ``C:\\...`` that this process opens, ``/mnt/c/...`` in WSL and ``C:/...``
+    on Windows itself; other forms are refused."""
     parts = _components(windows)
     return "/".join([MOUNT, *parts])
 

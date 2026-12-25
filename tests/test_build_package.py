@@ -445,8 +445,8 @@ def test_a_windows_check_that_cannot_start_copies_nothing(tmp_path, monkeypatch,
     if case == "existing work":
         assert error == "build_package: the work folder C:\\tmp\\deltarecon-package-check\\exists exists already\n"
     elif case == "no powershell":
-        assert error == ("build_package: powershell.exe is not on PATH; a Windows archive is checked in WSL on a "
-                         "Windows host\n")
+        assert error == ("build_package: powershell.exe is not on PATH; a Windows archive is checked on Windows or "
+                         "in WSL on a Windows host\n")
     else:
         assert error.startswith("build_package: the work folder: ")
     assert sorted(p.name for p in tmp_path.iterdir()) == [archive.name]
@@ -858,6 +858,37 @@ def test_a_trace_fails_the_check_and_the_other_claims_still_run(tmp_path, monkey
     (tmp_path / "clean").mkdir()
     clean = write_archive(tmp_path / "clean" / archive.name, CLEAN_MEMBERS)
     assert tool.main(["check", str(clean)]) == 0
+
+
+def test_a_check_on_windows_itself_leaves_the_traces_to_the_machine_that_built(tmp_path, monkeypatch, capsys):
+    archive = write_archive(tmp_path / f"deltarecon-{VERSION}-x86_64-pc-windows-msvc.zip", {
+        **CLEAN_MEMBERS, "deltarecon-0.1.2-x/library.pyd": f"built in {Path.home()}/x".encode()})
+    monkeypatch.setattr(tool, "check_windows", lambda archive, work, version: {"chain and pin": True})
+    assert tool.main(["check", str(archive)]) == 1  # from WSL, where the archive may have been built
+    assert "build_package: no build-machine traces: FAILED" in capsys.readouterr().out
+    monkeypatch.setattr(tool.sys, "platform", "win32")
+    assert tool.main(["check", str(archive)]) == 0
+    out = capsys.readouterr().out
+    assert "build_package: traces: not searched" in out and "no build-machine traces" not in out
+
+
+@pytest.mark.parametrize("suffix", ["x86_64-unknown-linux-gnu.tar.gz", "x86_64-pc-windows-msvc.zip"])
+def test_traces_searches_the_archive_alone(tmp_path, monkeypatch, capsys, suffix):
+    def refuse(*arguments, **options):
+        raise AssertionError("nothing is unpacked or run")
+
+    monkeypatch.setattr(tool, "check_linux", refuse)
+    monkeypatch.setattr(tool, "check_windows", refuse)
+    clean = write_archive(tmp_path / f"deltarecon-{VERSION}-{suffix}", CLEAN_MEMBERS)
+    assert tool.main(["traces", str(clean)]) == 0
+    (tmp_path / "traced").mkdir()
+    traced = write_archive(tmp_path / "traced" / clean.name, {
+        **CLEAN_MEMBERS, "deltarecon-0.1.2-x/notes.txt": f"built in {Path.home()}/x".encode()})
+    capsys.readouterr()
+    assert tool.main(["traces", str(traced)]) == 1
+    assert f"build_package: traces: deltarecon-0.1.2-x/notes.txt: names {Path.home()}" in capsys.readouterr().out
+    assert tool.main(["traces", str(tmp_path / "none.zip")]) == 2
+    assert "no archive at" in capsys.readouterr().err
 
 
 # The toy engine walkthrough of the package check.
