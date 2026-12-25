@@ -384,6 +384,14 @@
         {
           "if": { "properties": { "contract_version": { "const": "3.5" } } },
           "then": { "not": { "required": ["without_groups"] } }
+        },
+        {
+          "if": { "properties": { "contract_version": { "enum": ["3.7"] } } },
+          "then": { "properties": { "without": { "items": { "properties": { "reproduces": { "const": false } } } } } }
+        },
+        {
+          "if": { "properties": { "contract_version": { "enum": ["3.7"] } } },
+          "then": { "properties": { "without_groups": { "items": { "properties": { "reproduces": { "const": false } } } } } }
         }
       ],
       "if": { "required": ["walk"] },
@@ -478,7 +486,7 @@
           "type": "array",
           "minItems": 1,
           "items": {
-            "description": "One selected element and the outcome of the selected set without it: whether it reproduces, and its run, absent for the empty set.",
+            "description": "One selected element and the outcome of the selected set without it: whether it reproduces, and its run, absent for the empty set. Since 3.7 the schema refuses an entry whose set reproduces; in a document of 3.5 or of 3.6 it admits one.",
             "type": "object",
             "additionalProperties": false,
             "required": ["element", "reproduces"],
@@ -494,7 +502,7 @@
           "type": "array",
           "minItems": 1,
           "items": {
-            "description": "The elements of one group and the outcome of the selected set without them: whether it reproduces, and its run, absent for the empty set.",
+            "description": "The elements of one group and the outcome of the selected set without them: whether it reproduces, and its run, absent for the empty set. Since 3.7 the schema refuses an entry whose set reproduces; in a document of 3.6 it admits one.",
             "type": "object",
             "additionalProperties": false,
             "required": ["elements", "reproduces"],

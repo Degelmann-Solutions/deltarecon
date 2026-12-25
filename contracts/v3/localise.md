@@ -1091,7 +1091,11 @@ one; `contract_version` is `3.5`, `3.6`, or `3.7`, and no other version;
 `without_groups`, and every unit hold at least one id, and no id twice; `levels`
 holds at least one level, a level at least one unit, and `without` and
 `without_groups` at least one entry; a run has a comparison exactly when its
-outcome is `succeeded`, and a run without that outcome does not reproduce.
+outcome is `succeeded`, and a run without that outcome does not reproduce. In a
+document of 3.7 `reproduces` is `false` in every entry of `without` and in every
+entry of `without_groups`, since the selected set no longer reproduces without
+any one of its elements or any one of its groups; in a document of 3.5 or of 3.6
+the schema admits `true` there.
 
 ## Element order
 

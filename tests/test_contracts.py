@@ -860,6 +860,34 @@ def test_the_groups_are_an_optional_member_of_an_isolation_result_since_3_6():
         assert not list(validator("localise.schema.json").iter_errors({**result, "contract_version": version})), version
 
 
+@pytest.mark.parametrize("member, versions", [("without", ("3.5", "3.6")), ("without_groups", ("3.6",))])
+def test_a_reader_refuses_a_set_that_reproduces_without_an_entry_in_a_document_of_3_7_alone(tmp_path, member, versions):
+    """An entry of ``without`` or of ``without_groups`` that reproduces gives ``schema_violation`` in a document of 3.7.
+    A document of 3.5 or of 3.6 that holds one is read as before, as far as its version has the member."""
+    path = tmp_path / "isolate.result.json"
+
+    def written(version: str, reproduces: bool) -> dict:
+        result = {**isolation_example(), "contract_version": version}
+        if version == "3.5":
+            del result["without_groups"]
+        result[member][-1]["reproduces"] = reproduces
+        path.write_text(json.dumps(result), "utf-8")
+        return result
+
+    for version in versions:
+        result = written(version, True)
+        assert documents.read_document(path, "localise.schema.json", "isolation_result") == result, version
+    result = written("3.7", False)
+    assert documents.read_document(path, "localise.schema.json", "isolation_result") == result
+    result = written("3.7", True)
+    with pytest.raises(documents.Rejection) as rejected:
+        documents.read_document(path, "localise.schema.json", "isolation_result")
+    assert rejected.value.code == "schema_violation"
+    (fault,) = validator("localise.schema.json#/$defs/isolation_result").iter_errors(result)
+    assert (list(fault.absolute_path), fault.validator) == (
+        [member, len(result[member]) - 1, "reproduces"], "const")
+
+
 def test_the_order_example_names_each_element_of_the_isolation_example_once():
     order = json.loads((EXAMPLES / "isolate" / "order.json").read_text("utf-8"))
     named = [element for group in order["groups"] for element in group]
@@ -920,6 +948,9 @@ def test_the_contract_states_the_levels_over_the_groups_of_all_files_and_what_th
             ) in flat
     assert "`without_groups`, which a document of 3.6 or 3.7 may hold and one of 3.5 does not" in flat
     assert "`without` and `without_groups` at least one entry" in flat
+    assert ("In a document of 3.7 `reproduces` is `false` in every entry of `without` and in every entry of "
+            "`without_groups`, since the selected set no longer reproduces without any one of its elements or any one "
+            "of its groups; in a document of 3.5 or of 3.6 the schema admits `true` there.") in flat
     order = " ".join(localise.split("\n## Element order\n")[1].split("\n## ")[0].split())
     assert "since 3.6 the levels over the groups of the selected elements" in order
     assert "`contract_version` is `3.5`, `3.6`, or `3.7`, and no other version" in order
@@ -1316,13 +1347,19 @@ def test_readme_states_the_changes_from_3_6():
                   "3.4, 3.5, and 3.6 ended the breakdown of a table with a number such as `1e-99999999999999999999` "
                   "with an error that is no diagnostic.",
                   "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone.",
-                  "A further change concerns the manifest beside a target view.",
+                  "Further changes concern the manifest beside a target view and the entries of an isolation result.",
                   "The manifest beside a [target view](localise.md#target-only-inner-states) is a copy of the one "
                   "beside the response of the state, so it has the hash that the view names. Up to 3.6 `localise.md` "
                   "spoke of a copy of `changes.json`, and the tool wrote the manifest that the search derives. Beside "
                   "the view of a state taken from a walk folder of an earlier version it had another hash than the "
                   "view names, since the two manifests differ in `contract_version`. No other file of a search folder "
-                  "changes. An isolation copied the right manifest before."):
+                  "changes. An isolation copied the right manifest before.",
+                  "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
+                  "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
+                  "reproduce without that element or without that group. An isolation writes no such entry, so its "
+                  "result is unchanged. In a document of 3.5 or of 3.6 the schema admits one, as before.",
+                  "and refuses an entry of `without` and one of `without_groups` whose `reproduces` is `true` in a "
+                  "document of `3.7` alone"):
         assert named in section, named
 
 
@@ -2347,6 +2384,8 @@ MEMBERS_OF_3_7 = {
 RULES_OF_3_7 = {
     ("run.schema.json", ("left_out",), "uniqueItems"): (
         ["3.7"], lambda entries: any(entries.count(entry) > 1 for entry in entries)),
+    ("localise.schema.json", ("without", "*", "reproduces"), "const"): (["3.7"], bool),
+    ("localise.schema.json", ("without_groups", "*", "reproduces"), "const"): (["3.7"], bool),
 }
 
 

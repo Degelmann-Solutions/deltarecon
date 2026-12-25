@@ -210,8 +210,8 @@ and 3.6:
 Version 3.7 is a minor version. It lets a run apply any selection of the
 elements of several revisions, and it gives a run whose calculation breaks off
 with an error the outcome `error`. It also settles open rules of the model point
-tables and of the breakdown. A further change concerns the manifest beside a
-target view.
+tables and of the breakdown. Further changes concern the manifest beside a target
+view and the entries of an isolation result.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -320,7 +320,7 @@ The [model point tables](run.md#model-point-tables) and the
   value. The tool of 3.4, 3.5, and 3.6 ended the breakdown of a table with a
   number such as `1e-99999999999999999999` with an error that is no diagnostic.
 
-The [search](localise.md#search):
+The [search](localise.md#search) and the [isolation](localise.md#isolation):
 
 - The manifest beside a [target view](localise.md#target-only-inner-states) is a
   copy of the one beside the response of the state, so it has the hash that the
@@ -329,6 +329,11 @@ The [search](localise.md#search):
   taken from a walk folder of an earlier version it had another hash than the view
   names, since the two manifests differ in `contract_version`. No other file of a
   search folder changes. An isolation copied the right manifest before.
+- The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
+  with an entry of `without` or of `without_groups` whose `reproduces` is `true`:
+  the selected set would still reproduce without that element or without that
+  group. An isolation writes no such entry, so its result is unchanged. In a
+  document of 3.5 or of 3.6 the schema admits one, as before.
 
 The schemas:
 
@@ -342,9 +347,11 @@ The schemas:
   optional member `span` in a document of `3.7` alone.
   `localise.schema.json`: the document types `isolation_result` and
   `element_order` accept `3.5`, `3.6`, and `3.7`, an `isolation_result` admits the
-  optional member `without_groups` in a document of `3.6` and of `3.7`, and a
-  `walk_result` and a `search_result` admit the member `not_shown_for_stage` of a
-  held kind in a document of `3.5`, of `3.6`, and of `3.7`.
+  optional member `without_groups` in a document of `3.6` and of `3.7` and refuses
+  an entry of `without` and one of `without_groups` whose `reproduces` is `true`
+  in a document of `3.7` alone, and a `walk_result` and a `search_result` admit
+  the member `not_shown_for_stage` of a held kind in a document of `3.5`, of
+  `3.6`, and of `3.7`.
 
 A 3.7 reader reads every document written under 3.6 as before. The replay of a
 run recorded under 3.6 with the outcome `error` writes its repeated response
