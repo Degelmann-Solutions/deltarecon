@@ -207,6 +207,7 @@ def test_a_deletion_of_the_same_revision_makes_room_as_in_a_manifest_of_one_revi
     change, deletion, addition = manifest_of(revisions)["changes"]
     assert addition["prerequisites"] == [deletion["id"]]
     assert state_of(revisions, [change, deletion, addition], states[0]) == states[-1]
+    assert state_of(revisions, [change, addition, deletion], states[0]) == states[-1]  # in whatever order they stand
     # The file to delete is not the one before the revision, as long as its change is left out.
     assert refusal_of(revisions, [deletion, addition], states[0]) == ("elements_not_applicable", [deletion["id"]])
     # A combination rule refuses the addition alone before an engine sees it; the element itself is refused as well.
@@ -705,6 +706,8 @@ def test_the_manifest_holds_the_elements_of_each_revision_in_the_order_of_the_hi
     (["a b c", "a B c", "a B c d", "a B C d"], {"r2": ("x",)}, "x"),
     # The same, and the last element fits: only the comparison of the files finds the line that is missing.
     (["a b c d e f", "A b c d e f", "A b c d e F", "A B c d e F"], {"r2": ("x",)}, "x"),
+    # The last element takes every line away, but it is made on the file with the change left out.
+    (["a b", "a c", "a d", "-"], {"r2": ("x",)}, "x"),
 ])
 def test_a_change_that_the_engine_leaves_out_beside_elements_of_the_path_is_a_usage_error(states, left_out, path):
     revisions = revisions_of(*(files(x=words) for words in states), left_out=left_out)
@@ -712,10 +715,11 @@ def test_a_change_that_the_engine_leaves_out_beside_elements_of_the_path_is_a_us
         manifest_of(revisions)
 
 
-def test_a_change_left_out_that_a_later_element_takes_away_is_no_fault():
-    """The engine leaves out the second revision, and the third one deletes the file with every line of it."""
-    revisions = revisions_of(files(x="a b"), files(x="a c"), files(x="a c"), files(x="-"), left_out={"r2": ("x",)})
-    assert [entry["id"] for entry in manifest_of(revisions)["changes"]] == ["r1:x:1", "r3:x:1"]
+def test_a_change_left_out_that_another_one_takes_back_is_no_fault():
+    """The engine leaves out the second revision and the third one, which restores the file the last one deletes."""
+    revisions = revisions_of(*(files(x=words) for words in ("a b", "a c", "a d", "a c", "-")),
+                             left_out={"r2": ("x",), "r3": ("x",)})
+    assert [entry["id"] for entry in manifest_of(revisions)["changes"]] == ["r1:x:1", "r4:x:1"]
 
 
 @pytest.mark.parametrize("blocking, added", [("x", "x/y"), ("x/y", "x")])

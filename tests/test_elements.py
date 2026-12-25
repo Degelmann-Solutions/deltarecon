@@ -738,6 +738,10 @@ def test_a_selection_that_is_refused_starts_no_core_and_quotes_no_line(two, read
         for change in manifest["changes"]:
             change["realisation"]["span"]["to"] = revision
 
+    def up_to_a_short_name(manifest: dict) -> None:
+        for change in manifest["changes"]:
+            change["realisation"]["span"]["to"] = later[:12]
+
     def of_two_spans(manifest: dict) -> None:
         [change] = changes_of(manifest, [again])
         change["realisation"]["span"]["from"] = revision
@@ -755,6 +759,7 @@ def test_a_selection_that_is_refused_starts_no_core_and_quotes_no_line(two, read
             (intact_one, before, revision, [first, points], "invalid_manifest", [points], MODEL_POINT_PATH),
             (in_reversed_order, before, None, [first, again], "invalid_manifest", [first], None),
             (up_to_the_first_revision, before, None, [first, again], "invalid_manifest", [again], None),
+            (up_to_a_short_name, before, None, [first], "invalid_manifest", [first], None),
             (of_two_spans, before, None, [first, again], "invalid_manifest", [again], None),
             (without_a_span, before, None, [first, again], "invalid_manifest", [again], None))):
         manifest, folder = json.loads(intact), tmp_path / str(number)
