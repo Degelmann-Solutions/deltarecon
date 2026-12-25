@@ -431,6 +431,26 @@ def test_both_switches_read_a_walk_folder_whose_state_that_did_not_run_has_a_res
     assert_same_search(result, whole)
 
 
+def test_both_switches_refuse_a_state_of_1_0_behind_one_that_did_not_run(world):
+    """The check of the reused states goes on behind a state of the walk that did not run, and the diagnostic names
+    the refused state by its number in the walk, which counts that one as well."""
+    build(world, CARRY)
+    engine = WalkStub(CARRY)
+    older, newer = record(world, "x0", engine, label="N"), record(world, "x4", engine, label="N+1")
+    walked = run_walk(world, older, newer, WalkStub(CARRY, broken={"x2"}))
+    assert [state["outcome"] == "succeeded" for state in walked.result["states"]] == [True, True, False, True, True]
+    graft_state(world, 3, "1.0", CARRY, older, newer, broken={"x2"})
+    versions = [stored(world / "walk" / f"state-{k:02d}" / "response.json")["contract_version"] for k in range(5)]
+    assert versions == ["3.7", "3.7", "3.7", "1.0", "3.7"]
+    before, engine = folder_hashes(world), WalkStub(CARRY, broken={"x2"})
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, engine, quantities=[COUNT], periods="0-2", walk=world / "walk", reuse=True,
+                   target_only=True)
+    assert caught.value.code == "unsupported_version", caught.value.message
+    assert caught.value.message.startswith("State 3 of the walk ran under contract version 1.0, ")
+    assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+
+
 def miscount_export(folder: Path, k: int) -> None:
     """The response of state ``k`` states one data row more than its export has; the run record of the state
     and the walk result name its new hash, so that only the number is wrong."""

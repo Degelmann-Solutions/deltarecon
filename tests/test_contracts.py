@@ -1423,19 +1423,22 @@ def test_readme_states_the_changes_from_3_4():
                   "in the first table the model point id column first", "lists the exception of `release` and "
                   "`changes` of a document of model point tables"):
         assert named in flat_section, named
-    # The order of the reader rules, which two contracts state since 3.5, and the version of a target view.
-    assert ("and then the reader rules in the numbered order of the contract, unless the contract states another "
-            "order for them, as [run.md](run.md#model-point-tables) does for rule 23 and "
-            "[compare.md](compare.md#breakdown-result) for the rules of a breakdown."
-            ) in " ".join(readme.split("\n## Diagnostics\n")[1].split())
+    # The order of the reader rules, which two contracts state since 3.5, and the version of a target view: each
+    # sentence as a whole, in the section that states it.
+    assert ("A reader checks in this order: the JSON profile, the contract version, the schema, and then the reader "
+            "rules in the numbered order of the contract, unless the contract states another order for them, as "
+            "[run.md](run.md#model-point-tables) does for rule 23 and [compare.md](compare.md#breakdown-result) for "
+            "the rules of a breakdown."
+            ) in " ".join(readme.split("\n## Diagnostics\n")[1].split("\n## ")[0].split())
     assert "A reader applies rule 23 after rule 18 and before rules 19 to 22" in run_text
     assert ("The reader applies them in this order: rules 15 and 16 of [run.md](run.md#run-record), rule 14, rules 8 "
             "to 13, rule 15, rule 17 of [run.md](run.md#run-record), and rule 16") in flat
-    assert ("carries `3.7`, but for a [target view](localise.md#target-only-inner-states): it repeats the members of "
-            "the response of its state, `contract_version` among them, so the view of a state whose response "
-            "carries 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6, one that a search reuses from a walk folder or that an "
-            "isolation takes from a search folder, carries that version."
-            ) in " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.4")[0].split())
+    assert ("Every document a 3.7 writer produces in answer, and every other document it writes, carries `3.7`, but "
+            "for a [target view](localise.md#target-only-inner-states): it repeats the members of the response of its "
+            "state, `contract_version` among them, so the view of a state whose response carries 3.0, 3.1, 3.2, 3.3, "
+            "3.4, 3.5, or 3.6, one that a search reuses from a walk folder or that an isolation takes from a search "
+            "folder, carries that version."
+            ) in " ".join(readme.split("\n## Version compatibility\n")[1].split("\n### ")[0].split())
     for named in ("The order of the reader rules, see [Diagnostics](#diagnostics): the numbered order of the "
                   "contract, unless the contract states another order for them. 3.4 said the numbered order alone, "
                   "and none of its contracts stated another one. Since 3.5 two do: "
