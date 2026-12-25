@@ -768,22 +768,20 @@ language differ in a part that does not depend on the platform. These four
 files and the captures of the page of own calculations (below) are the only
 run output under version control.
 
-**Renewing them at a release**, after `src/release.json` holds the new
-number and the SHA-256 of both archives (from `SHA256SUMS` of the release):
-
-1. Unpack the two archives of `../dist/release-v<version>/` into fresh
-   folders, the Linux one on Linux and the Windows one on a Windows host.
-2. In each package folder run the starter once per language and keep its
-   standard output: `./quickstart --lang en --no-pause > linux-en.txt`, and
-   in cmd `quickstart.cmd --lang en --no-pause < NUL > windows-en.txt`; the
-   same with `de`. Each must end with exit status 0.
-3. Convert the Windows files to UTF-8 with LF line ends (the demo writes
-   code page 1252 and CRLF there). Their last line is the line of `pause`
-   that the starter prints; it stays.
-4. Put the four files into `src/captures/v<version>/` and remove the folder
-   of the release before.
-5. Run `npm run check` and then, with the folder `search/` of one of the
-   runs, `npm run check:release -- --search <demo folder>/search`.
+**Renewing them at a release.** The release run on GitHub
+(`.github/workflows/release.yml`) records them from the packages it has
+built, with `scripts/capture-release.sh <archive> <folder>` on Linux and
+`scripts/capture-release.ps1 -Archive <zip> -Target <folder>` on Windows.
+Each script unpacks the package into a fresh folder, runs the guided demo in
+both languages and the commands of the page of own calculations (below), and
+writes the files of its platform. The Windows script converts the output of
+the demo to UTF-8 with LF line ends (the demo writes code page 1252 and CRLF
+there); its last line is the line of `pause` that the starter prints, and it
+stays. The run keeps the files as its artifacts `output-linux` and
+`output-windows`, and `scripts/renew-release.sh` puts them into
+`src/captures/v<version>/` and removes the folder of the release before (see
+"Renewing the documentation for a release"). By hand the two scripts run on
+the archives of the release, each on its platform.
 
 `npm run check:release` (`scripts/check-release.mjs`) is the proof that the
 page describes the release. It fails without `../dist/release-v<version>/`
@@ -849,31 +847,19 @@ which only the refusal names. The page types the command lines (`commands`
 at the top of each page file), the names of the files in its file lists,
 and no output.
 
-**Renewing them at a release**, after the captures of the demo:
+**Renewing them at a release.** `capture-release.sh` and
+`capture-release.ps1` (above) record them after the English run of the demo,
+with `capture-own-calculations.sh` and `capture-own-calculations.ps1`: these
+read the `command:` lines of the present captures, run them in their order in
+one shell, as a reader types them, and write each step's file anew.
+`capture-release.sh` fails when a command ends with another exit status than
+in the present captures. The run on the pull request that raises the version
+shows that before the release; the command is then changed in the `command:`
+line of its capture and in both page files of that pull request.
 
-1. Unpack the two archives into fresh folders, the Linux one on Linux and
-   the Windows one on a Windows host, and run the guided demo once in each
-   package folder: `./quickstart --lang en --no-pause`, and in PowerShell
-   `.\quickstart.cmd --lang en --no-pause`.
-2. On Linux, in the package folder:
-   `bash <docs>/scripts/capture-own-calculations.sh <docs>/src/captures/v<version>/own-calculations <new folder>`.
-   The script reads the `command:` lines of the present captures, runs them
-   in their order in one shell, as a reader types them, and writes each
-   step's file anew into the new folder, which must not exist.
-3. On the Windows host, in Windows PowerShell in the package folder, with a
-   copy of the capture folder and of the script on the host:
-   `powershell -NoProfile -ExecutionPolicy Bypass -File capture-own-calculations.ps1 -Source <copy of the capture folder> -Target <new folder>`.
-   It does the same for the `-windows.txt` files and writes UTF-8 with LF
-   line ends.
-4. Put the files of both new folders into the capture folder, with
-   `order.txt`. A command that changed with the release is changed in the
-   `command:` line of its capture before the scripts run, and in both page
-   files after.
-5. Run `npm run check` and `npm run check:release` as above. Where the
-   output changed, read both pages against it: the text names what the
-   output shows, the file lists name what the commands wrote, and
-   `stepPages` of `scripts/check-steps.mjs` names the number of lines the
-   cut leaves out.
+Where the output changed, read both pages against it: the text names what the
+output shows, the file lists name what the commands wrote, and `stepPages` of
+`scripts/check-steps.mjs` names the number of lines the cut leaves out.
 
 For this page `npm run check:release` holds, before the build, the captures
 of the two platforms against each other, with file and line, and that a
@@ -1060,27 +1046,34 @@ beside it, only in the name of the folder of its captures
 (`src/captures/v<version>/`). `src/release.json` also holds the SHA-256 of
 the archive of each platform. `src/release.ts` reads it and derives the tag,
 the address of the release page, and the names of the archives and package
-folders. Renew number and sums by hand when a release is published, and the
-captures with them (see "Captures and the release check").
+folders. `scripts/renew-release.sh` renews number, sums and captures when a
+release is published (see "Renewing the documentation for a release").
 
-## Next-release documentation checklist
+## Renewing the documentation for a release
 
-After preparing the new release archives and renewing the number, archive
-sums, excerpts and captures described above, run these separate commands in
-`docs/`:
+One pull request renews the documentation after a release is published. It
+holds the entry of the release in `CHANGELOG.md` as its first commit (see
+`AGENTS.md` at the repository root). Run the npm commands in `docs/`.
 
-1. `npm run check`: the complete site checks, including excerpts against the
-   release tag and protocol/selection equality with `main`.
-2. `npm run check:first-run`: adapter-page commands against the checkout's
-   engine interface; this does not run the released package.
-3. `npm run check:release -- --search <released demo search folder>`: captures
-   and shown commands against the unpacked release, using a successful run of
-   that release's guided demo for the search folder.
-4. `npx astro check`: type checking.
+1. `git fetch --tags origin`, then, from the repository root,
+   `bash docs/scripts/renew-release.sh <version>`: fetches the release into
+   `dist/release-v<version>/`, renews `src/release.json` and the captures, and
+   prints the folder for `--search` below as its last line.
+2. `npm run check`: names every excerpt and every number of lines that moved
+   or changed, and every member of the protocol that a page lacks (see "Code
+   of the repository on a page").
+3. `npm run check:release -- --search <folder>`: names every command and every
+   option that the help of the package has and the page lacks, and every one
+   it no longer has (see "Captures and the release check").
+4. Read what no check reads: the text of the pages in both languages against
+   `git diff v<old>..v<new> -- README.md contracts/v3 degelmann/deltarecon/protocol.py degelmann/deltarecon/engine_selection.py`
+   and against the new captures.
+5. `npm run check:first-run` and `npx astro check`.
 
-Record the checked full commit, release tag, both archive names and SHA-256
-values from `../dist/release-v<version>/SHA256SUMS`, each command and its
-outcome in the release story's plan. Name the commit of every long check;
-repeat affected checks after a later change, or record why they remain
-valid. Build the documentation from that checked state for the website's
-pinned delivery. Website publication still needs the owner's go.
+GitHub runs all of these checks on the pull request, so a session runs the
+long ones only where it needs their answer to write. The runs are the record
+of commit, command and outcome. The pull request names the release tag, both
+archives with their SHA-256 from `dist/release-v<version>/SHA256SUMS`, and
+what was read and left as it is. Build the documentation from the merged state
+for the website's pinned delivery. Website publication still needs the owner's
+go.
