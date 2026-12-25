@@ -2233,10 +2233,11 @@ MEMBERS_OF_3_7 = {
     ("changes.schema.json", ("changes", "*", "realisation", "span")): ["3.4", "3.5", "3.6"],
 }
 # What a document of 3.6 may hold and one of 3.7 may not: per schema, place, and keyword of the rule that refuses it the
-# versions that the schema names for the rule. Apart from these two lists 3.7 is 3.6 to every schema, which the next two
-# tests check; a further member or rule of 3.7 joins them.
+# versions that the schema names for the rule, and whether a value at the place breaks it. Apart from these two lists
+# 3.7 is 3.6 to every schema, which the next two tests check; a further member or rule of 3.7 joins them.
 RULES_OF_3_7 = {
-    ("run.schema.json", ("left_out",), "uniqueItems"): ["3.7"],
+    ("run.schema.json", ("left_out",), "uniqueItems"): (
+        ["3.7"], lambda entries: any(entries.count(entry) > 1 for entry in entries)),
 }
 
 
@@ -2255,31 +2256,46 @@ def test_every_schema_that_compares_the_version_treats_3_7_as_3_6():
             for value in node:
                 yield from compared(value)
 
+    known = [(schema_name, versions) for (schema_name, _), versions in MEMBERS_OF_3_7.items()]
+    known += [(schema_name, versions) for (schema_name, *_), (versions, _) in RULES_OF_3_7.items()]
     for name, schema in load_schemas().items():
         lists = list(compared(schema))
         # No version stands in the schema outside the lists found.
         assert (SCHEMAS / name).read_text("utf-8").count('"3.') == sum(map(len, lists)), name
         apart = [versions for versions in lists if ("3.6" in versions) != ("3.7" in versions)]
-        assert sorted(apart) == sorted(versions for (schema_name, *_), versions
-                                       in [*MEMBERS_OF_3_7.items(), *RULES_OF_3_7.items()] if schema_name == name), name
+        assert sorted(apart) == sorted(versions for schema_name, versions in known if schema_name == name), name
 
 
 def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
-    """Every example of the pack, as it is, without each of its members, with a member no schema names in each of its
-    objects, and with an entry of each of its lists twice, has the same faults under 3.6 and under 3.7, but for the
-    members of ``MEMBERS_OF_3_7`` and the rules of ``RULES_OF_3_7``: 3.6 refuses each member at its place, and 3.7 never
-    does; 3.7 finds each broken rule, and 3.6 never does. The entries of a list count as one place, so each alteration
-    is tried once per document type, place, and type of realisation."""
-    def nodes(node, place=()):
-        """The objects and the lists of a document, each with its place."""
-        if isinstance(node, dict):
-            yield place, node
-            for name, value in node.items():
-                yield from nodes(value, (*place, name))
-        elif isinstance(node, list):
-            yield place, node
-            for value in node:
-                yield from nodes(value, (*place, "*"))
+    """Every example of the pack, as it is and with each alteration of ``altered`` at each of its places, has the same
+    faults under 3.6 and under 3.7, but for the members of ``MEMBERS_OF_3_7`` and the rules of ``RULES_OF_3_7``: 3.6
+    refuses each member at its place, and 3.7 never does; 3.7 finds each broken rule, and 3.6 never does. The entries of
+    a list count as one place, so each alteration is tried once per document type, place, and type of realisation."""
+    def values(value, place=()):
+        """Every value of a document with its place, an object or a list before what it holds."""
+        yield place, value
+        if isinstance(value, dict):
+            for name, held in value.items():
+                yield from values(held, (*place, name))
+        elif isinstance(value, list):
+            for entry in value:
+                yield from values(entry, (*place, "*"))
+
+    def altered(value):
+        """What is tried at a place: a list with its first entry twice; an object without each of its members, with each
+        of its truth values turned, and with a member that no schema names."""
+        if isinstance(value, list) and value:
+            yield "twice", [*value, value[0]]
+        elif isinstance(value, dict):
+            for name, held in value.items():
+                yield f"without {name}", {other: value[other] for other in value if other != name}
+                if isinstance(held, bool):
+                    yield f"{name} turned", {**value, name: not held}
+            yield "further", {**value, "named_by_no_schema": 1}
+
+    def put(value, content):
+        value.clear()
+        value.extend(content) if isinstance(value, list) else value.update(content)
 
     def faults(document, schema, version):
         """The faults of a document but for two sorts: the places of those that forbid a member as such, whatever its
@@ -2304,11 +2320,10 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
         """The faults under 3.6, which are those under 3.7 but for the members of 3.7 that the document holds and the
         rules of 3.7 that it breaks."""
         (under_3_6, forbidden, kept), under_3_7 = (faults(document, schema, version) for version in ("3.6", "3.7"))
-        found = list(nodes(document))
-        held = {(*place, name) for place, node in found if isinstance(node, dict) for name in node}
-        new = {place for name, place in MEMBERS_OF_3_7 if name == schema} & held
-        broken = {(schema, place, "uniqueItems") for place, node in found if isinstance(node, list)
-                  and any(node.count(entry) > 1 for entry in node)} & set(RULES_OF_3_7)
+        held = list(values(document))
+        new = {place for name, place in MEMBERS_OF_3_7 if name == schema} & {place for place, _ in held}
+        broken = {(name, at, keyword) for (name, at, keyword), (_, breaks) in RULES_OF_3_7.items()
+                  if name == schema and any(breaks(value) for place, value in held if place == at)}
         shown.update((schema, place) for place in new)
         shown.update(broken)
         assert (under_3_6, forbidden - new, broken) == under_3_7 and new <= forbidden and not kept, (path, new, broken)
@@ -2320,27 +2335,17 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
     for path, schema in schemas.items():
         document = strict_json(EXAMPLES / path)
         compared(document, schema)
-        for place, node in nodes(document):
-            if isinstance(node, list):
-                if node and (alteration := (document.get("document"), place)) not in seen:
-                    seen.add(alteration)
-                    node.append(node[0])
-                    refused += bool(compared(document, schema))
-                    node.pop()
-                continue
-            for name in [*node, None]:
-                alteration = (document.get("document"), place, str(node.get("type")), name)
+        for place, value in values(document):
+            realisation = str(value.get("type")) if isinstance(value, dict) else None
+            for what, content in list(altered(value)):
+                alteration = (document.get("document"), place, realisation, what)
                 if alteration in seen:
                     continue
                 seen.add(alteration)
-                members = dict(node)
-                if name is None:
-                    node["named_by_no_schema"] = 1
-                else:
-                    del node[name]
+                before = value.copy()
+                put(value, content)
                 refused += bool(compared(document, schema))
-                node.clear()
-                node.update(members)
+                put(value, before)
     assert refused > 500 and shown == set(MEMBERS_OF_3_7) | set(RULES_OF_3_7)
 
 
