@@ -643,29 +643,30 @@ def test_many_changes_of_a_long_file_are_put_together_line_by_line():
 
 def test_long_files_are_compared_as_a_whole_only_for_a_change_that_reaches_through_them(monkeypatch):
     """The time of a comparison grows with the square of its lines. Fifteen changes left out put a blank line beside
-    another one, and one moves a row to the end. Of the five later changes, all enabled, each stands between lines
-    that the file holds once. Only the row that moves takes a comparison of many lines."""
-    sizes, outer_pairs = [], elements_module._outer_pairs
+    another one, and one moves a row to the end. Of the six later changes, all enabled, five stand between lines that
+    the file holds once, and the last one stands above a blank line. Two comparisons of many lines are made: for the
+    row that moves, and for the place of that blank line. The second one shows the place, so no lines are counted."""
+    sizes, by_rows = [], elements_module._by_rows
 
-    def watched(rows, columns):
-        sizes.append(len(rows))
-        return outer_pairs(rows, columns)
+    def watched(columns):
+        sizes.append(len(columns))
+        return by_rows(columns)
 
     states = [[f"row {number}\n" if number % 4 else "\n" for number in range(2_000)]]
     for number in range(15):
         at = states[-1].index(f"row {120 * number + 1}\n")
         states.append([*states[-1][:at], "\n", *states[-1][at:]])
     states.append([*(line for line in states[-1] if line != "row 1\n"), "row 1\n"])
-    changed = {f"row {400 * number + 202}\n": f"changed {number}\n" for number in range(5)}
+    changed = {f"row {number}\n": f"changed {number}\n" for number in (202, 602, 1002, 1402, 1802, 803)}
     for row, other in changed.items():
         states.append([other if line == row else line for line in states[-1]])
     contents = ["".join(lines).encode() for lines in states]
     revisions = revisions_of(*({"x": content} for content in contents))
-    enabled = manifest_of(revisions)["changes"][-5:]
-    monkeypatch.setattr(elements_module, "_outer_pairs", watched)
+    enabled = manifest_of(revisions)["changes"][-6:]
+    monkeypatch.setattr(elements_module, "_by_rows", watched)
     expected = "".join(changed.get(line, line) for line in states[0]).encode()
     assert state_of(revisions, enabled, {"x": contents[0]}) == {"x": expected}
-    assert len(sizes) >= 32 and len([size for size in sizes if size > 20]) == 2, sizes  # two for each comparison
+    assert len(sizes) >= 34 and len([size for size in sizes if size > 20]) == 4, sizes  # two for each comparison
 
 
 def test_a_file_of_many_lines_is_read_and_released():
