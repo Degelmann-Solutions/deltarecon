@@ -531,23 +531,38 @@ A column has one of four kinds:
 | Kind | Values |
 |---|---|
 | `category` | Text. Two values are the same when their texts are equal, code point by code point. |
-| `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as it is. |
-| `date` | A calendar date, written `YYYY-MM-DD`. |
+| `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as the engine gives it. |
+| `date` | A calendar date of the years 0001 to 9999, written `YYYY-MM-DD`. |
 | `key` | Text that names a row or links rows. A key column is never an attribute. |
 
 Every column that is not a key is an attribute of the model points. Which kind
 a column has, and which values of a source are placeholders of an absent value,
 is the engine's statement per table.
 
+Since a key column is no attribute, a comparison is not broken down by it. The
+way to break one down by the values of a key is a second column that the engine
+gives: a `category` that holds these values once more. It has a name of its own,
+and every row holds the same text in both columns. Since 3.7 it stands directly
+behind its key column.
+
 The file of a table follows the [CSV profile](README.md#csv-profile) with one
 exception: a field may be empty. An empty field is the missing value, which is
 a value of its own. The header is the column names, in the order of
-`columns`; each further line is one row with one field per column. Every value
-is text as it stands in the source the engine reads. Where the source holds a
-placeholder of an absent value, the engine gives the missing value. The
-columns stand in the order of the source, in the first table with the model
-point id column first; the rows stand in the order of the source, without those
-the writer leaves out.
+`columns`; each further row has one field per column.
+
+Every value is text as it stands in the source the engine reads. Where the
+source holds a placeholder of an absent value, the engine gives the missing
+value. Since 3.7 an engine may give a number of a `number` column in the reader
+grammar of the [number format](README.md#number-format) instead of its text in
+the source, when the decimal value stays the same: `0.50` for `.50`, or `0` for
+a zero with a space behind it. Every other value stays the text of its source.
+The reader grammar is unchanged, so reader rule 22 does not admit `.50` itself.
+No command of the tool compares a number that an engine gives with its source.
+
+The columns stand in the order of the source, but in the first table the model
+point id column stands first, and a second column with the values of a key
+stands directly behind its key column. The rows stand in the order of the
+source, without those the writer leaves out.
 
 - The first column of the first table is a key column that holds the model
   point id. Each id stands in one row, and every model point of the run's
@@ -586,7 +601,9 @@ Schema assertions: all members above but `response`, `left_out`, and the
 column; a name is a lower-case identifier; a kind is one of the four; `links`
 names no column twice; `left_out` holds at least one entry, whose `table` is a
 lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
-of the three lists above, and which has no further member.
+of the three lists above, and which has no further member; in a document of 3.7
+no two entries of `left_out` are equal, while a document of 3.5 or of 3.6 may
+hold an entry twice.
 
 Reader rules:
 
@@ -605,7 +622,7 @@ Reader rules:
     the document holds it, it holds every model point id of the response.
 22. Every value of a `number` column is the missing value or a number under the
     reader grammar of the number format, and every value of a `date` column is
-    the missing value or a calendar date `YYYY-MM-DD`.
+    the missing value or a calendar date `YYYY-MM-DD` of the years 0001 to 9999.
 23. Since 3.5: when the document holds `response`, the response it names is a
     run response of the `stage` of the document with the outcome `succeeded`,
     and its `run_id`, `release`, and `changes` are those of the document.

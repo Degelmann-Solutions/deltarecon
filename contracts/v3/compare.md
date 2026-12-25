@@ -507,7 +507,11 @@ The model points:
   names alone is **added**, one the left response names alone **removed**.
 - The attributes of the left run, the older one by convention, describe the
   compared and the removed points, those of the right run the added points.
-  A table may hold further model points; their rows are not read.
+- A breakdown takes values only from rows that belong to a model point of the
+  response of their side. A table may hold further model points, such as those a
+  subset run left out: a row that belongs to such points alone gives no value. A
+  row of a further table that one of them shares with a model point of the
+  response gives its values to the latter alone.
 - A model point has, for an attribute of the first table, the value of its row.
   For an attribute of a further table it has the value of each of its rows; a
   point without a row of that table has the missing value.

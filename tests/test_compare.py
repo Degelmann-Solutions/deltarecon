@@ -1371,6 +1371,7 @@ NAMES = [COUNT, CASH]
     ("MP-A,0.5,Anzahl Verträge,1,2\n", "number_format"),
     ("MP-A,0,,1,2\n", "export_format"),
     ("MP-\x01,0,Anzahl Verträge,1,2\n", "export_format"),                              # a forbidden id
+    ('"MP\rA",0,Anzahl Verträge,1,2\n', "export_format"),                             # a carriage return, quoted
     ("MP-A,0,Anzahl Verträge,1\n", "export_format"),
 ])
 def test_the_reader_of_the_deviation_file_applies_its_rules(tmp_path, body, code):

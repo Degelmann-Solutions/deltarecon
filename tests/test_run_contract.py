@@ -1203,6 +1203,7 @@ def test_export_quotes_only_where_the_profile_requires_it(tmp_path):
     ("MP-A,0\n", "export_format"), ("MP-A,0,1,2\n", "export_format"), (",0,1\n", "export_format"),
     ("MP-A,0,1\r\n", "export_format"), ("MP-A,0,1", "export_format"), ("\nMP-A,0,1\n", "export_format"),
     ('MP-"A,0,1\n', "export_format"), ('"MP-A",0,1\n', "export_format"), ('MP-A,0,"1"\n', "export_format"),
+    ('"MP\rA",0,1\n', "export_format"),  # quoted as the profile asks, but only a model point table may hold it
 ])
 def test_export_reader_grammar(tmp_path, body, code):
     path = tmp_path / "results.csv"

@@ -20,8 +20,10 @@ id of the response; a further table names one or more links, each once, and each
 of the first table. These rules hold for every row. Two more hold for the rows of the run's points only,
 which are the rows of the first table whose id the response names and the rows of a further table that
 belong to such a point: each id stands once (reader rule 21 of the run contract), and a number is decimal
-text under the reader grammar of the number format and a date ``YYYY-MM-DD`` (reader rule 22). A fault is
-the engine's and a usage error that names the table, the column, and the model point; nothing is written.
+text under the reader grammar of the number format and a date ``YYYY-MM-DD`` in the years 0001 to 9999
+(reader rule 22). An engine may give a number in that grammar instead of its text in the source (contract
+3.7); nothing here compares the two. A fault is the engine's and a usage error that names the table, the
+column, and the model point; nothing is written.
 Every other row that breaks one of these two rules is left out: each row of an id that the first table
 repeats, a row of the first table without an id, and a row with an unreadable number or date. So a fault
 under reader rule 21 or 22 stops neither procedure in a row that belongs only to points a subset run leaves
@@ -45,9 +47,12 @@ the states of both compared responses, and writes the breakdown result into a ne
 folder:
 
 - The model points both responses hold are compared; a point the newer (right) response holds alone
-  is added, one the older (left) response holds alone removed. A table may hold more points, such as
-  the points a subset run left out; their rows are not read. The rows the check leaves out are counted per
-  side in :class:`BreakdownResult`, which the command prints; the breakdown result does not name them.
+  is added, one the older (left) response holds alone removed. Values are taken only from rows that belong
+  to a model point of the response of their side. A table may hold more points, such as the points a subset
+  run left out: a row that belongs to such points alone gives no value, and a row of a further table that one
+  of them shares with a point of the response gives its values to the latter alone. The rows the check leaves
+  out are counted per side in :class:`BreakdownResult`, which the command prints; the breakdown result does
+  not name them.
 - Per quantity the model points of its rows in the deviation file; quantities with the same points
   form one group, its quantities in domain order. Groups stand by their number of deviating points,
   the largest first, then by the domain order of their first quantity.
@@ -67,11 +72,13 @@ folder:
 - With an attribute named, per group and per value of that attribute: the compared points with the
   value, the deviating ones, and per quantity of the group the sum of right minus left over its rows
   in the deviation file, every period, undiscounted, rounded once (``walk.exact_sum``) and written in the
-  writer form of the number format. A point with several linked rows counts under each of its values.
+  writer form of the number format. A point with several linked rows counts under each of its values. The
+  name is that of a column, or ``<table>.<column>``; one that is both is read as the name of the column, and
+  the printout says so. A key column is refused under either name (:func:`resolve_attribute`).
 
 The breakdown states counts, values, and ranges; it names no cause. Neither document holds a time or
-a generated id, so the same input gives the same bytes. :func:`render` prints a breakdown result from
-the document alone.
+a generated id, so the same input gives the same bytes. :func:`render` prints a breakdown result from the
+document, and with it the second reading of the attribute's name, which the document does not hold.
 """
 from __future__ import annotations
 
@@ -158,8 +165,24 @@ def engine_tables(engine: Engine, state: State, repositories: Path, run_id: str)
 
 
 def _key(kind: str, text: str):
-    """The value of a text under its kind: a number by its decimal value, every other kind as text."""
-    return Decimal(text) if kind == "number" else text
+    """The value of a text under its kind: a number by its decimal value, every other kind as text.
+
+    A number is its sign, the power of ten its digits start at, and its digits as a fraction. Together they have
+    the order, the equality, and the hash of the decimal value. The ``Decimal`` of the text does not do: it holds
+    an exponent of about 18 digits at most, and the reader grammar sets no limit to one."""
+    if kind != "number":
+        return text
+    mantissa, _, exponent = text.lower().partition("e")
+    whole, _, fraction = mantissa.lstrip("-").partition(".")
+    digits = (whole + fraction).lstrip("0")
+    if not digits:
+        return 0, 0, Decimal(0)
+    # The number is 0.<digits> times ten to this power. ``int`` alone refuses a text of more than 4,300 digits.
+    # Nothing is calculated with a ``Decimal``: a result would be rounded to 28 digits.
+    power = int(Decimal(exponent or 0)) + len(digits) - len(fraction)
+    if mantissa.startswith("-"):  # of two negative numbers the one with the greater power is the lesser one
+        return -1, -power, Decimal(f"-0.{digits}")
+    return 1, power, Decimal(f"0.{digits}")
 
 
 class PointTables:
@@ -350,8 +373,9 @@ def _is_date(text: str) -> bool:
 
 
 def table_bytes(table: ModelPointTable) -> bytes:
-    """The CSV file of a table: the column names, then one line per row, in the given order. A missing value
-    is an empty field; a row of one empty field is written ``""``, so that it is no empty line."""
+    """The CSV file of a table: the column names, then the rows, in the given order. A missing value is an empty
+    field; a row of one empty field is written ``""``, so that it is no empty line. A line feed or a carriage
+    return belongs to its value, whose field is then quoted."""
     lines = [",".join(csv_field(column.name) for column in table.columns)]
     for row in table.rows:
         lines.append('""' if row == ("",) else ",".join(csv_field(value) for value in row))
@@ -504,6 +528,9 @@ class BreakdownResult:
     name: str = ""  # the name of the comparison: its record file without ``.run-record.json``
     # The number of rows :func:`check_tables` leaves out of the tables of each side, ``left`` and ``right``.
     left_out: dict[str, int] = field(default_factory=dict)
+    # The table and the column of another attribute that the name of the attribute broken down by can also be
+    # read as; ``None`` without one.
+    other_reading: tuple[str, str] | None = None
 
 
 def comparison_name(record_path: Path) -> str:
@@ -579,23 +606,25 @@ def differing(left: PointTables, right: PointTables, compared: list[str]) -> lis
     return lines
 
 
-def resolve_attribute(tables: PointTables, name: str) -> int:
+def resolve_attribute(tables: PointTables, name: str) -> tuple[int, int | None]:
     """The position of the attribute ``name`` of the older side: a column name of one table, or
-    ``<table>.<column>``. A name that is no attribute is a usage error."""
-    named = [p for p, (_, column, _) in enumerate(tables.attributes) if column == name]
+    ``<table>.<column>``. A name that is no attribute is a usage error.
+
+    A column whose name holds a dot is taken by that name. When the name is also the ``<table>.<column>`` of
+    another attribute, the position of that one, which is not taken, comes second; else ``None`` does."""
+    table, _, column = name.partition(".")  # the name of a table holds no dot
+    qualified = tables.position(table, column)
+    named = [p for p, (_, own, _) in enumerate(tables.attributes) if own == name]
     if len(named) > 1:
         owners = ", ".join(tables.attributes[p][0] for p in named)
         raise UsageError(f"the attribute {name} stands in the tables {owners}; name it as <table>.{name}")
-    if not named:
-        table, _, column = name.partition(".")
-        position = tables.position(table, column) if column else None
-        if position is not None:
-            return position
-        keys = [c.name for t in tables.tables for c in t.columns if c.kind == KEY]
-        if name in keys:
-            raise UsageError(f"{name} is a key column, which is no attribute")
-        raise UsageError(f"the older side has no attribute {name}")
-    return named[0]
+    if named:
+        return named[0], qualified
+    if qualified is not None:
+        return qualified, None
+    if any(name in (c.name, f"{t.name}.{c.name}") for t in tables.tables for c in t.columns if c.kind == KEY):
+        raise UsageError(f"{name} is a key column, which is no attribute")
+    raise UsageError(f"the older side has no attribute {name}")
 
 
 def detail(tables: PointTables, position: int, deviating: list[str], universe: list[str], rows: list[dict],
@@ -675,7 +704,7 @@ def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repos
         if name in by_quantity:
             grouped.setdefault(frozenset(by_quantity[name]), []).append(name)
     groups = sorted(grouped.items(), key=lambda item: (-len(item[0]), order.index(item[1][0])))
-    position = resolve_attribute(tables["left"], attribute) if attribute is not None else None
+    position, other = resolve_attribute(tables["left"], attribute) if attribute is not None else (None, None)
     document = {
         "document": "breakdown_result", "contract_version": CONTRACT_VERSION, "stage": result["stage"],
         "compare_id": result["compare_id"], "sha256": comparison.hashes,
@@ -697,7 +726,8 @@ def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repos
         document[member] = {"count": len(points),
                             "lines": lines_of(tables[side], points, ids[side]) if points else []}
     write_new(output, check_document(document, BREAKDOWN_RESULT, output.name))
-    return BreakdownResult(output, document, comparison_name(comparison.record_path), left_out)
+    return BreakdownResult(output, document, comparison_name(comparison.record_path), left_out,
+                           tables["left"].attributes[other][:2] if other is not None else None)
 
 
 # --- the printout --------------------------------------------------------------------------
@@ -723,8 +753,10 @@ def _values(line: dict) -> str:
     return ", ".join(shown + ([MISSING] if line["missing"] else []))
 
 
-def render(document: dict, name: str) -> list[str]:
-    """The printout of a breakdown result, from the document alone. ``name`` names the comparison."""
+def render(document: dict, name: str, other_reading: tuple[str, str] | None = None) -> list[str]:
+    """The printout of a breakdown result, from the document alone. ``name`` names the comparison. With
+    ``other_reading`` of the :class:`BreakdownResult`, which the document does not hold, a last line names the column
+    that the breakdown is by and the other one that its name can be read as."""
     tables = {line["table"] for group in document["groups"] for line in group["lines"]}
     tables |= {line["table"] for line in document["differing"]}
     tables |= {line["table"] for side in ("added", "removed") for line in document[side]["lines"]}
@@ -780,6 +812,10 @@ def render(document: dict, name: str) -> list[str]:
         printed.append("A model point with several rows in a linked table counts when one of its rows has such a "
                        "value" + (", and under each of its values in a breakdown by one attribute." if "attribute"
                                   in document else "."))
+    if other_reading is not None:
+        taken, (table_name, column) = _shown(document["attribute"]["name"]), other_reading
+        printed.append(f"The name {taken} is read as the column {taken} of the table {document['attribute']['table']}; "
+                       f"it can also be read as the column {_shown(column)} of the table {table_name}.")
     return printed
 
 

@@ -208,7 +208,8 @@ and 3.6:
 
 Version 3.7 is a minor version. It lets a run apply any selection of the
 elements of several revisions, and it gives a run whose calculation breaks off
-with an error the outcome `error`.
+with an error the outcome `error`. It also settles open rules of the model point
+tables and of the breakdown.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -280,12 +281,44 @@ and a walk, a search, and an isolation treat it as every run with that outcome:
   row `engine-error` of the [behaviour matrix](#behaviour-matrix) names the
   calculation, and so does the description of the outcome in `run.schema.json`.
 
+The [model point tables](run.md#model-point-tables) and the
+[breakdown](compare.md#breakdown-result):
+
+- An engine may give a number of a `number` column in the reader grammar of the
+  [number format](#number-format) instead of its text in the source, when the
+  decimal value stays the same: `0.50` for `.50`. Up to 3.6 it gave the text of
+  the source, which reader rule 22 does not admit when the source writes a
+  number in another form. That grammar and the rule for every other value are
+  unchanged.
+- `run.md` names the way to break a comparison down by the values of a key: a
+  second column, a `category` that holds these values once more, directly behind
+  its key column, see also [Deterministic ordering](#deterministic-ordering). A
+  key column is no attribute, as before. Up to 3.6 the contract named neither
+  the way nor the place of such a column.
+- In a document of 3.7 no two entries of `left_out` are equal. A document of 3.5
+  or of 3.6 may hold an entry twice, as before.
+- A quoted field of a model point table may hold a carriage return, which
+  belongs to the value, see [CSV profile](#csv-profile). Up to 3.6 the profile
+  did not say so; the tool has written such a field in this way since 3.4.
+- A date of a model point table lies in the years 0001 to 9999. Up to 3.6
+  `run.md` named no years; the tool has refused the year 0000 since 3.4.
+- A breakdown takes values only from rows that belong to a model point of the
+  response of their side. Up to 3.6 `compare.md` said that the rows of further
+  model points are not read, which does not hold for a row of a further table
+  that one of them shares with a model point of the response. The breakdown is
+  unchanged.
+- A breakdown takes every number that the reader grammar admits by its decimal
+  value. The tool of 3.4, 3.5, and 3.6 ended the breakdown of a table with a
+  number such as `1e-99999999999999999999` with an error that is no diagnostic.
+
 The schemas:
 
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
   `3.4`, `3.5`, `3.6`, or `3.7`. `run.schema.json` and `compare.schema.json`: the
   document types `model_point_tables` and `breakdown_result` accept `3.4`, `3.5`,
-  `3.6`, and `3.7`. `changes.schema.json`: the closed shape of `revision_element`
+  `3.6`, and `3.7`. `run.schema.json` refuses two equal entries of `left_out` in
+  a document of `3.7` alone.
+  `changes.schema.json`: the closed shape of `revision_element`
   applies to a change manifest of 3.4, of 3.5, of 3.6, and of 3.7, and admits the
   optional member `span` in a document of `3.7` alone.
   `localise.schema.json`: the document types `isolation_result` and
@@ -996,7 +1029,11 @@ They reference each other by file name only and need no network access.
   separator, a line feed as the line end, and a line feed after the last row.
 - The first row is the header. Every later row has as many fields as the header.
 - A field is quoted only when it contains a comma, a double quote, or a line
-  break. A double quote inside a quoted field is doubled.
+  break, which is a line feed or a carriage return. A double quote inside a
+  quoted field is doubled.
+- A quoted field of a model point table may hold a carriage return, which
+  belongs to the value. An export and a deviation file hold none: a reader
+  rejects one that does with `export_format`.
 - No field is empty. The file of a model point table, since 3.4, is the one
   exception: there an empty field is the missing value, see
   [run.md](run.md#model-point-tables); a row of one empty field is written
@@ -1172,9 +1209,10 @@ A writer orders its output as follows, so that the same content gives the same f
 - In a model point tables document: the tables, the first one first; in the
   first table the model point id column first, then its other columns in the
   order of its source; the columns of a further table, and the rows of every
-  table, in the order of its source; the entries of `left_out` in the order of
-  the tables, then by `row`, and the `rules` of an entry by number. See
-  [run.md](run.md#model-point-tables).
+  table, in the order of its source; in every table, since 3.7, a second column
+  with the values of a key directly behind its key column; the entries of
+  `left_out` in the order of the tables, then by `row`, and the `rules` of an
+  entry by number. See [run.md](run.md#model-point-tables).
 - In a breakdown result: groups by the number of deviating model points, the
   largest first, then by the position of their first quantity; the quantities
   of a group in quantity order; lines by the number of model points, the

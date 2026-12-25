@@ -1116,9 +1116,66 @@ def test_the_pack_and_the_readme_say_of_a_rejected_run_that_it_returns_no_result
             ) in (ROOT / "README.md").read_text("utf-8")
 
 
+def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table():
+    """The numbers that an engine may give otherwise than its source since 3.7, the second column with the values of a
+    key and its place, the years of a date, the entries of ``left_out`` in a document of 3.7, a carriage return in a
+    value; and beside them what they leave as it was: the reader grammar, every other value, and a key column."""
+    run_text, readme = (PACK / "run.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
+    section = " ".join(run_text.split("\n## Model point tables\n")[1].split("\n## ")[0].split())
+    for named in ("| `number` | A decimal number under the reader grammar of the [number "
+                  "format](README.md#number-format). Two values are compared by their decimal values, so `30` and "
+                  "`30.0` are the same value; the text stands as the engine gives it. |",
+                  "| `date` | A calendar date of the years 0001 to 9999, written `YYYY-MM-DD`. |",
+                  "| `key` | Text that names a row or links rows. A key column is never an attribute. |",
+                  "Since a key column is no attribute, a comparison is not broken down by it. The way to break one "
+                  "down by the values of a key is a second column that the engine gives: a `category` that holds these "
+                  "values once more. It has a name of its own, and every row holds the same text in both columns. "
+                  "Since 3.7 it stands directly behind its key column.",
+                  "The header is the column names, in the order of `columns`; each further row has one field per "
+                  "column.",
+                  "Every value is text as it stands in the source the engine reads. Where the source holds a "
+                  "placeholder of an absent value, the engine gives the missing value. Since 3.7 an engine may give a "
+                  "number of a `number` column in the reader grammar of the [number format](README.md#number-format) "
+                  "instead of its text in the source, when the decimal value stays the same: `0.50` for `.50`, or `0` "
+                  "for a zero with a space behind it. Every other value stays the text of its source. The reader "
+                  "grammar is unchanged, so reader rule 22 does not admit `.50` itself. No command of the tool "
+                  "compares a number that an engine gives with its source.",
+                  "The columns stand in the order of the source, but in the first table the model point id column "
+                  "stands first, and a second column with the values of a key stands directly behind its key column. "
+                  "The rows stand in the order of the source, without those the writer leaves out.",
+                  "whose `rules` are one of the three lists above, and which has no further member; in a document of "
+                  "3.7 no two entries of `left_out` are equal, while a document of 3.5 or of 3.6 may hold an entry "
+                  "twice.",
+                  "every value of a `date` column is the missing value or a calendar date `YYYY-MM-DD` of the years "
+                  "0001 to 9999."):
+        assert named in section, named
+    profile = " ".join(readme.split("\n### CSV profile\n")[1].split("\n### ")[0].split())
+    for named in ("A field is quoted only when it contains a comma, a double quote, or a line break, which is a line "
+                  "feed or a carriage return. A double quote inside a quoted field is doubled.",
+                  "A quoted field of a model point table may hold a carriage return, which belongs to the value. An "
+                  "export and a deviation file hold none: a reader rejects one that does with `export_format`."):
+        assert named in profile, named
+    ordering = " ".join(readme.split("\n## Deterministic ordering\n")[1].split("\n## ")[0].split())
+    assert ("the columns of a further table, and the rows of every table, in the order of its source; in every table, "
+            "since 3.7, a second column with the values of a key directly behind its key column; the entries of "
+            "`left_out` in the order of the tables, then by `row`") in ordering
+
+
+def test_the_pack_states_which_rows_a_breakdown_takes_its_values_from():
+    """Also a row that a further model point shares with one of the response, whose values are read for the latter."""
+    compare_text = (PACK / "compare.md").read_text("utf-8")
+    section = " ".join(compare_text.split("\n## Breakdown result\n")[1].split("\n## ")[0].split())
+    assert ("- A breakdown takes values only from rows that belong to a model point of the response of their side. A "
+            "table may hold further model points, such as those a subset run left out: a row that belongs to such "
+            "points alone gives no value. A row of a further table that one of them shares with a model point of the "
+            "response gives its values to the latter alone. - ") in section
+    assert "their rows are not read" not in section
+
+
 def test_readme_states_the_changes_from_3_6():
     """Contract 3.7: the elements of several revisions with their member, their code, and what stays as it was; the
-    wider outcome ``error`` with its code and what it leaves as it was; the version, the document types, the closed
+    wider outcome ``error`` with its code and what it leaves as it was; the rules of the model point tables and of the
+    breakdown, each with what the contract said or the tool did before; the version, the document types, the closed
     element shape, and the members of 3.4 to 3.6 under 3.7, the replay of a 3.6 record, and the examples, which keep
     their version."""
     readme = (PACK / "README.md").read_text("utf-8")
@@ -1164,7 +1221,34 @@ def test_readme_states_the_changes_from_3_6():
                   "The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics)",
                   "admits the optional member `span` in a document of `3.7` alone",
                   "An isolation still searches the elements of one revision.",
-                  "[reference/changes.elements.span.json](examples/reference/changes.elements.span.json)"):
+                  "[reference/changes.elements.span.json](examples/reference/changes.elements.span.json)",
+                  "It also settles open rules of the model point tables and of the breakdown.",
+                  "The [model point tables](run.md#model-point-tables) and the "
+                  "[breakdown](compare.md#breakdown-result):",
+                  "An engine may give a number of a `number` column in the reader grammar of the [number "
+                  "format](#number-format) instead of its text in the source, when the decimal value stays the same: "
+                  "`0.50` for `.50`. Up to 3.6 it gave the text of the source, which reader rule 22 does not admit "
+                  "when the source writes a number in another form. That grammar and the rule for every other value "
+                  "are unchanged.",
+                  "`run.md` names the way to break a comparison down by the values of a key: a second column, a "
+                  "`category` that holds these values once more, directly behind its key column, see also "
+                  "[Deterministic ordering](#deterministic-ordering). A key column is no attribute, as before. Up to "
+                  "3.6 the contract named neither the way nor the place of such a column.",
+                  "In a document of 3.7 no two entries of `left_out` are equal. A document of 3.5 or of 3.6 may hold "
+                  "an entry twice, as before.",
+                  "A quoted field of a model point table may hold a carriage return, which belongs to the value, see "
+                  "[CSV profile](#csv-profile). Up to 3.6 the profile did not say so; the tool has written such a "
+                  "field in this way since 3.4.",
+                  "A date of a model point table lies in the years 0001 to 9999. Up to 3.6 `run.md` named no years; "
+                  "the tool has refused the year 0000 since 3.4.",
+                  "A breakdown takes values only from rows that belong to a model point of the response of their side. "
+                  "Up to 3.6 `compare.md` said that the rows of further model points are not read, which does not hold "
+                  "for a row of a further table that one of them shares with a model point of the response. The "
+                  "breakdown is unchanged.",
+                  "A breakdown takes every number that the reader grammar admits by its decimal value. The tool of "
+                  "3.4, 3.5, and 3.6 ended the breakdown of a table with a number such as `1e-99999999999999999999` "
+                  "with an error that is no diagnostic.",
+                  "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone."):
         assert named in section, named
 
 
@@ -1347,6 +1431,14 @@ def left_out_example(**members) -> dict:
     return document
 
 
+def left_out_twice(version: str, **members) -> dict:
+    """The example of the member ``left_out`` under ``version`` with its first entry once more at the end, the members
+    in the opposite order, which makes no difference to JSON; ``members`` are set in the second one."""
+    document = {**left_out_example(), "contract_version": version}
+    document["left_out"].append({**dict(reversed(document["left_out"][0].items())), **members})
+    return document
+
+
 def first_table(document: dict, **members) -> dict:
     for name, value in members.items():
         if value is None:
@@ -1401,6 +1493,12 @@ TABLES_SHAPES = {
     "left-out-with-an-empty-id": (lambda: left_out_example(model_point_id=""), False),
     "left-out-with-a-control-character": (lambda: left_out_example(model_point_id="9\x079"), True),
     "left-out-with-a-further-member": (lambda: left_out_example(value="1,5"), False),
+    # Since 3.7 no two entries are equal; two that differ in one member are not, also when they name one row.
+    "left-out-twice-under-3.5": (lambda: left_out_twice("3.5"), True),
+    "left-out-twice-under-3.6": (lambda: left_out_twice("3.6"), True),
+    "left-out-twice-under-3.7": (lambda: left_out_twice("3.7"), False),
+    "left-out-under-3.7": (lambda: {**left_out_example(), "contract_version": "3.7"}, True),
+    "left-out-twice-for-other-rules-under-3.7": (lambda: left_out_twice("3.7", rules=[22]), True),
 }
 
 
@@ -1424,6 +1522,22 @@ def test_a_document_of_3_4_with_rows_left_out_is_rejected_as_a_schema_violation(
     del document["left_out"]
     path.write_text(json.dumps(document), "utf-8")
     assert documents.read_document(path, "run.schema.json", "model_point_tables") == document
+
+
+def test_a_reader_refuses_a_row_left_out_twice_in_a_document_of_3_7_alone(tmp_path):
+    """The same entry twice in ``left_out`` gives ``schema_violation`` in a document of 3.7; a document of 3.5 or of 3.6
+    that holds it is read as before."""
+    path = tmp_path / "model-points.json"
+    for version in ("3.5", "3.6"):
+        document = left_out_twice(version)
+        path.write_text(json.dumps(document), "utf-8")
+        assert documents.read_document(path, "run.schema.json", "model_point_tables") == document, version
+    path.write_text(json.dumps(left_out_twice("3.7")), "utf-8")
+    with pytest.raises(documents.Rejection) as rejected:
+        documents.read_document(path, "run.schema.json", "model_point_tables")
+    assert rejected.value.code == "schema_violation"
+    (fault,) = validator("run.schema.json#/$defs/model_point_tables").iter_errors(left_out_twice("3.7"))
+    assert (list(fault.absolute_path), fault.validator) == (["left_out"], "uniqueItems")
 
 
 def first_line(document: dict, **members) -> dict:
@@ -2111,17 +2225,22 @@ def test_each_version_has_its_own_schemas():
 
 
 # What a document of 3.7 may hold and one of 3.6 may not: per schema and place of the member (``*`` is any entry of a
-# list) the versions that the schema names to refuse it. Apart from this list 3.7 is 3.6 to every schema, which the next
-# two tests check; a further member of 3.7 joins it.
+# list) the versions that the schema names to refuse it.
 MEMBERS_OF_3_7 = {
     ("changes.schema.json", ("changes", "*", "realisation", "span")): ["3.4", "3.5", "3.6"],
+}
+# What a document of 3.6 may hold and one of 3.7 may not: per schema, place, and keyword of the rule that refuses it the
+# versions that the schema names for the rule. Apart from these two lists 3.7 is 3.6 to every schema, which the next two
+# tests check; a further member or rule of 3.7 joins them.
+RULES_OF_3_7 = {
+    ("run.schema.json", ("left_out",), "uniqueItems"): ["3.7"],
 }
 
 
 def test_every_schema_that_compares_the_version_treats_3_7_as_3_6():
-    """Contract 3.7 changes what ends a run and what a run may select, and no document type: apart from the members of
-    ``MEMBERS_OF_3_7`` a schema that lists versions names both or neither, and one that asks for a single version asks
-    for neither."""
+    """Contract 3.7 changes what ends a run and what a run may select, and no document type: wherever a schema names
+    versions, one or several, it names both or neither, but for the members of ``MEMBERS_OF_3_7`` and the rules of
+    ``RULES_OF_3_7``."""
     def compared(node):
         if isinstance(node, dict):
             for name, value in node.items():
@@ -2138,40 +2257,58 @@ def test_every_schema_that_compares_the_version_treats_3_7_as_3_6():
         # No version stands in the schema outside the lists found.
         assert (SCHEMAS / name).read_text("utf-8").count('"3.') == sum(map(len, lists)), name
         apart = [versions for versions in lists if ("3.6" in versions) != ("3.7" in versions)]
-        assert apart == [versions for (schema_name, _), versions in MEMBERS_OF_3_7.items() if schema_name == name], name
+        assert sorted(apart) == sorted(versions for (schema_name, *_), versions
+                                       in [*MEMBERS_OF_3_7.items(), *RULES_OF_3_7.items()] if schema_name == name), name
 
 
 def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
-    """Every example of the pack, as it is, without each of its members, and with a member no schema names in each of
-    its objects, has the same faults under 3.6 and under 3.7, but for the members of ``MEMBERS_OF_3_7``: 3.6 refuses
-    each at its place, and 3.7 never does. The entries of a list count as one place, so each alteration is tried once
-    per document type, place, and type of realisation."""
-    def objects(node, place=()):
+    """Every example of the pack, as it is, without each of its members, with a member no schema names in each of its
+    objects, and with an entry of each of its lists twice, has the same faults under 3.6 and under 3.7, but for the
+    members of ``MEMBERS_OF_3_7`` and the rules of ``RULES_OF_3_7``: 3.6 refuses each member at its place, and 3.7 never
+    does; 3.7 finds each broken rule, and 3.6 never does. The entries of a list count as one place, so each alteration
+    is tried once per document type, place, and type of realisation."""
+    def nodes(node, place=()):
+        """The objects and the lists of a document, each with its place."""
         if isinstance(node, dict):
             yield place, node
             for name, value in node.items():
-                yield from objects(value, (*place, name))
+                yield from nodes(value, (*place, name))
         elif isinstance(node, list):
+            yield place, node
             for value in node:
-                yield from objects(value, (*place, "*"))
+                yield from nodes(value, (*place, "*"))
 
     def faults(document, schema, version):
-        """The faults of a document, and the places of those that forbid a member as such, whatever its value."""
-        found, forbidden = [], set()
+        """The faults of a document but for two sorts: the places of those that forbid a member as such, whatever its
+        value, and the rules of ``RULES_OF_3_7`` that it breaks."""
+        def place(error):
+            return tuple("*" if isinstance(step, int) else step for step in error.absolute_path)
+
+        found, forbidden, broken = [], set(), set()
         for error in validator(schema).iter_errors({**document, "contract_version": version}):
+            # A schema of several types says of a document that it is of none of them, and why in the context.
+            rules = {(schema, place(reason), reason.validator) for reason in (error, *error.context)}
+            rules &= set(RULES_OF_3_7)
             if error.schema == {"not": {}}:
-                forbidden.add(tuple("*" if isinstance(step, int) else step for step in error.absolute_path))
+                forbidden.add(place(error))
+            elif rules:
+                broken |= rules
             else:
                 found.append((str(error.absolute_path), error.message.replace("3.7", "3.6")))
-        return sorted(found), forbidden
+        return sorted(found), forbidden, broken
 
     def compared(document, schema):
-        """The faults under 3.6, which are those under 3.7 but for the members of 3.7 that the document holds."""
-        (under_3_6, forbidden), under_3_7 = (faults(document, schema, version) for version in ("3.6", "3.7"))
-        held = {(*place, name) for place, node in objects(document) for name in node}
+        """The faults under 3.6, which are those under 3.7 but for the members of 3.7 that the document holds and the
+        rules of 3.7 that it breaks."""
+        (under_3_6, forbidden, kept), under_3_7 = (faults(document, schema, version) for version in ("3.6", "3.7"))
+        found = list(nodes(document))
+        held = {(*place, name) for place, node in found if isinstance(node, dict) for name in node}
         new = {place for name, place in MEMBERS_OF_3_7 if name == schema} & held
+        broken = {(schema, place, "uniqueItems") for place, node in found if isinstance(node, list)
+                  and any(node.count(entry) > 1 for entry in node)} & set(RULES_OF_3_7)
         shown.update((schema, place) for place in new)
-        assert (under_3_6, forbidden - new) == under_3_7 and new <= forbidden, (path, new)
+        shown.update(broken)
+        assert (under_3_6, forbidden - new, broken) == under_3_7 and new <= forbidden and not kept, (path, new, broken)
         return under_3_6
 
     schemas = {document["path"]: document["schema"] for example in cases() if example.get("level") != "parse"
@@ -2180,7 +2317,14 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
     for path, schema in schemas.items():
         document = strict_json(EXAMPLES / path)
         compared(document, schema)
-        for place, node in objects(document):
+        for place, node in nodes(document):
+            if isinstance(node, list):
+                if node and (alteration := (document.get("document"), place)) not in seen:
+                    seen.add(alteration)
+                    node.append(node[0])
+                    refused += bool(compared(document, schema))
+                    node.pop()
+                continue
             for name in [*node, None]:
                 alteration = (document.get("document"), place, str(node.get("type")), name)
                 if alteration in seen:
@@ -2194,7 +2338,7 @@ def test_a_document_of_3_7_is_refused_exactly_when_the_same_one_of_3_6_is():
                 refused += bool(compared(document, schema))
                 node.clear()
                 node.update(members)
-    assert refused > 500 and shown == set(MEMBERS_OF_3_7)
+    assert refused > 500 and shown == set(MEMBERS_OF_3_7) | set(RULES_OF_3_7)
 
 
 def test_schema_level_cases_exist():
