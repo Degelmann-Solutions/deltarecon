@@ -2,6 +2,7 @@
 
     uv run python tools/build_package.py build [--target NAME] [--output DIR] [--source URL|PATH]
     uv run python tools/build_package.py check ARCHIVE [--work DIR]
+    uv run python tools/build_package.py traces ARCHIVE
 
 ``build`` assembles ``deltarecon-<version>-<target>/`` and its archive in the output folder
 (default ``dist/``). The target (``--target``, default ``x86_64-unknown-linux-gnu``) is a row of
@@ -89,10 +90,13 @@ and ``DELTARECON_REPOSITORIES`` included, with only ``PATH`` replaced by an empt
    are skipped and their claims fail. On Linux the output of each step goes to
    ``<work>/logs/toy-<stage>-<step>.log``; on Windows each stage runs as two host scripts whose output
    passes through.
-10. No build-machine traces, read from the archive itself in WSL for both targets after the other
-   nine claims: no member lies below ``delib-history/.git/logs/``, and no member's name, bytes or link
+10. No build-machine traces, read from the archive itself for both targets after the other nine
+   claims: no member lies below ``delib-history/.git/logs/``, and no member's name, bytes or link
    target contains the home folder of this machine, the checkout root or the archive's own folder.
-   Each offending member is printed.
+   Each offending member is printed. The claim names this machine, so it says something only where the
+   archive was built; ``traces`` proves it alone there, for an archive that is checked elsewhere.
+   ``check`` leaves it out when the tool runs on Windows itself: no package is built on Windows, and
+   a library that was built on such a machine may name the same home folder.
 
 It also prints the ``engine_version`` the request step recorded.
 
@@ -105,11 +109,13 @@ with .NET ``ZipFile``, the code behind ``Expand-Archive``; the host prints each 
 status and seconds. The lister and the probe run as script files under ``<work>\\scripts\\``, and
 the demo through ``<work>\\scripts\\demo.cmd``, which calls the starter with its input from ``NUL``;
 its output passes through like the chain's. The pin and the lock are compared from WSL. The folder is
-left on the host.
+left on the host. When the tool runs on Windows itself, the host is this machine; start it from Git
+Bash there, whose ``PATH`` holds the ``sha256sum`` that compares with the pin.
 
 Exit status: 0 when the build completes or every check holds; 1 when a build step fails (a
 failing command, a shallow clone, a wheel member Git does not track, a symbolic link in a Windows
-folder) or a check does not hold; 2 when the tool cannot start (an existing output or work folder,
+folder), a check does not hold or ``traces`` finds one; 2 when the tool cannot start (an existing
+output or work folder,
 a work folder inside this checkout or, for Windows, not a new local folder under ``C:\\``, an archive whose name names no target, a
 missing archive, no ``powershell.exe`` for a Windows check, ``uv`` or ``git`` missing from
 ``PATH``, a target URL that does not name the pinned Python, a failed download, a download whose
@@ -139,19 +145,28 @@ from tools.python_runtime import project  # noqa: E402
 from tools.targets import TARGET, TARGETS, WINDOWS_TARGET, package_name, target_of  # noqa: E402
 
 
-def check(archive: Path, work: str | None) -> bool:
-    """Check ``archive`` for the target its name bears: here for Linux, on the Windows host for Windows;
-    then, for both, the archive itself for traces of this machine. Whether all ten claims hold."""
-    version, _ = project()
-    target_name = target_of(archive, version)
+def existing(archive: Path) -> Path:
     archive = archive.resolve()
     if not archive.is_file():
         raise Refused(f"no archive at {archive}")
+    return archive
+
+
+def check(archive: Path, work: str | None) -> bool:
+    """Check ``archive`` for the target its name bears: here for Linux, on the Windows host for Windows;
+    then, for both, the archive itself for traces of this machine, unless it runs Windows, where no
+    package is built. Whether every claim holds."""
+    version, _ = project()
+    target_name = target_of(archive, version)
+    archive = existing(archive)
     if target_name == WINDOWS_TARGET:
         results = check_windows(archive, work, version)
     else:
         results = check_linux(archive, None if work is None else Path(work), TARGETS[target_name], version)
-    results[TRACES_CLAIM] = check_traces(archive)
+    if sys.platform == "win32":
+        print("build_package: traces: not searched, no package is built on Windows; see the command traces")
+    else:
+        results[TRACES_CLAIM] = check_traces(archive)
     return report(results)
 
 
@@ -169,6 +184,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     check_parser.add_argument("--work", help="Linux: a new folder outside this checkout (default a new temporary "
                                              "folder); Windows: a new host folder under C:\\ (default "
                                              f"{DEFAULT_WINDOWS_PARENT}\\<UTC timestamp>)")
+    traces_parser = commands.add_parser("traces", help="search an archive for traces of this machine, which built it")
+    traces_parser.add_argument("archive", type=Path, help="the .tar.gz or .zip that build wrote on this machine")
     return parser.parse_args(argv)
 
 
@@ -180,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
             folder = archive.parent / package_name(project()[0], arguments.target)
             print(f"build_package: written {folder} and {archive}")
             return 0
+        if arguments.command == "traces":
+            return 0 if check_traces(existing(arguments.archive)) else 1
         return 0 if check(arguments.archive, arguments.work) else 1
     except Refused as refusal:
         print(f"build_package: {refusal}", file=sys.stderr)

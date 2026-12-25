@@ -1,5 +1,6 @@
 """The check of a Windows archive natively on the Windows host of this WSL session, and the host
-sequence it shares with the Windows mode of ``tools/measure_quick_start.py``.
+sequence it shares with the Windows mode of ``tools/measure_quick_start.py``. When the tool runs on
+Windows itself, the host is this machine and this process takes the part of WSL below.
 
 ``start_host_chain`` opens a new host work folder under ``C:\\`` (``tools/host.py``), creates it with
 ``empty-path``, copies the archive there, and runs the host chain script: it unpacks the zip with
@@ -214,12 +215,14 @@ def start_host_chain(archive: Path, work: str, version: str, steps: dict[str, di
 
 
 def check_windows(archive: Path, work: str | None, version: str) -> dict[str, bool]:
-    """Check a Windows archive natively on the Windows host of this WSL session; each claim and
-    whether it holds (the traces claim is read from the archive by ``build_package.check``)."""
+    """Check a Windows archive natively on the Windows host of this WSL session, or on this machine when
+    it runs Windows; each claim and whether it holds (the traces claim is read from the archive by
+    ``build_package.check``)."""
     now = datetime.datetime.now(datetime.timezone.utc)
     work = work or f"{DEFAULT_WINDOWS_PARENT}\\{now:%Y%m%dT%H%M%SZ}"
     started = start_host_chain(archive, work, version, STEPS, "build_package",
-                               "powershell.exe is not on PATH; a Windows archive is checked in WSL on a Windows host")
+                               "powershell.exe is not on PATH; a Windows archive is checked on Windows or in WSL on a "
+                               "Windows host")
     executable, folder, host_work, package, python = (started.executable, started.folder, started.host_work,
                                                       started.package, started.python)
     for sub in ("engines", "scripts"):

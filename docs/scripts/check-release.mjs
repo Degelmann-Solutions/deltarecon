@@ -8,8 +8,9 @@
 //     `release-notes.md`, `SHA256SUMS`, both unpacked packages with their
 //     guides `README.txt` and `LIESMICH.txt`. Without it the check fails.
 //   - `--search <folder>`: the folder `search/` of a run of the guided demo
-//     of that release. Its `search.result.json` must have the SHA-256 the
-//     pin names (`../measurements/quick-start-search.SHA256SUMS`).
+//     of that release. Its `search.result.json` must have the SHA-256 that
+//     the pin of the release names
+//     (`git show v<version>:measurements/quick-start-search.SHA256SUMS`).
 //
 // First, without a build, the capture files (src/captures/v<version>/):
 //   - the four files are there; the Windows and the Linux capture of a
@@ -131,7 +132,9 @@ const repository = path.resolve(root, '..');
 const version = await loadRelease();
 const releaseFolder = path.join(repository, 'dist', `release-v${version}`);
 const captureFolder = path.join('src', 'captures', `v${version}`);
-const pin = path.join(repository, 'measurements', 'quick-start-search.SHA256SUMS');
+/** The pin of the release: the pin on `main` is that of the next one as soon as a contract version moves it. */
+const PIN = 'measurements/quick-start-search.SHA256SUMS';
+const pin = spawnSync('git', ['show', `v${version}:${PIN}`], { cwd: repository, encoding: 'utf8' });
 const { failures, expect, report } = expectations('check-release');
 
 const read = (file) => readFile(file, 'utf8');
@@ -214,7 +217,7 @@ if (!existsSync(releaseFolder)) {
     );
   }
 }
-expect(existsSync(pin), `${relative(pin)}: the pin of the search result is missing`);
+expect(pin.status === 0, `git show v${version}:${PIN} failed; the check reads the pin of the release: ${pin.error?.message ?? pin.stderr?.trim()}`);
 if (!searchFolder) {
   failures.push('no search folder: run `npm run check:release -- --search <folder search/ of a run of the demo>`');
 } else if (!existsSync(path.join(searchFolder, 'search.result.json'))) {
@@ -257,11 +260,11 @@ for (const platform of PLATFORMS) {
 // The search result of the run, held against the pin.
 const resultFile = path.join(searchFolder, 'search.result.json');
 const resultText = await readFile(resultFile);
-const pinned = parseSums(await read(pin)).get('search.result.json');
+const pinned = parseSums(pin.stdout).get('search.result.json');
 const digest = createHash('sha256').update(resultText).digest('hex');
 expect(
   digest === pinned,
-  `${resultFile}: SHA-256 ${digest}, the pin ${relative(pin)} names ${pinned}`,
+  `${resultFile}: SHA-256 ${digest}, the pin ${PIN} at v${version} names ${pinned}`,
 );
 /** The revisions that deviate, with their sums, in the order of the result. */
 let contributions;
