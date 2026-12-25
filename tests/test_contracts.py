@@ -1315,7 +1315,14 @@ def test_readme_states_the_changes_from_3_6():
                   "A breakdown takes every number that the reader grammar admits by its decimal value. The tool of "
                   "3.4, 3.5, and 3.6 ended the breakdown of a table with a number such as `1e-99999999999999999999` "
                   "with an error that is no diagnostic.",
-                  "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone."):
+                  "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone.",
+                  "A further change concerns the manifest beside a target view.",
+                  "The manifest beside a [target view](localise.md#target-only-inner-states) is a copy of the one "
+                  "beside the response of the state, so it has the hash that the view names. Up to 3.6 `localise.md` "
+                  "spoke of a copy of `changes.json`, and the tool wrote the manifest that the search derives. Beside "
+                  "the view of a state taken from a walk folder of an earlier version it had another hash than the "
+                  "view names, since the two manifests differ in `contract_version`. No other file of a search folder "
+                  "changes. An isolation copied the right manifest before."):
         assert named in section, named
 
 
@@ -1820,6 +1827,20 @@ def test_the_pack_states_the_refusal_of_both_switches_on_a_walk_folder_of_1_0_or
         schema = json.loads((ROOT / "contracts" / folder / "schemas" / "run.schema.json").read_text("utf-8"))
         succeeded = schema["$defs"]["run_response_succeeded"]
         assert succeeded["additionalProperties"] is False and ("target" in succeeded["properties"]) is admits, folder
+
+
+def test_the_pack_states_which_manifest_stands_beside_a_target_view():
+    """A view repeats the change set of the response of its state, and so the hash of the manifest beside that
+    response: the section of the switch and the compatibility of versions name this manifest."""
+    localise, readme = (PACK / "localise.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
+    switch = " ".join(localise.split("\n### Target-only inner states\n")[1].split("\n### ")[0].split())
+    assert ("with `response.json`, `results.csv`, and, when the change set names a manifest, a copy of that manifest, "
+            "the one that stands beside the response of the state. The manifest of a state taken from a walk folder of "
+            "an earlier version carries that version; the view repeats its hash, so it is this manifest that stands "
+            "beside the view, and not the `changes.json` that the search writes at the root of its folder.") in switch
+    compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.6")[0].split())
+    assert "The manifest beside a view is a copy of the one that response names and keeps its version as well." in (
+        compatibility)
 
 
 def test_the_pack_states_the_rows_the_writer_leaves_out():

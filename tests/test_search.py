@@ -20,10 +20,12 @@ from pathlib import Path
 import pytest
 
 from degelmann.deltarecon.__main__ import main
-from degelmann.deltarecon.documents import (RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes, read_document,
-                                  schema_errors, sha256_file)
+from degelmann.deltarecon.compare import CheckedRun
+from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
+                                  read_document, schema_errors, sha256_file)
+from degelmann.deltarecon.replay import check_response
 from degelmann.deltarecon.run import UsageError, run_request
-from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes
+from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes, write_target_view
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
 from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
@@ -476,6 +478,46 @@ def test_the_target_view_of_a_reused_state_carries_the_version_of_its_response(h
     assert views and {stored(view)["contract_version"] for view in views} == {version}
     assert all("target" in stored(view) for view in views)
     assert done.result["contract_version"] == "3.7" and done.result["contributions"]
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"])
+def test_a_search_folder_holds_every_file_its_documents_name_whatever_version_wrote_the_walk(world, version):
+    """The two records and the walk folder are of ``version``. Under each choice of the two switches every path with a
+    hash in every JSON document of the search folder, the release identities left out, leads to a file with that hash.
+    Under both switches the manifest beside a view is the one of the walk, which the response of the state names, and
+    not the one the search derives, which carries another version."""
+    build(world, HISTORY)
+    with written_under(version):
+        older, newer = (record(world, name, WalkStub(HISTORY), label=label, contract_version=version)
+                        for name, label in (("h0", "N"), ("h8", "N+1")))
+        run_walk(world, older, newer, WalkStub(HISTORY))
+    for switches in ((), ("reuse",), ("target_only",), ("reuse", "target_only")):
+        folder = world / "-".join(("search", *switches))
+        result = run_search(world, older, newer, WalkStub(HISTORY), output=folder.name, walk=world / "walk",
+                            quantities=[COUNT], periods="0-2", **dict.fromkeys(switches, True)).result
+        assert_references_resolve(folder)
+    kept = {k for entry in result["contributions"] for k in (entry["from_state"], entry["to_state"])}
+    assert kept and {view.name for view in folder.glob("*.target")} == {f"state-{k:02d}.target" for k in kept}
+    for k in kept:
+        manifest = (folder / f"state-{k:02d}.target" / "changes.json").read_bytes()
+        assert manifest == (world / "walk" / f"state-{k:02d}" / "changes.json").read_bytes()
+        assert (manifest == (folder / "changes.json").read_bytes()) == (version == CONTRACT_VERSION)
+
+
+def test_a_target_view_holds_the_manifest_under_the_path_its_response_names(history):
+    """The contract leaves the name of the manifest in a state folder open: it may lie in a folder of its own."""
+    world, older, newer = history
+    run_walk(world, older, newer, WalkStub(HISTORY))
+    state = world / "walk" / "state-07"
+    response = stored(state / "response.json")
+    values = check_response(stored(state / "request.json"), response, state)
+    (state / "manifest").mkdir()
+    (state / "changes.json").rename(state / "manifest" / "changes.json")
+    response["changes"]["manifest"]["path"] = "manifest/changes.json"
+    view, _ = write_target_view(world / "view", state / "response.json", CheckedRun(response, values),
+                                Target((COUNT,), (0, 2)))
+    assert stored(view)["changes"] == response["changes"]
+    assert_references_resolve(world / "view")
 
 
 @pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])

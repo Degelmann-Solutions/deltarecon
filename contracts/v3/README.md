@@ -165,7 +165,8 @@ and 3.6:
   of the response of its state, `contract_version` among them, so the view of
   a state whose response carries 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6, one that
   a search reuses from a walk folder or that an isolation takes from a search
-  folder, carries that version.
+  folder, carries that version. The manifest beside a view is a copy of the one
+  that response names and keeps its version as well.
 - A run response of version 1.0, 2.0, 3.0, or 3.1 has no member
   `domain_reference`. A reader reads one of the stage `liability_cashflow` as
   naming `{ "id": "liability_cashflow", "version": "3" }`, the domain reference
@@ -209,7 +210,8 @@ and 3.6:
 Version 3.7 is a minor version. It lets a run apply any selection of the
 elements of several revisions, and it gives a run whose calculation breaks off
 with an error the outcome `error`. It also settles open rules of the model point
-tables and of the breakdown.
+tables and of the breakdown. A further change concerns the manifest beside a
+target view.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -317,6 +319,16 @@ The [model point tables](run.md#model-point-tables) and the
 - A breakdown takes every number that the reader grammar admits by its decimal
   value. The tool of 3.4, 3.5, and 3.6 ended the breakdown of a table with a
   number such as `1e-99999999999999999999` with an error that is no diagnostic.
+
+The [search](localise.md#search):
+
+- The manifest beside a [target view](localise.md#target-only-inner-states) is a
+  copy of the one beside the response of the state, so it has the hash that the
+  view names. Up to 3.6 `localise.md` spoke of a copy of `changes.json`, and the
+  tool wrote the manifest that the search derives. Beside the view of a state
+  taken from a walk folder of an earlier version it had another hash than the view
+  names, since the two manifests differ in `contract_version`. No other file of a
+  search folder changes. An isolation copied the right manifest before.
 
 The schemas:
 

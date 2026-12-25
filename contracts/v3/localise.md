@@ -534,7 +534,11 @@ any other.
   is empty is left out. It is written once per state, into the folder
   `<state>.target/` at the root of the search folder, for example
   `state-00.target/`, with `response.json`, `results.csv`, and, when the change
-  set names a manifest, a copy of `changes.json`. A view is derived and is no
+  set names a manifest, a copy of that manifest, the one that stands beside the
+  response of the state. The manifest of a state taken from a walk folder of an
+  earlier version carries that version; the view repeats its hash, so it is this
+  manifest that stands beside the view, and not the `changes.json` that the
+  search writes at the root of its folder. A view is derived and is no
   run: it has no request and no run record, and the compare request names its
   response alone, so that comparison has no parameter diff.
 - The checks of the ends stay comparisons of the full states.

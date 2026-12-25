@@ -44,7 +44,8 @@ stays as the walk ran it. The kept comparison of a contribution is then on the t
 side that is a target-only run is referenced as it is, and a full state is replaced by its
 target view, ``<state>.target/``: the response and the export of the state restricted to the
 target, as a target-only run of it would return them, with no run record. It is derived and is
-no run. The compare request carries the tolerance profile restricted to the target quantities. The writer of a
+no run. The manifest beside it is the one of the state, in the version of the walk for a reused state.
+The compare request carries the tolerance profile restricted to the target quantities. The writer of a
 target view (:func:`write_target_view`) also serves an isolation.
 
 Under both switches a kept side is the view of a state of the walk. A run response of 1.0 or 2.0 has no member
@@ -66,7 +67,7 @@ from pathlib import Path
 
 from .compare import CheckedRun, align, target_window
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference, check_artifact,
-                        copy_files, is_file, read_document, sha256_file, write_document, write_new)
+                        copy_files, is_file, read_bytes, read_document, sha256_file, write_document, write_new)
 from .export import write_export
 from .protocol import Engine, UsageError
 from .replay import check_response
@@ -278,8 +279,8 @@ class _Search(States):
         if k in self.views:
             return self.views[k]
         run, _ = self.ran[k]
-        self.views[k] = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", run.response,
-                                          self.state(k).values, self.target, self.manifest_bytes)
+        self.views[k] = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", run.response_path,
+                                          self.state(k), self.target)
         return self.views[k]
 
     def kept_side(self, k: int) -> tuple[tuple[Path, Path | None], CheckedRun]:
@@ -335,13 +336,14 @@ class _Search(States):
         return zero, last
 
 
-def write_target_view(folder: Path, response: dict, values: dict, target: Target,
-                      manifest: bytes | None) -> tuple[Path, CheckedRun]:
+def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target: Target) -> tuple[Path, CheckedRun]:
     """The target view of a full run, written into the new folder ``folder``: its response and export restricted
     to the target, as a target-only run of the same state returns them, in the periods of the time basis, and
-    beside them ``manifest``, the bytes of the manifest its change set names, under the path it names. A point
-    without a period in its target window is left out. ``values`` are the checked values of the run, by model
-    point and period. The view has no run record. Return the path of its response and its checked values."""
+    beside them, when its change set names a manifest, a copy of the one that stands beside ``response_path``, the
+    response of the run: the view repeats the change set, and so the hash of that manifest. A point without a
+    period in its target window is left out. The view has no run record. Return the path of its response and its
+    checked values."""
+    response, values = run.response, run.values
     quantities = response["quantities"]
     keep = [i for i, quantity in enumerate(quantities) if quantity["name"] in target.quantities]
     # The window of a point: its periods whose projection period lies in the target periods.
@@ -355,8 +357,10 @@ def write_target_view(folder: Path, response: dict, values: dict, target: Target
         ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
         rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
     folder.mkdir()
-    if "manifest" in response["changes"]:  # the manifest the repeated change set names, beside the view
-        write_new(folder / response["changes"]["manifest"]["path"], manifest)
+    if "manifest" in response["changes"]:
+        name = response["changes"]["manifest"]["path"]
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        write_new(folder / name, read_bytes(response_path.parent / name))
     write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
     view = {}
     for member, value in response.items():

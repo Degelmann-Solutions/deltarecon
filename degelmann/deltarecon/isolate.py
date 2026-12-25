@@ -365,8 +365,8 @@ class _Isolation(States):
                                self.target.quantities)
         left, right, profile = ((run.response_path, run.record_path), checked), (after_paths, after), None
         if self.target_only:
-            view, values = write_target_view(self.output / f"run-{n:03d}{VIEW_SUFFIX}", run.response, checked.values,
-                                             self.target, self.elements_bytes)
+            view, values = write_target_view(self.output / f"run-{n:03d}{VIEW_SUFFIX}", run.response_path, checked,
+                                             self.target)
             left, right, profile = ((view, None), values), self.target_side(), restrict_profile(self.profile,
                                                                                                  self.target)
         compared = self.write_compare(f"run-{n:03d}.compare", compare_id, left[0], right[0], (left[1], right[1]),
@@ -381,11 +381,8 @@ class _Isolation(States):
             if "target" in after.response:
                 self.after_side = (paths, after)
             else:
-                changes = after.response["changes"]
-                manifest = (paths[0].parent / changes["manifest"]["path"]).read_bytes() if "manifest" in changes \
-                    else None
-                view, values = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", after.response,
-                                                 after.values, self.target, manifest)
+                view, values = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", paths[0], after,
+                                                 self.target)
                 self.after_side = ((view, None), values)
         return self.after_side
 
