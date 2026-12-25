@@ -533,10 +533,11 @@ one file, line for line. The terms:
   changes it. A line that an enabled element puts in is one line in both files.
 - Changes left out can **give lines back**. Take two lines of the file of the
   history that the state holds, with no such line between them. When, after a
-  change left out, the lines between the two are the same in both files, the
-  state holds these lines again. When both files are the same as a whole, it
-  holds every line, each at its place. Lines given back only in part stay
-  changed.
+  revision, the lines between the two are the same in both files, the state
+  holds these lines again. When the two files are then the same as a whole, they
+  are one file again, line for line: the state holds every line at its place,
+  even if the history has led it to another of several equal blocks. Lines given
+  back only in part stay changed.
 - The **compared lines** of a hunk are the lines of the file of the history from
   the last unchanged line above the first change of the hunk to the first
   unchanged line below its last change, both included. The enabled hunks of a

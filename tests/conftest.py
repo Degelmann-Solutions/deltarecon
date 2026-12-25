@@ -1601,6 +1601,11 @@ def record(world: Path, name: str, engine=None, folder: str | None = None, furth
 # --- selections of elements of several revisions, worked out by hand ---
 
 NO_FILE = "-"
+# Two blocks change places in steps that leave no doubt, the lower one becomes like the upper one, and a line of it
+# changes; written like the histories below.
+CHANGE_PLACES = (
+    "p a b c q x p d e f q | p a b c q x y z | p a b c q | y z x p a b c q | p d e f q x p a b c q | "
+    "p d e f q x p d e f q | p d e f q x p d e F q")
 # Per case one file as each revision of a history leaves it, the oldest first and set apart by ``|``, then the
 # elements of it that a run enables, and the file of the state or the element that does not fit. A word is a line, the
 # same word the same line. An element is the number of its revision, counted from 1, and after a colon its number in
@@ -1681,6 +1686,17 @@ SELECTIONS = {
         "p q r y p q r | y p q r | p q r y | p q r y p q r | p Q r y p q r", "4", "p Q r y p q r"),
     "two equal blocks change places while another line changes": (
         "p q r y p q r a b | y p q r a b | p q r y a b | p q r y p q r a B | p Q r y p q r a B", "4", "refused 4"),
+    # The older file holds ``a b c`` in the upper block, a later one in the lower block, which then becomes like the
+    # other one. That change applies where the state holds ``a b c``. The file is then again the one of the history,
+    # so that the next change applies where it was made; when another line has changed as well, it does not fit.
+    "two blocks change places, and one becomes like the other": (CHANGE_PLACES, "5", "p d e f q x p d e f q"),
+    "two blocks change places, one becomes like the other, and a line of it is changed": (
+        CHANGE_PLACES, "5 6", "p d e f q x p d e F q"),
+    "two blocks change places, and a line of the one that became like the other is changed": (
+        CHANGE_PLACES, "6", "refused 6"),
+    "two blocks change places, one becomes like the other, and lines of it and beside it are changed": (
+        "p a b c q x p d e f q t | p a b c q x y z T | p a b c q T | y z x p a b c q T | p d e f q x p a b c q T | "
+        "p d e f q x p d e f q T | p d e f q x p d e F q T", "5 6", "refused 6"),
     # Whole files, and lines of a file that the state does not hold.
     "the file is added": ("- | a b c | a B c", "2", "refused 2"),
     "the file is added, and that is enabled": ("- | a b c | a B c", "1 2", "a B c"),

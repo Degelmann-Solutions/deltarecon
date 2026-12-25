@@ -220,9 +220,9 @@ The elements of several revisions, see
   left out, when an element fits, and the order of the checks. Up to 3.6 a run
   applied elements of one revision alone.
 - The member `span` of a `revision_element`: the source of the history and its
-  older and newer revision, in every element of such a manifest. A manifest of
-  one revision does not hold it, and rule 13 applies to it unchanged; elements
-  of two revisions without `span` are refused as before.
+  older and newer revision, in every element of such a manifest. An element
+  without it belongs to a manifest of one revision, to which rule 13 applies
+  unchanged; elements of two revisions without `span` are refused as before.
 - The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics): the
   manifest is sound, and an enabled element does not fit, because a change of an
   earlier revision is not enabled or equal lines leave open where it belongs. A

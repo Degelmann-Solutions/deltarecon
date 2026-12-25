@@ -581,14 +581,14 @@ class _StateFile:
 
         An unchanged line is still the line it was; every other one is a line the state does not hold. Where the
         history has again, between two lines that the state holds too, every line that the state holds there, the
-        changes left out have given these lines back, and they count as unchanged. So does every line when the
-        history has the whole file of the state again.
+        changes left out have given these lines back, and they count as unchanged. So does every line, at its place,
+        when the two files are the same as a whole, also when only an enabled hunk has made them so.
         """
         before, after, state = _texts(self.lines), _framed(content), self.state
-        if before == after:
-            return
         if _texts(state) == after:
             self.lines = state
+            return
+        if before == after:
             return
         lines = [_Line(text) for text in after]
         for old, new in _unchanged(before, after):

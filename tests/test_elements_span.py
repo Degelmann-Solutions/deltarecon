@@ -5,8 +5,9 @@ revisions", as ``degelmann/deltarecon/elements.py`` applies it, and the manifest
 The histories stand in the test and need no engine that restores a state. What a selection gives is worked out by hand,
 in the table ``SELECTIONS`` of ``conftest.py`` and for every selection of one history here. For random histories it is
 worked out twice, without code of the package: from the terms of the contract, with every shortest comparison of two
-files enumerated, and from an author who knows each line of the file. The reference model and the stub engine of the
-isolation apply the same table in ``test_elements.py`` and ``test_isolate.py``.
+files enumerated, and from an author who knows each line of the file. Where a selection leads to the file before a
+revision, the rule for a manifest of that revision alone gives the result as well. The reference model and the stub
+engine of the isolation apply the same table in ``test_elements.py`` and ``test_isolate.py``.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import json
 import random
 from dataclasses import replace
 from functools import lru_cache
-from itertools import combinations, count, pairwise, product
+from itertools import combinations, compress, count, pairwise, product
 
 import pytest
 
@@ -153,6 +154,33 @@ def test_every_selection_of_a_history_gives_the_files_worked_out_by_hand():
     other = {**older, "points.csv": file_of_words("4 5")}
     assert state_of(revisions, without_data, other) == {**newer, "points.csv": other["points.csv"],
                                                         "notes.txt": older["notes.txt"]}
+
+
+def test_an_element_made_on_the_file_of_the_state_gives_what_it_gives_in_a_manifest_of_its_revision():
+    """A selection can lead to the very file that a later revision changed, whatever it leaves out. The elements of that
+    revision then give the file that they give in the manifest of this revision alone, by the rule of 3.6. Every
+    selection of each history worked out by hand."""
+    compared = left_out = 0
+    for name in SELECTIONS:
+        texts = selection_history(name)
+        revisions = revisions_of(*({"x": text} for text in texts))
+        entries, older = manifest_of(revisions)["changes"], {"x": texts[0]}
+        for chosen in product((False, True), repeat=len(entries)):
+            enabled = list(compress(entries, chosen))
+            if not enabled:
+                continue
+            revision = reader_of(revisions)(enabled[-1]["realisation"]["revision"])
+            alone = [entry for entry in split(revision) if entry["id"] in [entry["id"] for entry in enabled]]
+            try:
+                state = state_of(revisions, enabled[:-len(alone)], older)
+            except Rejection:
+                continue
+            if state.get("x") == revision.files[0].before:
+                assert state_of(revisions, enabled, older) == state_of([revision], alone, state), (name, chosen)
+                compared += 1
+                left_out += len(enabled) - len(alone) < sum(
+                    entry["realisation"]["revision"] < revision.revision for entry in entries)
+    assert compared > 200 and left_out > 8, (compared, left_out)
 
 
 # --- whole files and paths ----------------------------------------------------------------
@@ -723,8 +751,8 @@ def test_the_help_names_the_limits_of_the_elements_of_several_revisions(capsys):
         main(["elements", "--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert ended.value.code == 0
-    for named in ("With --older and --newer one manifest holds the elements of every revision after the older one up to "
-                  "the newer one", "may need an earlier one that it does not name as a prerequisite",
+    for named in ("With --older and --newer one manifest holds the elements of every revision after the older one up "
+                  "to the newer one", "may need an earlier one that it does not name as a prerequisite",
                   "the run is rejected with elements_not_applicable", "A moved file is one deleted and one added file",
                   "also where only the mode of the file changed"):
         assert named in text, named
