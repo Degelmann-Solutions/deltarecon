@@ -256,7 +256,7 @@ def test_a_line_end_belongs_to_its_line():
 
 def test_the_release_must_hold_the_older_file_on_every_path_of_the_span():
     """Also on a path of which no element is enabled; the message names the path, and the change ids the enabled
-    elements of it. Input data may be another one as long as no element of it is enabled."""
+    elements of it. A file of the input data may be another one as long as no element of that file is enabled."""
     revisions, older = revisions_of(*STATES, left_out=WITHOUT_CLASS), STATES[0]
     entries = manifest_of(revisions)["changes"]
     rules = [entry for entry in entries if entry["realisation"]["path"] == "rules.txt"]

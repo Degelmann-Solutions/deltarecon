@@ -319,7 +319,8 @@ class Engine(Protocol):
     options it is given, and checks it through :meth:`resolve` before anything is written.
     ``regression``, and ``request`` with ``--input-data-from``, describe their release with
     :meth:`describe`, given the input revision :meth:`input_revision` reads from the release
-    identity of the recorded run.
+    identity of the recorded run. ``elements`` with ``--older`` and ``--newer`` describes both
+    revisions, without an engine option, and passes the two identities to :meth:`history`.
 
     Every command that reads a release asks :meth:`repositories_folder` for the folder that holds
     what the engine restores a release from, given ``--repositories`` or the library argument, and
@@ -420,9 +421,10 @@ class Engine(Protocol):
         from :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
         is faulty or does not fit. It passes a function that gives the files of a revision, which is
         asked for every revision of a span, and one that reads a file of the release, ``None`` for a
-        path that is no file of it. That function returns the content the run computes from: a table
-        that a state holds twice, in a package and as input data, is read from the input data. A run
-        with elements raises a :class:`UsageError` when the history at hand is cut off.
+        path that is no file of it, also when it is a folder. That function returns the content the
+        run computes from: a table that a state holds twice, in a package and as input data, is read
+        from the input data. A run with elements raises a :class:`UsageError` when the history at hand
+        is cut off.
 
         The engine realises revisions of its own history source only: an enabled change of the
         type ``revision`` whose ``source`` is not the engine's is a change it cannot realise,

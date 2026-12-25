@@ -158,9 +158,10 @@ split. An element may need an earlier one that it does not name as a prerequisit
 lines a hunk was made on side by side, or equal lines leave open whether it does, the run is rejected with
 ``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
 line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
-element, one with a revision that cannot be split, and one whose elements together do not give a file of the newer
-state, or are not sure to, because the engine leaves out a change of its path or of a file in its place; the engine
-names such a path only, so a change of the file mode alone counts as well.
+element, one with a revision in which a path to split holds a control character or an added file takes the place of a
+path that the revision leaves out, and one whose elements together do not give a file of the newer state, or are not
+sure to, because the engine leaves out a change of its path or of a file in its place; the engine names such a path
+only, so a change of the file mode alone counts as well.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
@@ -347,13 +348,14 @@ start, for example because an output exists already, a file given to the command
 walk or search folder cannot be read (only the run record of the folder of an isolation gives the status 1: the
 folder is refused with ``walk_mismatch`` or ``search_mismatch``), an engine option is not taken, a
 request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
-from a run that enabled a change or beside an enabled change of the type ``revision``, a revision yields
-no element, the elements of several revisions do not give the newer state, ``elements`` is given neither one revision
-nor two ends, or both, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a
-prefix of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
-exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
-model point tables or gives faulty ones, ``breakdown`` is given an attribute that the older side does not have, such
-as a key column, or the engine gives a faulty answer of ``stage_classes`` to a walk or a search that holds a kind.
+from a run that enabled a change or beside an enabled change of the type ``revision``, the revision to split, or every
+revision of a span, yields no element, the elements of several revisions do not give the newer state, ``elements`` is
+given neither one revision nor two ends, or both, the folder of an isolation is neither a walk nor a search folder, its
+revision is empty or a prefix of several revisions, every element of the revision is of the classes of held kinds, or
+its order file does not exist, the engine does not split a revision, the history of the clone is cut off, the engine
+does not give model point tables or gives faulty ones, ``breakdown`` is given an attribute that the older side does not
+have, such as a key column, or the engine gives a faulty answer of ``stage_classes`` to a walk or a search that holds a
+kind.
 """
 from __future__ import annotations
 

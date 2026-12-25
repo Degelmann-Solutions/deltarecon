@@ -406,10 +406,11 @@ def subset_contents(enabled: list[dict], source: str, files_of: Callable[[str], 
     ``enabled`` are the enabled changes of a run in application order; without an element among them
     the result is empty. ``source`` is the kind of history of the engine, ``files_of`` gives the
     :class:`RevisionFiles` of a revision for the stage of the run, and ``read_base`` the content of a
-    path in the base release that the run computes from, ``None`` when the release has no such file.
-    Every other file of the state is that of the base release. ``None`` stands only for a file that the
-    base release holds: the path of a file that enabled elements add and delete again is left out.
-    Nothing is written.
+    path in the base release that the run computes from, ``None`` for a path that is no file of it, also
+    when it is a folder: the path of an added file can be one, and with a span the folders above that
+    path are asked for too. Every other file of the state is that of the base release. ``None`` stands
+    only for a file that the base release holds: the path of a file that enabled elements add and delete
+    again is left out. Nothing is written.
 
     The elements are all of one revision, or each names the span of a manifest over several revisions;
     ``files_of`` is then asked for every revision of the span.
@@ -424,11 +425,11 @@ def subset_contents(enabled: list[dict], source: str, files_of: Callable[[str], 
     file is not enabled, and when the file in the base release is not the file before the revision.
 
     With a span the last condition reads: a file in the base release is not that of the older state, on any
-    path an element of the span touches, but for input data without an enabled element. Further conditions with
-    ``invalid_manifest`` are: the elements do not all name the same span, it does not lead from the older to the
-    newer revision, an element is of a revision outside it, or the elements stand in another order than their
-    revisions. An element that does not fit because a change of an earlier revision is not enabled is refused with
-    ``elements_not_applicable``.
+    path an element of the span touches, but for a file of the input data without an enabled element. Further
+    conditions with ``invalid_manifest`` are: the elements do not all name the same span, it does not lead from the
+    older to the newer revision, an element is of a revision outside it, or the elements stand in another order than
+    their revisions. An element that does not fit because a change of an earlier revision is not enabled is refused
+    with ``elements_not_applicable``.
 
     A :class:`UsageError` of ``files_of`` passes: the history at hand is cut off.
     """
@@ -786,7 +787,7 @@ def _older_files(span: dict[str, str], enabled: list[dict], revisions: Iterable[
     """The content of each file of the older state that an element of the span touches, enabled or not, once the base
     release holds the same ones.
 
-    Input data may be another one as long as no element of it is enabled.
+    A file of the input data may be another one as long as no element of that file is enabled.
     """
     changes_of: dict[str, list[dict]] = {}
     for change in enabled:
