@@ -737,8 +737,8 @@ def breakdown(record_path: Path | str, output: Path | str, engine: Engine, repos
 # --- the printout --------------------------------------------------------------------------
 
 
-def _shown(text: str) -> str:
-    """A text of a table as one printed line: a text with a control character in its escaped form."""
+def printable(text: str) -> str:
+    """A text as one printed line: a text with a control character in its escaped form."""
     return text if text.isprintable() else ascii(text)
 
 
@@ -748,10 +748,10 @@ def _points(count: int) -> str:
 
 def _values(line: dict) -> str:
     if "values" in line:
-        shown = [_shown(value) for value in line["values"]]
+        shown = [printable(value) for value in line["values"]]
     elif "range" in line:
         low, high = line["range"]["from"], line["range"]["to"]
-        shown = [_shown(low) if low == high else f"from {_shown(low)} to {_shown(high)}"]
+        shown = [printable(low) if low == high else f"from {printable(low)} to {printable(high)}"]
     else:
         shown = []
     return ", ".join(shown + ([MISSING] if line["missing"] else []))
@@ -769,7 +769,7 @@ def render(document: dict, name: str, other_reading: tuple[str, str] | None = No
     qualified = len(tables) > 1
 
     def attribute(line: dict) -> str:
-        return _shown(f"{line['table']}.{line['attribute']}" if qualified else line["attribute"])
+        return printable(f"{line['table']}.{line['attribute']}" if qualified else line["attribute"])
 
     shown: dict[str, bool] = {"range": False, "missing": False}
 
@@ -817,15 +817,15 @@ def render(document: dict, name: str, other_reading: tuple[str, str] | None = No
                        "value" + (", and under each of its values in a breakdown by one attribute." if "attribute"
                                   in document else "."))
     if other_reading is not None:
-        taken, (table_name, column) = _shown(document["attribute"]["name"]), other_reading
+        taken, (table_name, column) = printable(document["attribute"]["name"]), other_reading
         printed.append(f"The name {taken} is read as the column {taken} of the table {document['attribute']['table']}; "
-                       f"it can also be read as the column {_shown(column)} of the table {table_name}.")
+                       f"it can also be read as the column {printable(column)} of the table {table_name}.")
     return printed
 
 
 def _detail(named: dict, group: dict, qualified: bool) -> list[str]:
-    label = _shown(f"{named['table']}.{named['name']}" if qualified else named["name"])
-    rows = [[MISSING if entry["value"] is None else _shown(entry["value"]), str(entry["points"]),
+    label = printable(f"{named['table']}.{named['name']}" if qualified else named["name"])
+    rows = [[MISSING if entry["value"] is None else printable(entry["value"]), str(entry["points"]),
              str(entry["deviating"])] + [total.get("sum", "not finite") for total in entry["sums"]]
             for entry in group["detail"]]
     header = [label, "points", "deviating"] + [f"sum {quantity}" for quantity in group["quantities"]]

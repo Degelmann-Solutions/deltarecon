@@ -367,7 +367,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import interruption, quickstart
-from .attributes import breakdown, model_points, render
+from .attributes import breakdown, model_points, printable, render
 from .documents import Rejection
 from .compare import CompareResult, compare
 from .derive import derive, derive_elements, derive_span
@@ -646,11 +646,7 @@ def command_elements(args) -> int:
         print_diagnostic(rejection.diagnostic())
         return 1
     changes = result.manifest["changes"]
-
-    def printable(path: str) -> str:
-        """No id holds a path left out, so it may hold a control character, which would start another line."""
-        return path if path.isprintable() else ascii(path)
-
+    # No id holds a path left out, so such a path may hold a control character, which would start another line.
     if several:
         older, newer, revisions = result.span["from"], result.span["to"], result.revisions
         say(f"elements: {len(changes)} from {len(revisions)} revision{'' if len(revisions) == 1 else 's'} after "
