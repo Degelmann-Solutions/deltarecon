@@ -1,0 +1,91 @@
+# Every check of the user documentation, for a pull request that changes it: the site with its own
+# checks, and the pages against the published release they describe.
+name: Documentation
+
+on:
+  pull_request:
+    paths: ["docs/**", "!docs/README.md", ".github/workflows/documentation.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Site and its checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the checks read the tag of the release and the branch main
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20"
+
+      - name: Install the site and the browser of its checks
+        working-directory: docs
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # The pages describe a release. After it, main may change the protocol the adapter page shows,
+      # and only the pull request that renews src/release.json can bring the two together again.
+      - name: Build the site and run its checks
+        working-directory: docs
+        run: |
+          git branch main origin/main
+          if git diff --quiet HEAD^1 HEAD -- src/release.json; then export DOCS_BETWEEN_RELEASES=1; fi
+          npm run check
+
+      - name: Check the types
+        working-directory: docs
+        run: npx astro check
+
+  release:
+    name: Pages against the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the check reads the README and the pin at the tag of the release
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0" # an older uv may not know the pinned Python, see the README
+          enable-cache: false
+
+      - name: Install the site and the browser of its checks
+        working-directory: docs
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Hold the pages against the release they describe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./docs/src/release.json").version')
+          bash docs/scripts/fetch-release.sh "$version" | tee fetched
+          cd docs
+          npm run check:release -- --search "$(tail -n 1 ../fetched)"
+
+      - name: Run the commands of the adapter page
+        working-directory: docs
+        run: npm run check:first-run

@@ -36,7 +36,11 @@
 // degelmann/deltarecon/compare.py at the tag, adjacent string literals across
 // lines joined, as Python joins them.
 // And once: the two files are the same on `main` as at the tag, so that the
-// pages describe the protocol as it is.
+// pages describe the protocol as it is. Between two releases `main` may be
+// ahead, and no change to the pages can alter that before the next release:
+// with DOCS_BETWEEN_RELEASES=1, which the run on GitHub sets for a pull
+// request that leaves src/release.json alone, the script names the
+// difference and does not fail for it.
 //
 // First it proves itself on texts it sets itself: an altered excerpt, a
 // range that does not hold the code, a member the protocol does not hold, a
@@ -54,6 +58,7 @@ import { expectations, loadPages, loadRelease, root, startPreview } from './harn
 const PROTOCOL = 'degelmann/deltarecon/protocol.py';
 const SELECTION = 'degelmann/deltarecon/engine_selection.py';
 const MAIN = 'main';
+const BETWEEN_RELEASES = process.env.DOCS_BETWEEN_RELEASES === '1';
 /** The classes of the protocol an engine implements. */
 const CLASSES = ['Engine', 'Session'];
 /**
@@ -439,6 +444,7 @@ const proved = proveItself();
 const release = await loadRelease();
 const tag = `v${release}`;
 const totals = { pages: 0, excerpts: 0, signatures: 0, members: 0, selections: 0, counts: 0, yardsticks: 0, complete: 0, quotes: 0 };
+let ahead = [];
 
 const missing = tagFault(tag, (ref) => git('rev-parse', '--quiet', '--verify', `${ref}^{commit}`) !== null);
 if (missing) {
@@ -459,7 +465,9 @@ if (missing) {
   expect(selection !== null, `${tag} holds no file ${SELECTION}`);
 
   // The protocol and the engine selection on `main` are those of the release.
-  failures.push(...branchFaults(tag, MAIN, [PROTOCOL, SELECTION], (ref, file) => git('rev-parse', '--quiet', '--verify', `${ref}:${file}`)?.trim() || null));
+  ahead = branchFaults(tag, MAIN, [PROTOCOL, SELECTION], (ref, file) => git('rev-parse', '--quiet', '--verify', `${ref}:${file}`)?.trim() || null);
+  if (BETWEEN_RELEASES) for (const fault of ahead) console.log(`check-excerpts: no failure between two releases: ${fault}`);
+  else failures.push(...ahead);
 
   const pages = await loadPages();
   const { origin: reported, stop } = startPreview();
@@ -530,5 +538,5 @@ if (missing) {
 }
 
 report(
-  `${proved} cases on its own texts; at ${tag}: ${totals.excerpts} excerpts, ${totals.signatures} signatures, ${totals.members} members of the protocol, ${totals.selections} names of the engine selection, ${totals.counts} numbers of lines and ${totals.yardsticks} yardstick boxes on ${totals.pages} pages, ${totals.quotes} quoted messages in ${QUOTED.file}; ${totals.complete} pages name every member of ${CLASSES.join(' and ')} once; ${PROTOCOL} and ${SELECTION} are the same on ${MAIN}`,
+  `${proved} cases on its own texts; at ${tag}: ${totals.excerpts} excerpts, ${totals.signatures} signatures, ${totals.members} members of the protocol, ${totals.selections} names of the engine selection, ${totals.counts} numbers of lines and ${totals.yardsticks} yardstick boxes on ${totals.pages} pages, ${totals.quotes} quoted messages in ${QUOTED.file}; ${totals.complete} pages name every member of ${CLASSES.join(' and ')} once; ${ahead.length === 0 ? `${PROTOCOL} and ${SELECTION} are the same on ${MAIN}` : `${MAIN} is ahead of the release`}`,
 );
