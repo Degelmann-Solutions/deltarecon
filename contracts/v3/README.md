@@ -223,7 +223,10 @@ The elements of several revisions, see
 - The member `span` of a `revision_element`: the source of the history and its
   older and newer revision, in every element of such a manifest. An element
   without it belongs to a manifest of one revision, to which rule 13 applies
-  unchanged; elements of two revisions without `span` are refused as before.
+  unchanged; elements of two revisions without `span` are refused as before. The
+  rule now also says when it applies, namely when an element is enabled, and that
+  a run that enables no change is the run of the release itself; both held
+  before.
 - The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics): the
   manifest is sound, and an enabled element does not fit, because a change of an
   earlier revision is not enabled or equal lines leave open where it belongs. A
@@ -240,6 +243,8 @@ The elements of several revisions, see
   names them. An isolation still searches the elements of one revision.
 - The example
   [reference/changes.elements.span.json](examples/reference/changes.elements.span.json).
+  The capability "Elements of a revision" of the
+  [capability map](#capability-map) names the new section and this example.
 
 A run whose calculation breaks off with an error ends with the outcome `error`,
 and a walk, a search, and an isolation treat it as every run with that outcome:
@@ -1283,7 +1288,7 @@ of the first broken rule in that order.
 | `invalid_inventory` | A parameter inventory repeats a name or a key, or a row does not fit its columns. |
 | `invalid_manifest` | A manifest breaks a manifest rule of the changes contract. |
 | `unmet_prerequisite` | An enabled change lacks an enabled prerequisite. |
-| `elements_not_applicable` | An enabled element of a manifest over several revisions does not fit the state of the selection: a change of an earlier revision that is not enabled changed the lines around it, its file, or the place of its file, or equal lines leave open which lines it was made on. |
+| `elements_not_applicable` | An enabled element of a manifest over several revisions does not fit the state of the selection: a change of an earlier revision that is not enabled wrote a line the element was made on or beside, deleted a line between or beside the lines it was made on, changed a file the element stands for as a whole, added its file, or freed its path, or equal lines leave open whether it did. See [changes.md](changes.md#elements-of-several-revisions). |
 | `change_conflict` | Two enabled changes conflict. |
 | `unsupported_realisation` | The engine cannot realise a change of this realisation type. |
 | `unrelated_revisions` | A change manifest cannot be derived, or the elements of the revisions between two states not be written: the older revision does not lie on the main line of the newer one. |
@@ -1400,7 +1405,7 @@ a subset run.
 
 | Folder | Content |
 |---|---|
-| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`, and the model point tables name the response `full-run.response.json` in their member `response`, with its hash. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. Since 3.7 also `changes.elements.span.json`, a change manifest of the elements of its first three revisions on the older state, which carries `3.7` and stands for itself too. |
+| [examples/reference/](examples/reference/) | One bundle: a change manifest with text patches, a full run, a subset run with enabled changes, their exports and run records, and a comparison of the two runs with its deviation file and signature table. Beside it `changes.derived.json`, a change manifest derived from a revision history; it stands for itself and no run of the bundle enables it. Since 3.4 also the model point tables of the full run, `full-run.model-points.json` with the file of its one table, and the breakdown of the comparison by the attribute `sex`, `compare.breakdown.json`; both carry `3.5`, and the model point tables name the response `full-run.response.json` in their member `response`, with its hash. Since 3.5 also `changes.elements.json`, a change manifest of the elements of the second revision of `changes.derived.json`, which carries `3.5`; it stands for itself as well. Since 3.7 also `changes.elements.span.json`, a change manifest of the elements of the first three revisions of `changes.derived.json` on the older state, which carries `3.7` and stands for itself too. |
 | [examples/opaque-identity/](examples/opaque-identity/) | A run whose release identity has no byte hash, whose time basis is the valuation year, whose model points are output groups, and which exports six of the eleven quantities. |
 | [examples/signature-table/](examples/signature-table/) | A comparison of two runs whose signature table shows a tie, a row with both directions, and several model points. |
 | [examples/signature-empty/](examples/signature-empty/) | A comparison of a run with itself: a deviation file with the header alone and a signature table without rows. |

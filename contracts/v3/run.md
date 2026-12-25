@@ -604,7 +604,9 @@ names no column twice; `left_out` holds at least one entry, whose `table` is a
 lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
 of the three lists above, and which has no further member; two equal entries of
 `left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of
-3.6.
+3.6. Where an implementation of JSON Schema compares the entries in pairs, its
+time grows with the square of their number; a reader may compare them by a key
+instead, under the equality of JSON Schema.
 
 Reader rules:
 

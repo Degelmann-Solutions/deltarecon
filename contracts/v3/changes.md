@@ -448,20 +448,20 @@ Reader rule for the engine, after the combination rules:
     not at its end; an added file whose blocking deletion is not enabled; and a
     file that is not, in the release of the request, the file before the
     revision. Nothing runs. The rule applies when an element is enabled. A run
-    that enables none is the run of the release itself, and nothing compares
-    that release with the state the manifest was written on. For elements with
-    a `span` two of these conditions differ, that all are of one revision and
-    that a file is the one before it, and further ones apply, see
+    that enables no change is the run of the release itself, and nothing
+    compares that release with the state the manifest was written on. For
+    elements with a `span` two of these conditions differ, that all are of one
+    revision and that a file is the one before it, and further ones apply, see
     [Elements of several revisions](#elements-of-several-revisions).
 
 Schema assertions for a document of 3.4, 3.5, 3.6, or 3.7: the realisation holds
 `type`, `source`, `revision`, and `path`, and `old` and `new` together or
 neither; each range holds `start`, at least 1, and `count`, at least 0; in a
-document of 3.7 it may hold `span`, with `source`, `from`, and `to`; no other
-member. A document of 3.0 to 3.3 keeps the open form, so a minor version narrows
-nothing: a manifest of elements written under 3.3 is read and run under 3.4,
-3.5, 3.6, and 3.7 as before. In such a document `span` is an unknown member,
-which rule 13 refuses.
+document of 3.7 the realisation may hold `span`, with `source`, `from`, and
+`to`; no other member. A document of 3.0 to 3.3 keeps the open form, so a minor
+version narrows nothing: a manifest of elements written under 3.3 is read and
+run under 3.4, 3.5, 3.6, and 3.7 as before. In such a document `span` is an
+unknown member, which rule 13 refuses.
 
 ### Elements of several revisions
 
@@ -504,9 +504,9 @@ writes all elements into one authored manifest on the older state:
 The state of a selection is the release of the request with the enabled elements
 applied to its files, in the order of the manifest. On every path that an
 element of the span touches, the release holds the file of the older state. Only
-the input data may be another one, as long as no element of it is enabled: with
-every element but those of the class `data` enabled, the state is the newer one
-on the paths split, with the input data of the request.
+a file of the input data may be another one, as long as no element of that file
+is enabled: with every element but those of the class `data` enabled, the state
+is the newer one on the paths split, with the input data of the request.
 
 A selection leaves changes out, so a later hunk may have been made on lines that
 the state does not have, or has elsewhere. Its place comes from the history of
@@ -603,7 +603,7 @@ is reported, with `invalid_manifest` where no other code is named:
 - Every enabled element fits, in the order in which they are applied; otherwise
   the engine rejects with `elements_not_applicable`.
 
-The diagnostic names in `change_ids` an enabled element that is at fault. That of
+The diagnostic names in `change_ids` an enabled change that is at fault. That of
 another release names the path in its message, and the enabled elements of that
 path where there are any. No diagnostic quotes a line of a file. Nothing runs.
 
@@ -611,18 +611,20 @@ What a selection says:
 
 - **Dependence.** An element may need an earlier one that it does not name as a
   prerequisite: one that wrote a line it was made on or beside, one that deleted
-  a line between or beside the lines it was made on, one that added its file, or
-  one that freed its path. Which ones it needs depends on the rest of the
-  selection, since a change and its reversal can be left out together.
+  a line between or beside the lines it was made on, one that changed a file it
+  stands for as a whole, one that added its file, one that freed its path, or one
+  of which equal lines leave open whether it did. Which ones it needs depends on
+  the rest of the selection, since a change and its reversal can be left out
+  together.
 - **Not reproduced.** A selection whose run ends `rejected` counts as not
   reproducing the state it is asked to reproduce. `elements_not_applicable` and
   `unmet_prerequisite` speak of this selection alone, and another one may run.
   `invalid_manifest` speaks of the manifest or of the release of the request,
   which has to be put right before another selection says anything. In two cases
   both may be right, and another selection may run all the same: an element is
-  enabled together with a change of another type, or an element of the input data
-  is enabled and the release of the request holds other input data than the older
-  state.
+  enabled together with a change of another type, or an element of a file of the
+  input data is enabled and the release of the request holds another version of
+  that file than the older state.
 - **Moved files.** A file that is moved is one deleted and one added file. The
   added one is the whole file as the move left it, so it brings every earlier
   change of the old path with it. A selection can thus name the move where an

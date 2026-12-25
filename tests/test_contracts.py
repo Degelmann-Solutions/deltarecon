@@ -1203,7 +1203,9 @@ def test_the_pack_states_what_an_engine_and_a_writer_give_in_a_model_point_table
                   "stands first, and a second column with the values of a key stands directly behind its key column. "
                   "The rows stand in the order of the source, without those the writer leaves out.",
                   "whose `rules` are one of the three lists above, and which has no further member; two equal entries "
-                  "of `left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of 3.6.",
+                  "of `left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of 3.6. Where an "
+                  "implementation of JSON Schema compares the entries in pairs, its time grows with the square of their "
+                  "number; a reader may compare them by a key instead, under the equality of JSON Schema.",
                   "every value of a `date` column is the missing value or a calendar date `YYYY-MM-DD` of the years "
                   "0001 to 9999."):
         assert named in section, named
@@ -1278,11 +1280,14 @@ def test_readme_states_the_changes_from_3_6():
                   "The member `span` of a `revision_element`: the source of the history and its older and newer "
                   "revision, in every element of such a manifest. An element without it belongs to a manifest of one "
                   "revision, to which rule 13 applies unchanged; elements of two revisions without `span` are refused "
-                  "as before.",
+                  "as before. The rule now also says when it applies, namely when an element is enabled, and that a run "
+                  "that enables no change is the run of the release itself; both held before.",
                   "The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics)",
                   "admits the optional member `span` in a document of `3.7` alone",
                   "An isolation still searches the elements of one revision.",
-                  "[reference/changes.elements.span.json](examples/reference/changes.elements.span.json)",
+                  "[reference/changes.elements.span.json](examples/reference/changes.elements.span.json). The "
+                  "capability \"Elements of a revision\" of the [capability map](#capability-map) names the new "
+                  "section and this example.",
                   "It also settles open rules of the model point tables and of the breakdown.",
                   "The [model point tables](run.md#model-point-tables) and the "
                   "[breakdown](compare.md#breakdown-result):",
