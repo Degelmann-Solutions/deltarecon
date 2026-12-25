@@ -211,7 +211,7 @@ Version 3.7 is a minor version. It lets a run apply any selection of the
 elements of several revisions, and it gives a run whose calculation breaks off
 with an error the outcome `error`. It also settles open rules of the model point
 tables and of the breakdown. Further changes concern the manifest beside a target
-view and the entries of an isolation result.
+view, the entries of an isolation result, and an artifact path that names a drive.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -335,6 +335,15 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   group. An isolation writes no such entry, so its result is unchanged. In a
   document of 3.5 or of 3.6 the schema admits one, as before.
 
+The [artifact references](#artifact-references-and-byte-hashes):
+
+- A path that the operating system of the reader takes for one with a drive, as
+  Windows takes `D:x.json`, counts as the path of a missing file and is rejected
+  with `artifact_missing`, in a document of every version. A path has been
+  relative to the directory of its document since 1.0. Up to 3.6 the contract did
+  not name this case, and the tool looked for the file on that drive. On a system
+  that takes `D:x.json` for the name of a file the file is read as before.
+
 The schemas:
 
 - `common.schema.json`: `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`,
@@ -353,10 +362,11 @@ The schemas:
   the member `not_shown_for_stage` of a held kind in a document of `3.5`, of
   `3.6`, and of `3.7`.
 
-A 3.7 reader reads every document written under 3.6 as before. The replay of a
-run recorded under 3.6 with the outcome `error` writes its repeated response
-under 3.7; the two responses may differ in `contract_version` only. The examples
-of this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid;
+A 3.7 reader reads every document written under 3.6 as before, except one with a
+path that its operating system takes for one with a drive. The replay of a run
+recorded under 3.6 with the outcome `error` writes its repeated response under
+3.7; the two responses may differ in `contract_version` only. The examples of
+this pack keep the version they carry, `3.0`, `3.5`, or `3.6`, and stay valid;
 the new ones carry `3.7`. A reader of 3.6 rejects a 3.7 document with
 `unsupported_version`, since a reader accepts exactly the versions it implements.
 
@@ -1180,6 +1190,11 @@ Reader rules:
 5. Before using an artifact, a reader checks that the file exists and that its
    bytes have the stated hash. A missing file is rejected with `artifact_missing`,
    a different hash with `artifact_hash_mismatch`. There is no partial acceptance.
+   A path that the operating system of the reader takes for one with a drive, as
+   Windows takes `D:x.json`, names no file of the directory, also when the
+   directory lies on that drive. It counts as the path of a missing file: the
+   reader rejects it with `artifact_missing` and asks for no file under it. On a
+   system that takes `D:x.json` for the name of a file it names that file.
 
 ## Deterministic ordering
 
@@ -1300,7 +1315,7 @@ of the first broken rule in that order.
 | `request_mismatch` | A response does not repeat the run id, release identity, change set, or selection of its request, or a run record holds other release identities than the documents it lists. |
 | `inconsistent_response` | A response contradicts itself: a model point is listed twice, a period range is reversed, or the stated row count does not fit the ranges. |
 | `unknown_reference` | The engine cannot resolve a release reference. |
-| `artifact_missing` | A referenced file does not exist. |
+| `artifact_missing` | A referenced file does not exist, or the operating system of the reader takes its path for one with a drive. |
 | `artifact_hash_mismatch` | A referenced file has another hash than stated. |
 | `unknown_model_point` | A selection names a model point the release does not hold. |
 | `unknown_change` | A change id is not in the manifest. |

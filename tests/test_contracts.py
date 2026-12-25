@@ -1281,7 +1281,8 @@ def test_readme_states_the_changes_from_3_6():
                   "3.7", "`isolation_result` and `element_order` accept `3.5`, `3.6`, and `3.7`",
                   "the optional member `without_groups` in a document of `3.6` and of `3.7`",
                   "the member `not_shown_for_stage` of a held kind in a document of `3.5`, of `3.6`, and of `3.7`",
-                  "A 3.7 reader reads every document written under 3.6 as before.", "`contract_version` only",
+                  "A 3.7 reader reads every document written under 3.6 as before, except one with a path that its "
+                  "operating system takes for one with a drive.", "`contract_version` only",
                   "A reader of 3.6 rejects a 3.7 document with `unsupported_version`",
                   "The outcome `error`, see [run.md](run.md#error-outcome), also covers an error the engine raises "
                   "while it calculates the selected model points, other than its report that it cannot calculate one "
@@ -1347,7 +1348,8 @@ def test_readme_states_the_changes_from_3_6():
                   "3.4, 3.5, and 3.6 ended the breakdown of a table with a number such as `1e-99999999999999999999` "
                   "with an error that is no diagnostic.",
                   "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone.",
-                  "Further changes concern the manifest beside a target view and the entries of an isolation result.",
+                  "Further changes concern the manifest beside a target view, the entries of an isolation result, and "
+                  "an artifact path that names a drive.",
                   "The manifest beside a [target view](localise.md#target-only-inner-states) is a copy of the one "
                   "beside the response of the state, so it has the hash that the view names. Up to 3.6 `localise.md` "
                   "spoke of a copy of `changes.json`, and the tool wrote the manifest that the search derives. Beside "
@@ -1358,6 +1360,12 @@ def test_readme_states_the_changes_from_3_6():
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
                   "result is unchanged. In a document of 3.5 or of 3.6 the schema admits one, as before.",
+                  "The [artifact references](#artifact-references-and-byte-hashes): - A path that the operating system "
+                  "of the reader takes for one with a drive, as Windows takes `D:x.json`, counts as the path of a "
+                  "missing file and is rejected with `artifact_missing`, in a document of every version. A path has "
+                  "been relative to the directory of its document since 1.0. Up to 3.6 the contract did not name this "
+                  "case, and the tool looked for the file on that drive. On a system that takes `D:x.json` for the "
+                  "name of a file the file is read as before.",
                   "and refuses an entry of `without` and one of `without_groups` whose `reproduces` is `true` in a "
                   "document of `3.7` alone"):
         assert named in section, named
@@ -1878,6 +1886,18 @@ def test_the_pack_states_which_manifest_stands_beside_a_target_view():
     compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.6")[0].split())
     assert "The manifest beside a view is a copy of the one that response names and keeps its version as well." in (
         compatibility)
+
+
+def test_the_pack_states_that_a_path_with_a_drive_counts_as_the_path_of_a_missing_file():
+    """The system of the reader decides whether a path names a drive, the drive of the directory does not matter."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    references = readme.split("\n## Artifact references and byte hashes\n")[1].split("\n## ")[0]
+    assert ("A path that the operating system of the reader takes for one with a drive, as Windows takes `D:x.json`, "
+            "names no file of the directory, also when the directory lies on that drive. It counts as the path of a "
+            "missing file: the reader rejects it with `artifact_missing` and asks for no file under it. On a system "
+            "that takes `D:x.json` for the name of a file it names that file.") in " ".join(references.split())
+    assert ("| `artifact_missing` | A referenced file does not exist, or the operating system of the reader takes its "
+            "path for one with a drive. |") in readme
 
 
 def test_the_pack_states_the_rows_the_writer_leaves_out():

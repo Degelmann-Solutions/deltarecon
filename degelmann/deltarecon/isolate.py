@@ -93,8 +93,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .derive import element_manifest
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, check_schema, check_version,
-                        copy_files, document_bytes, is_file, parse_document, read_bytes, read_document,
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_file, artifact_reference, check_schema,
+                        check_version, copy_files, document_bytes, is_file, parse_document, read_bytes, read_document,
                         write_document, write_new)
 from .elements import changed_lines
 from .export import csv_field, format_number
@@ -238,11 +238,11 @@ def _recorded(folder: Path, record_name: str, code: str) -> tuple[Path, Path, Pa
         raise Rejection(code, f"The run record {record_name} of the folder is not readable: {message}") from None
     found = {}
     for role in ("older_record", "newer_record", "tolerance"):
-        paths = [folder / entry["artifact"]["path"] for entry in record["inputs"] if entry["role"] == role]
-        if len(paths) > 1 or (role != "tolerance" and not paths) or not all(is_file(path) for path in paths):
+        listed = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
+        found[role] = artifact_file(folder, listed[0]) if len(listed) == 1 else None
+        if found[role] is None and (listed or role != "tolerance"):  # a folder may hold no tolerance file
             raise Rejection(code, f"The run record {record_name} of the folder does not list one "
                             f"{role.replace('_', ' ')} that the folder holds.")
-        found[role] = paths[0] if paths else None
     return found["older_record"], found["newer_record"], found["tolerance"]
 
 

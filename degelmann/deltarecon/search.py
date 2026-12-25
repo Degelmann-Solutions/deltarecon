@@ -66,8 +66,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compare import CheckedRun, align, target_window
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference, check_artifact,
-                        copy_files, is_file, read_bytes, read_document, sha256_file, write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_file, artifact_path,
+                        artifact_reference, check_artifact, copy_files, is_file, read_bytes, read_document, sha256_file,
+                        write_document, write_new)
 from .export import write_export
 from .protocol import Engine, UsageError
 from .replay import check_response
@@ -358,9 +359,9 @@ def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target
         rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
     folder.mkdir()
     if "manifest" in response["changes"]:
-        name = response["changes"]["manifest"]["path"]
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        write_new(folder / name, read_bytes(response_path.parent / name))
+        stored, copy = (artifact_path(base, response["changes"]["manifest"]) for base in (response_path.parent, folder))
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        write_new(copy, read_bytes(stored))
     write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
     view = {}
     for member, value in response.items():
@@ -385,15 +386,15 @@ def read_walk_state(folder: Path, state: dict, values: bool = False,
     A state that breaks a rule raises ``code``, ``walk_mismatch`` unless named; a file that cannot be read is a
     usage error."""
     k = state["state"]
-    response_path = folder / state["response"]["path"]
     try:
+        response_path = artifact_path(folder, state["response"])
         request = read_document(response_path.parent / REQUEST_NAME, RUN_SCHEMA, "run_request")
         response = read_document(response_path, RUN_SCHEMA, "run_response")
         run = RunResult(state["outcome"], response, response_path, response_path.parent / STATE_RECORD_NAME)
         if state["outcome"] == "succeeded":
             if response["export"]["artifact"]["sha256"] != state["export"]["sha256"]:
                 raise Rejection("artifact_hash_mismatch", f"The export of state {k} is not the one of the walk result.")
-            run.export_path = response_path.parent / response["export"]["artifact"]["path"]
+            run.export_path = artifact_path(response_path.parent, response["export"]["artifact"])
             if values:
                 run.values = check_response(request, response, response_path.parent)
     except Rejection as rejection:
@@ -412,7 +413,7 @@ def check_reused_views(walk: WalkFolder) -> None:
     for state in walk.result["states"]:
         if state["outcome"] != "succeeded":
             continue
-        response = read_document(walk.folder / state["response"]["path"], RUN_SCHEMA, "run_response")
+        response = read_document(artifact_path(walk.folder, state["response"]), RUN_SCHEMA, "run_response")
         if response["contract_version"] in VIEWLESS_VERSIONS:
             raise Rejection(
                 "unsupported_version",
@@ -589,8 +590,8 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
         copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
             raise mismatch(f"The search was not started from the {role.split('_')[0]} record given.")
-    manifest_path = folder / result["manifest"]["path"]
-    if (not is_file(manifest_path) or sha256_file(manifest_path) != result["manifest"]["sha256"]
+    manifest_path = artifact_file(folder, result["manifest"])
+    if (manifest_path is None or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
         raise mismatch("The manifest of the search is not the one derived again.")
     if result["tolerance"] != prepared.profile:

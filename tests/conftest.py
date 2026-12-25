@@ -35,7 +35,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 
 import pytest
 from dulwich.errors import NotGitRepository
@@ -1389,6 +1389,66 @@ def assert_each_unreadable_file_is_named(world: Path, capsys, files, *arguments)
             assert (status, *capsys.readouterr()) == (
                 2, "", f"error: the file {file} cannot be read: Permission denied\n"), (file, folder)
             assert (sorted(world.rglob("*")), folder_hashes(world)) == before, (file, folder)
+
+
+def assert_a_path_with_a_drive_counts_as_missing(world: Path, capsys, code: str, documents, *arguments) -> None:
+    """Whichever file one of ``documents`` names by a path with a drive, as ``D:results.csv``: by the path rules of
+    Windows the command ``arguments`` refuses it with ``code``, as it refuses the path of a file that does not exist,
+    and writes no more than it does then. It asks for no file of that name, although the folder holds one. Each case
+    runs on a copy of ``world``, in which ``documents`` and those they name state the hashes that follow."""
+    if PurePath("D:results.csv").drive:
+        pytest.skip("the system takes the name for a path with a drive, so no folder holds a file of that name")
+
+    def rename(path: Path, document: Path, name: str) -> None:
+        content = stored(path)
+        for reference in artifacts(content):
+            if path == document and reference["path"] == name:
+                reference["path"] = f"D:{name}"
+            file = path.parent / reference["path"]
+            if file.is_file():  # the files of a release identity do not lie in the folder of the document
+                if file.suffix == ".json":
+                    rename(file, document, name)
+                reference["sha256"] = sha256_file(file)
+        if content != stored(path):
+            path.write_bytes(document_bytes(content))
+
+    def unasked(real):
+        def call(path, *given, **options):
+            assert not any(PureWindowsPath(part).drive for part in path.parts), f"the file {path} is asked for"
+            return real(path, *given, **options)
+        return call
+
+    def end(document: Path, name: str, windows: bool) -> tuple[int, list[str], set[Path]]:
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "world"
+            shutil.copytree(world, copy)
+            document = copy / document.relative_to(world)
+            file = document.parent / f"D:{name}"
+            file.parent.mkdir(exist_ok=True)
+            shutil.copyfile(document.parent / name, file)
+            for start in documents:
+                rename(copy / start.relative_to(world), document, name)
+            if not windows:
+                file.unlink()
+            before = set(copy.rglob("*"))
+            with pytest.MonkeyPatch.context() as patch:
+                if windows:
+                    patch.setattr("degelmann.deltarecon.documents.PurePath", PureWindowsPath)
+                    for method in ("stat", "open"):
+                        patch.setattr(Path, method, unasked(getattr(Path, method)))
+                status = main([str(copy / argument.relative_to(world) if isinstance(argument, Path) else argument)
+                               for argument in arguments])
+            written = {path.relative_to(copy) for path in set(copy.rglob("*")) - before}
+        return status, re.findall(r"^diagnostic: (\w+): ", capsys.readouterr().out, re.M), written
+
+    capsys.readouterr()
+    for document in documents:
+        names = {reference["path"] for reference in artifacts(stored(document))
+                 if (document.parent / reference["path"]).is_file()}
+        assert names, document
+        for name in sorted(names):
+            refused = end(document, name, windows=True)
+            assert refused[:2] == (1, [code]) and refused == end(document, name, windows=False), (document, name)
 
 
 def text(path: str) -> str:

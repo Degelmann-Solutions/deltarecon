@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .documents import Rejection
+from .documents import Rejection, artifact_path
 
 TEXT_PATCH = "text_patch"
 HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*")
@@ -293,7 +293,7 @@ def apply_patch(root: Path, patch_text: str) -> None:
 def apply_changes(root: Path, changes: list[dict], manifest_dir: Path) -> None:
     """Apply the enabled text patches in manifest order to the scratch folder ``root``."""
     for change in changes:
-        path = manifest_dir / change["realisation"]["artifact"]["path"]
+        path = artifact_path(manifest_dir, change["realisation"]["artifact"])
         try:
             apply_patch(root, path.read_bytes().decode("utf-8"))
         except (ValueError, UnicodeDecodeError) as exc:

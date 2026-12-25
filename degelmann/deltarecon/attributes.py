@@ -95,8 +95,8 @@ from pathlib import Path
 from . import changes as changes_contract
 from .compare import COMPARE_REQUEST, COMPARE_SCHEMA, read_result_deviations
 from .derive import new_file
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, check_artifact, check_document,
-                        is_file, read_document, same_release, sha256_bytes, validator, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_path, check_artifact,
+                        check_document, is_file, read_document, same_release, sha256_bytes, validator, write_new)
 from .export import csv_field, format_number, is_readable_number
 from .protocol import Engine, ModelPointTable, TableColumn, UsageError
 from .replay import listed_artifact, read_recorded_run
@@ -416,7 +416,7 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
     if response_name == TABLES_NAME or response_name in files:
         raise UsageError(f"the response of the run is named {response_name}, as a file that model-points writes "
                          "for the tables; nothing is written")
-    response_bytes = (recorded.folder / response_name).read_bytes()
+    response_bytes = artifact_path(recorded.folder, recorded.response_ref).read_bytes()
     document = {
         "document": "model_point_tables", "contract_version": CONTRACT_VERSION, "stage": response["stage"],
         "run_id": response["run_id"], "response": {"path": response_name, "sha256": sha256_bytes(response_bytes)},
@@ -433,7 +433,7 @@ def model_points(record_path: Path | str, output: Path | str, engine: Engine,
     try:
         for name, content in files.items():
             write_new(output / name, content)
-        write_new(output / response_name, response_bytes)
+        write_new(artifact_path(output, recorded.response_ref), response_bytes)
         write_new(output / TABLES_NAME, data)
     except BaseException:  # also an interruption: leave no part of the folder behind
         shutil.rmtree(output, ignore_errors=True)
@@ -488,9 +488,9 @@ def read_comparison(record_path: Path | str, stages) -> Comparison:
     table_ref = listed_artifact(record["outputs"], "signature_table", required=False, what="a comparison")
     if "/" in request_ref["path"] or "/" in result_ref["path"]:
         raise UsageError("the request and the result of the comparison must sit beside its record")
-    request = read_document(folder / request_ref["path"], COMPARE_REQUEST)
-    result = read_document(folder / result_ref["path"], COMPARE_SCHEMA, "compare_result")
-    table = read_document(folder / table_ref["path"], COMPARE_SCHEMA, "signature_table") if table_ref else None
+    request = read_document(artifact_path(folder, request_ref), COMPARE_REQUEST)
+    result = read_document(artifact_path(folder, result_ref), COMPARE_SCHEMA, "compare_result")
+    table = read_document(artifact_path(folder, table_ref), COMPARE_SCHEMA, "signature_table") if table_ref else None
     if any(document is not None and document["stage"] != record["stage"]
            for document in (request, result, table)):  # rule 16
         raise Rejection("stage_mismatch", "The record and a document it lists name different stages.")

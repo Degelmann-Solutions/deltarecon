@@ -8,6 +8,7 @@ run and its replay (``conftest.py``).
 """
 from __future__ import annotations
 
+import ast
 import errno
 import hashlib
 import inspect
@@ -21,15 +22,16 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager, nullcontext
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                                  SCHEMA_FOLDERS, Rejection, document_bytes, is_file, load_schemas,
-                                  read_document, schema_errors, sha256_bytes, sha256_file)
+                                  SCHEMA_FOLDERS, Rejection, artifact_file, artifact_path, check_artifact,
+                                  document_bytes, is_file, load_schemas, read_document, schema_errors, sha256_bytes,
+                                  sha256_file)
 from degelmann.deltarecon.export import (check_export, export_bytes, export_errors, format_number,
                                is_profile_number, read_export)
 from degelmann.deltarecon.compare import COMPARE_SCHEMA
@@ -40,8 +42,8 @@ from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageErr
 
 from conftest import (CLONE, CLONE_NAME, ERRORS, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
-                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid,
-                      assert_each_unreadable_file_is_named, at_a_terminal,
+                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_a_path_with_a_drive_counts_as_missing,
+                      assert_documents_valid, assert_each_unreadable_file_is_named, at_a_terminal,
                       breaking_off, change, cli, clone_state, commit, committed, deviation_rows, edit_file,
                       expected_deviations, folder_hashes, git, goes_on, patch_text, pressed, rehash, require_clone,
                       roles, run_stub, set_back_deep, stops, store, stored, stub_regression, stub_release, stub_request,
@@ -2016,6 +2018,110 @@ def test_a_schema_that_cannot_be_read_is_named(monkeypatch, tmp_path):
         load_schemas("0.0")
     assert str(raised.value) == (f"the file {tmp_path / 'common.schema.json'} cannot be read: "
                                  "No such file or directory")
+
+
+# --- paths that name a drive ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("drive", ["C:", "D:"])
+def test_a_path_that_names_a_drive_names_no_file_of_a_folder_on_any_drive(monkeypatch, drive):
+    """By the path rules of Windows, which the test puts in, ``D:x.json`` leads out of a folder on drive C: and to
+    ``x.json`` of one on drive D:. The folder is a path alone: a question for a file would raise another error."""
+    folder, reference = PureWindowsPath(drive, "/run"), {"path": "D:x.json", "sha256": "0" * 64}
+    monkeypatch.setattr("degelmann.deltarecon.documents.PurePath", PureWindowsPath)
+    for resolve in (artifact_path, check_artifact):
+        with pytest.raises(Rejection) as caught:
+            resolve(folder, reference)
+        assert (caught.value.code, caught.value.message) == (
+            "artifact_missing", "The path D:x.json names a drive and no file of the folder.")
+    assert artifact_file(folder, reference) is None
+    assert artifact_path(folder, {"path": "state-01/x.json"}) == folder / "state-01" / "x.json"
+    # By the path rules of Linux it is a name as any other.
+    monkeypatch.setattr("degelmann.deltarecon.documents.PurePath", PurePosixPath)
+    assert artifact_path(PurePosixPath("/run"), reference) == PurePosixPath("/run/D:x.json")
+
+
+def test_a_name_like_a_drive_is_read_where_the_system_takes_it_for_the_name_of_a_file(world):
+    """A run and its replay read the manifest and the patch as under other names."""
+    if PurePath("D:changes.json").drive:
+        pytest.skip("the system takes the name for a path with a drive")
+    entry = change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run")
+    plain, _ = run_stub(world, stub_request(world, changes=with_manifest(world, [entry], ["chg-point-b"])))
+    folder = world / "named"
+    folder.mkdir()
+    shutil.copyfile(world / "run" / "patches" / "chg-point-b.patch", folder / "D:point-b.patch")
+    entry["realisation"]["artifact"]["path"] = "D:point-b.patch"
+    changes = with_manifest(world, [entry], ["chg-point-b"], folder="named")
+    (folder / "changes.json").rename(folder / "D:changes.json")
+    changes["manifest"]["path"] = "D:changes.json"
+    named, _ = run_stub(world, stub_request(world, changes=changes), folder="named")
+    assert plain.outcome == named.outcome == "succeeded"
+    assert named.response["changes"]["manifest"]["path"] == "D:changes.json"
+    assert named.export_path.read_bytes() == plain.export_path.read_bytes()
+    assert replay(named.record_path, StubEngine(), repositories=world).outcome == "reproduced_exactly"
+    assert (folder / "replay" / "D:point-b.patch").is_file()
+
+
+def test_run_and_replay_count_a_path_with_a_drive_as_missing(world, monkeypatch, capsys):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    entry = change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run")
+    done, _ = run_stub(world, stub_request(world, changes=with_manifest(world, [entry], ["chg-point-b"])))
+    request, manifest = world / "run" / "request.json", world / "run" / "changes.json"
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [done.record_path, manifest],
+                                                 "replay", done.record_path, "--repositories", world)
+    for path in (done.record_path, done.response_path, done.export_path):
+        path.unlink()
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [request, manifest], "run",
+                                                 request, "--repositories", world)
+
+
+def file_paths_of_references(module: str) -> set[tuple[str, str]]:
+    """The expressions of a module that make a file path of the path of an artifact reference, ``reference["path"]``,
+    or of a name its function gives to one, each with the name of the function."""
+    def of_a_reference(expression) -> bool:
+        return any(isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
+                   and node.slice.value == "path" or isinstance(node, ast.Name) and node.id in named
+                   for node in ast.walk(expression))
+
+    found = set()
+    for function in [node for node in ast.walk(ast.parse(module)) if isinstance(node, ast.FunctionDef)]:
+        nodes, named, known = list(ast.walk(function)), set(), None
+        given = [(node.targets[0], node.value) for node in nodes if isinstance(node, ast.Assign)]
+        given += [(node.target, node.value) for node in nodes if isinstance(node, ast.NamedExpr)]
+        given += [(node.target, node.iter) for node in nodes if isinstance(node, (ast.For, ast.comprehension))]
+        while known != len(named):  # a name may be given before the one it comes from is known
+            known = len(named)
+            named.update(node.id for target, value in given if of_a_reference(value)
+                         for node in ast.walk(target) if isinstance(node, ast.Name))
+        for node in nodes:
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                made_of = [node.right]
+            elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) in (
+                    "Path", "PurePath", "joinpath", "open"):
+                made_of = node.args
+            else:
+                continue
+            if any(map(of_a_reference, made_of)):
+                found.add((function.name, ast.unparse(node)))
+    return found
+
+
+def test_no_function_but_artifact_path_joins_the_path_of_a_reference_to_a_folder():
+    """So none looks for a file at a path that names a drive."""
+    package = ROOT / "degelmann" / "deltarecon"
+    found = {(source.relative_to(package).as_posix(), *place) for source in package.rglob("*.py")
+             for place in file_paths_of_references(source.read_text("utf-8"))}
+    assert found == {
+        ("documents.py", "artifact_path", "PurePath(reference['path'])"),
+        ("documents.py", "artifact_path", "base / reference['path']"),
+        # The first folder of the name alone: whether the search took the state from its walk folder.
+        ("search.py", "read_search_folder", "Path(state['response']['path'])")}
+    for place in ('return folder / reference["path"]', 'return folder.joinpath(reference["path"])',
+                  'return Path(reference["path"]).read_bytes()',
+                  'return [folder / entry["artifact"]["path"] for entry in reference]',
+                  'name = f"{reference[\'path\']}.csv"; return folder / name',
+                  'for name in [entry["path"] for entry in reference]: open(name)'):
+        assert len(file_paths_of_references(f"def place(folder, reference):\n    {place}\n")) == 1, place
 
 
 # --- the core and the engine --------------------------------------------------------

@@ -42,8 +42,8 @@ from . import changes as changes_contract
 from .compare import (COMPARE_REQUEST, CompareResult, compare, compare_request_document, domain_reference,
                       no_deviation, read_tolerance)
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                        Rejection, artifact_reference, check_artifact, copy_files, document_bytes, is_file,
-                        parse_document, read_document, same_release, write_document)
+                        Rejection, artifact_path, artifact_reference, check_artifact, copy_files, document_bytes,
+                        is_file, parse_document, read_document, same_release, write_document)
 from .export import check_export
 from .protocol import Engine, StageDeclaration, UsageError
 from .run import (RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_release, check_supported_stage, run_record,
@@ -210,9 +210,9 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
         raise UsageError("the request and the response of the run must sit beside its record")
 
     # Rule 16: the record and the documents it lists name one stage.
-    request = read_document(folder / request_ref["path"], RUN_REQUEST)
-    response = read_document(folder / response_ref["path"], RUN_SCHEMA, "run_response")
-    manifest = read_document(folder / manifest_ref["path"], CHANGES_SCHEMA) if manifest_ref else None
+    request = read_document(artifact_path(folder, request_ref), RUN_REQUEST)
+    response = read_document(artifact_path(folder, response_ref), RUN_SCHEMA, "run_response")
+    manifest = read_document(artifact_path(folder, manifest_ref), CHANGES_SCHEMA) if manifest_ref else None
     for document in (request, response, manifest):
         if document is not None and document.get("stage") != stage:
             raise Rejection("stage_mismatch", "The record and a document it lists name different stages.")
@@ -298,7 +298,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     check_release(engine, request["stage"], request["release"], repositories)
     copies = [request_ref["path"]]
     if request["changes"]["enabled"]:
-        manifest_path = folder / manifest_ref["path"]
+        manifest_path = artifact_path(folder, manifest_ref)
         copies.append(manifest_ref["path"])
         enabled = set(request["changes"]["enabled"])
         for change in manifest["changes"]:
@@ -312,7 +312,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     replay_dir.mkdir()
     try:
         copy_files(folder, replay_dir, copies)
-        result = run_request(replay_dir / request_ref["path"], engine, repositories)
+        result = run_request(artifact_path(replay_dir, request_ref), engine, repositories)
         if failed_before:
             return _replay_of_an_error(recorded, result, replay_record_path)
 
@@ -362,7 +362,7 @@ def _replay_of_an_error(recorded: RecordedRun, result, replay_record_path: Path)
     """
     folder = recorded.folder
     repeated = result.response_path.read_bytes()
-    stored = (folder / recorded.response_ref["path"]).read_bytes()
+    stored = artifact_path(folder, recorded.response_ref).read_bytes()
     version = recorded.response["contract_version"]
     if version != CONTRACT_VERSION:
         document = parse_document(repeated)

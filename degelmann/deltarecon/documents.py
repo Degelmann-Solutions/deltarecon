@@ -22,7 +22,7 @@ import shutil
 import uuid
 from contextlib import contextmanager
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePath
 from stat import S_ISREG
 
 from jsonschema import Draft202012Validator, ValidationError
@@ -272,9 +272,29 @@ def artifact_reference(base: Path, path: Path) -> dict:
     return {"path": path.relative_to(base).as_posix(), "sha256": sha256_file(path)}
 
 
+def artifact_path(base: Path, reference: dict) -> Path:
+    """The path an artifact reference names, relative to ``base``, the folder of its document. No other place joins
+    the path of a reference to a folder. A path that names a drive by the path rules of the system, as ``D:x.json``
+    does on Windows, names no file of the folder, also when the folder lies on that drive: it is rejected as a file
+    that does not exist, before any file is asked for. Elsewhere ``D:x.json`` is the name of a file."""
+    if PurePath(reference["path"]).drive:
+        raise Rejection("artifact_missing", f"The path {reference['path']} names a drive and no file of the folder.")
+    return base / reference["path"]
+
+
+def artifact_file(base: Path, reference: dict) -> Path | None:
+    """The file an artifact reference names, ``None`` when there is none, as for a path that names a drive: for a
+    place that refuses a missing file with a code of its own."""
+    try:
+        path = artifact_path(base, reference)
+    except Rejection:
+        return None
+    return path if is_file(path) else None
+
+
 def check_artifact(base: Path, reference: dict) -> Path:
     """The file an artifact reference names, once it exists and has the stated hash."""
-    path = base / reference["path"]
+    path = artifact_path(base, reference)
     if not is_file(path):
         raise Rejection("artifact_missing", f"The file {reference['path']} does not exist.")
     if sha256_file(path) != reference["sha256"]:

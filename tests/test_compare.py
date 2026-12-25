@@ -29,9 +29,10 @@ from degelmann.deltarecon.run import UsageError
 from degelmann.deltarecon.signature import render_table, signature_table
 
 from conftest import (EXACT, EXAMPLES, OTHER_REFERENCE, POINTS, RECORD_ID, StubEngine, StubSession, TwoStages,
-                      assert_each_unreadable_file_is_named, build, compare_request, deviates, deviation_rows,
-                      expected_deviations, folder_hashes, projection_periods, record, rehash, roles, rounded,
-                      run_side, stored, unreadable, without_volatile, written_under)
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named, build,
+                      compare_request, deviates, deviation_rows, expected_deviations, folder_hashes,
+                      projection_periods, record, rehash, roles, rounded, run_side, stored, unreadable,
+                      without_volatile, written_under)
 
 COUNT, CASH = "Anzahl Verträge", "Netto-Cashflow"
 OUTPUTS = ["compare.deviations.csv", "compare.result.json", "compare.run-record.json", "signature-table.json"]
@@ -784,6 +785,13 @@ def test_compare_names_each_file_it_cannot_read_and_writes_nothing(world, capsys
     files = [world / side / name for side in ("left", "right")
              for name in ("response.json", "run-record.json", "results.csv")]
     assert_each_unreadable_file_is_named(world, capsys, [path, *files], "compare", path)
+
+
+def test_compare_counts_a_path_with_a_drive_as_missing(world, capsys):
+    run_side(world, "left"), run_side(world, "right")
+    path = compare_request(world)
+    responses = [world / side / "response.json" for side in ("left", "right")]
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [path, *responses], "compare", path)
 
 
 def test_a_response_that_cannot_be_read_gives_a_rejected_comparison_no_identity(world):

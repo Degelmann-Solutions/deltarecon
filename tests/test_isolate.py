@@ -41,9 +41,9 @@ from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
 from conftest import (INTERRUPTED, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
-                      assert_each_unreadable_file_is_named, at_a_terminal, deviates, export_coordinates,
-                      file_of_words, folder_hashes, interrupted, projection_periods, record, selected,
-                      selection_history, stored, through_main, unreadable)
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
+                      at_a_terminal, deviates, export_coordinates, file_of_words, folder_hashes, interrupted,
+                      projection_periods, record, selected, selection_history, stored, through_main, unreadable)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -1775,6 +1775,18 @@ def test_isolate_names_each_file_it_cannot_read_and_writes_nothing(world, monkey
     record_path.unlink()
     assert main([str(argument) for argument in arguments]) == 1
     assert capsys.readouterr().out == refusal + "No such file or directory\n"
+
+
+@pytest.mark.parametrize("kind", ["walk", "search"])
+def test_isolate_counts_a_path_with_a_drive_in_the_folder_as_missing(world, monkeypatch, capsys, kind):
+    build_line(world, MIXED)
+    folder = {"walk": walked, "search": searched}[kind](world, "r0", "r1")
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: ElementStub())
+    documents = [folder / name for name in (f"{kind}.run-record.json", f"{kind}.result.json", "state-01/request.json",
+                                            "state-01/response.json", "state-01/run-record.json")]
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, f"{kind}_mismatch", documents, "isolate", folder,
+                                                 "--revision", "r1", "--output", world / "isolate",
+                                                 "--repositories", world)
     assert not (world / "isolate").exists()
 
 
