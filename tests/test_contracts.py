@@ -1280,8 +1280,9 @@ def test_readme_states_the_changes_from_3_6():
                   "The member `span` of a `revision_element`: the source of the history and its older and newer "
                   "revision, in every element of such a manifest. An element without it belongs to a manifest of one "
                   "revision, to which rule 13 applies unchanged; elements of two revisions without `span` are refused "
-                  "as before. The rule now also says when it applies, namely when an element is enabled, and that a run "
-                  "that enables no change is the run of the release itself; both held before.",
+                  "as before. The rule now also says when it applies, namely when an element is enabled, that a run "
+                  "that enables no change is the run of the release itself, and that a file that is one element has "
+                  "no second one; all this held before.",
                   "The diagnostic `elements_not_applicable`, see [Diagnostics](#diagnostics)",
                   "admits the optional member `span` in a document of `3.7` alone",
                   "An isolation still searches the elements of one revision.",

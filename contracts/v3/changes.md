@@ -442,16 +442,17 @@ Reader rule for the engine, after the combination rules:
     another type, or unknown; a revision the history does not hold by its full
     identifier; a path the revision does not touch or that has no element; an
     element that names lines of a file that is one element, or none of a file
-    cut into hunks; a range outside its file, or two ranges of one file that
-    overlap or stand in another order before the revision than after it;
-    enabled elements that would put a line without a line end inside a file,
-    not at its end; an added file whose blocking deletion is not enabled; and a
-    file that is not, in the release of the request, the file before the
-    revision. Nothing runs. The rule applies when an element is enabled. A run
-    that enables no change is the run of the release itself, and nothing
-    compares that release with the state the manifest was written on. For
-    elements with a `span` two of these conditions differ, that all are of one
-    revision and that a file is the one before it, and further ones apply, see
+    cut into hunks; two elements of a file that is one element; a range outside
+    its file, or two ranges of one file that overlap or stand in another order
+    before the revision than after it; enabled elements that would put a line
+    without a line end inside a file, not at its end; an added file whose
+    blocking deletion is not enabled; and a file that is not, in the release of
+    the request, the file before the revision. Nothing runs. The rule applies
+    when an element is enabled. A run that enables no change is the run of the
+    release itself, and nothing compares that release with the state the
+    manifest was written on. For elements with a `span` two of these conditions
+    differ, that all are of one revision and that a file is the one before it,
+    and further ones apply, see
     [Elements of several revisions](#elements-of-several-revisions).
 
 Schema assertions for a document of 3.4, 3.5, 3.6, or 3.7: the realisation holds
@@ -593,10 +594,11 @@ is reported, with `invalid_manifest` where no other code is named:
 - Every enabled element is of a revision of the span, and the elements stand in
   the order of these revisions.
 - Every enabled element matches its own revision in all that rule 13 asks of an
-  element of one revision: its path, whether it is a hunk or a whole file, its
-  ranges, no line without a line end inside a file, and the enabled deletion that
-  makes room for an added file. Without a deletion of the same revision rule 8
-  has refused the selection before, with `unmet_prerequisite`.
+  element of one revision: its path, whether it is a hunk or the only element of
+  a whole file, its ranges, no line without a line end inside a file, and the
+  enabled deletion that makes room for an added file. Without a deletion of the
+  same revision rule 8 has refused the selection before, with
+  `unmet_prerequisite`.
 - The release of the request holds the file of the older state on every path that
   an element of the span touches, enabled or not. A path whose elements are all
   of the class `data` is not compared when none of them is enabled.

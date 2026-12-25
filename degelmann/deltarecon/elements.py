@@ -420,9 +420,10 @@ def subset_contents(enabled: list[dict], source: str, files_of: Callable[[str], 
     another type or, without a span, elements of two revisions are enabled, when a member of an
     element is missing, of another type, or unknown, when the history does not hold the revision by
     its full identifier, when the revision does not touch the path or leaves it out, when an element
-    names lines of a file that is one element, or none of a file cut into hunks, when a range lies
-    outside its file or two ranges overlap, when a deletion of the same revision that blocks an added
-    file is not enabled, and when the file in the base release is not the file before the revision.
+    names lines of a file that is one element, or none of a file cut into hunks, when two elements
+    name a file that is one element, when a range lies outside its file or two ranges overlap, when a
+    deletion of the same revision that blocks an added file is not enabled, and when the file in the
+    base release is not the file before the revision.
 
     With a span the last condition reads: a file in the base release is not that of the older state, on any
     path an element of the span touches, but for a file of the input data without an enabled element. Further

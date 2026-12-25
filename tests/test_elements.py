@@ -472,6 +472,12 @@ def whole_and_hunk(manifest: dict, small) -> list[str]:
     return [element(manifest, CODE, 1)["id"], element(manifest, CODE, 2)["id"]]
 
 
+def whole_twice(manifest: dict, small) -> list[str]:
+    """The element of another whole file names the added file too."""
+    altered(RAW, path=NEW)(manifest, small)
+    return [element(manifest, NEW)["id"], element(manifest, RAW)["id"]]
+
+
 HUNK = {"old": {"start": 1, "count": 1}, "new": {"start": 1, "count": 1}}
 BROKEN = {
     "no source": altered(CODE, source=None), "no revision": altered(CODE, revision=None),
@@ -496,7 +502,7 @@ BROKEN = {
     "the lines of an added file": altered(NEW, **HUNK), "the lines of a deleted file": altered(OLD, **HUNK),
     "the lines of a file that is not UTF-8": altered(RAW, **HUNK),
     "overlapping lines before": same_place, "overlapping lines after": same_new_lines,
-    "a whole file and a hunk of it": whole_and_hunk,
+    "a whole file and a hunk of it": whole_and_hunk, "two elements of a file that is one element": whole_twice,
 }
 
 
