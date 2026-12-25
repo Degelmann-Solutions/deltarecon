@@ -1,15 +1,16 @@
 # A release, built, checked and drafted on GitHub. It starts when `main` holds a version in
 # pyproject.toml that has no tag yet: both packages are built from that commit, each is checked on
 # its own platform, and the checked files go into a draft. The maintainer publishes the draft, which
-# creates the tag. On a pull request that changes the packaging or the version, the workflow builds
-# and checks both packages and drafts nothing.
+# creates the tag. Beside that, the run records the program output that the user documentation shows,
+# for the renewal of the documentation. On a pull request that changes the packaging, the version or
+# the recording, the workflow does all of this but the draft.
 name: Release
 
 on:
   push:
     branches: [main]
   pull_request:
-    paths: [".github/workflows/release.yml", "tools/**", "pyproject.toml", "uv.lock"]
+    paths: [".github/workflows/release.yml", "tools/**", "pyproject.toml", "uv.lock", "docs/scripts/capture-*"]
 
 permissions:
   contents: read
@@ -121,6 +122,48 @@ jobs:
       - name: Check the Windows package
         shell: bash
         run: uv run --locked python -X utf8 tools/build_package.py check built/*-pc-windows-msvc.zip
+
+  # The draft does not wait for the recording: a release is whole without it.
+  output:
+    name: Record the output for the documentation (${{ matrix.platform }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the files of the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: built
+
+      - name: Record the output on Linux
+        if: matrix.platform == 'linux'
+        run: bash docs/scripts/capture-release.sh built/*-unknown-linux-gnu.tar.gz output
+
+      - name: Record the output on Windows
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: docs\scripts\capture-release.ps1 -Archive (Get-Item built\*-pc-windows-msvc.zip).FullName -Target output
+
+      - name: Keep the output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: output-${{ matrix.platform }}
+          path: output
+          if-no-files-found: error
 
   draft:
     name: Draft the release
