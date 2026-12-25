@@ -840,15 +840,17 @@ def command_isolate(args) -> int:
     result = done.result
     step = result["step"]
     # Ids only: an element id names its revision, its path, and its number, and no line of a file.
-    say(f"isolate: {len(result['selected'])} of {len(result['elements'])} elements selected; "
-        f"{len(result['runs'])} subsets run")
+    elements, subsets = len(result["elements"]), len(result["runs"])
+    say(f"isolate: {len(result['selected'])} of {elements} element{'' if elements == 1 else 's'} selected; "
+        f"{subsets} subset{'' if subsets == 1 else 's'} run")
     procedure, part = ("walk", "step") if "walk" in result else ("search", "contribution")
     say(f"{procedure} {result[procedure][f'{procedure}_id']}, {part} from state {step['from_state']} to state "
         f"{step['to_state']}: {step['revision']}")
     left_out = sum(len(entry["elements"]) for entry in result["held"])
-    say(f"elements: {len(result['elements']) - left_out} searched")
+    say(f"elements: {elements - left_out} searched")
     for entry in result["held"]:
-        say(f"held: {entry['kind']}; {len(entry['elements'])} elements left out")
+        count = len(entry["elements"])
+        say(f"held: {entry['kind']}; {count} element{'' if count == 1 else 's'} left out")
         for element in entry["elements"]:
             say(f"  {element}")
     for number, level in enumerate(result["levels"], start=1):
@@ -861,9 +863,9 @@ def command_isolate(args) -> int:
     say("selected:")
     for element in result["selected"]:
         say(f"  {element}")
-    counts = result["counts"]
-    say(f"runs: {counts['succeeded']} succeeded, {counts['does_not_apply']} do not apply, "
-        f"{counts['fails_in_core']} fail in the core")
+    succeeded, unfit, failing = (result["counts"][name] for name in ("succeeded", "does_not_apply", "fails_in_core"))
+    say(f"runs: {succeeded} succeeded, {unfit} do{'es' if unfit == 1 else ''} not apply, "
+        f"{failing} fail{'s' if failing == 1 else ''} in the core")
     say(f"isolation result: {os.path.relpath(done.result_path)}")
     return 0
 

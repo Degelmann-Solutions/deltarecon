@@ -27,6 +27,7 @@ import tempfile
 from contextlib import contextmanager
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -564,6 +565,45 @@ def test_a_held_kind_leaves_the_elements_of_its_classes_out_and_names_them(world
         assert "hold" not in request["changes"] and request["release"] == {
             "label": "N", "references": StubEngine.references(world / "r0", "r0")}
     assert_brute_force_agrees(world, world / "isolate")
+
+
+@pytest.mark.parametrize("moved, said", [((1,), "1 element left out"), ((1, 12), "2 elements left out")],
+                         ids=["one", "two"])
+def test_isolate_prints_how_many_elements_of_a_held_kind_it_leaves_out(world, monkeypatch, capsys, moved, said):
+    """Both records run on the points of r1; r2 changes the first of twelve points, or the first and the last."""
+    def points(moved=()) -> str:
+        return "id,first,last,base\n" + "".join(f"MP-{n:02},0,2,{4 if n in moved else 2}\n" for n in range(1, 13))
+
+    build_line(world, {"points.csv": points()}, {**CAUSE, "points.csv": points(moved)})
+    engine = ElementStub()
+    older, newer = record(world, "r1", engine, label="N"), held_record(world, "r2", "r1", engine)
+    assert walk(older, newer, world / "walk", engine, repositories=world).attributed
+    monkeypatch.chdir(world)
+    assert main(["isolate", str(world / "walk"), "--revision", "r2", "--output", str(world / "isolate"),
+                 "--repositories", str(world), "--engine", "test_isolate:ElementStub"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    held = lines.index(f"held: input_data; {said}")
+    assert lines[held + 1:held + 1 + len(moved)] == [f"  r2:points.csv:{n}" for n in range(1, len(moved) + 1)]
+
+
+@pytest.mark.parametrize("count, first, last", [
+    (0, "isolate: 0 of 0 elements selected; 0 subsets run", "runs: 0 succeeded, 0 do not apply, 0 fail in the core"),
+    (1, "isolate: 1 of 1 element selected; 1 subset run", "runs: 1 succeeded, 1 does not apply, 1 fails in the core"),
+    (2, "isolate: 2 of 2 elements selected; 2 subsets run", "runs: 2 succeeded, 2 do not apply, 2 fail in the core")])
+def test_isolate_prints_a_count_of_one_in_the_singular(tmp_path, monkeypatch, capsys, count, first, last):
+    """A result whose counts are all ``count``, put in for that of an isolation; only its counts are of interest."""
+    elements = [f"r1:rules.txt:{n}" for n in range(1, count + 1)]
+    result = {"walk": {"walk_id": "walk-1"}, "step": {"from_state": 0, "to_state": 1, "revision": "r1"},
+              "elements": elements, "selected": elements, "held": [], "levels": [],
+              "runs": [{"run": n, "elements": elements, "outcome": "succeeded", "reproduces": True}
+                       for n in range(1, count + 1)],
+              "counts": dict.fromkeys(("succeeded", "does_not_apply", "fails_in_core"), count)}
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: ElementStub())
+    monkeypatch.setattr("degelmann.deltarecon.__main__.isolate", lambda *arguments: SimpleNamespace(
+        result=result, result_path=tmp_path / "isolate.result.json"))
+    assert main(["isolate", str(tmp_path), "--revision", "r1", "--output", str(tmp_path / "isolate")]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert (lines[0], lines[-2]) == (first, last)
 
 
 class Asked(ElementStub):
