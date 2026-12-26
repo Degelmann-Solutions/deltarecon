@@ -536,7 +536,7 @@ any other.
   is empty is left out. It is written once per state, into the folder
   `<state>.target/` at the root of the search folder, for example
   `state-00.target/`, with `response.json`, `results.csv`, and, when the change
-  set names a manifest, a copy of that manifest, the one that stands beside the
+  set enables a change, a copy of its manifest, the one that stands beside the
   response of the state. The manifest of a state taken from a walk folder of an
   earlier version carries that version; the view repeats its hash, so it is this
   manifest that stands beside the view, and not the `changes.json` that the
@@ -563,7 +563,7 @@ folder applies these rules; a folder that breaks one is no reference:
   of changes of the manifest. State k names revision k of the manifest and the
   run id `<walk_id>-state-<k>`, and `walk_id` is that of the two records.
 - Every artifact the walk result and the documents it references list exists
-  with its hash.
+  with its hash, except the manifest of a change set that enables no change.
 - The steps lead from each state that succeeded to the next one that succeeded
   and carry exactly the revisions between them.
 - `ends` agree with the outcomes of state 0 and state n: an end that is
@@ -607,7 +607,7 @@ refuses a folder that breaks one with `search_mismatch`:
   succeeded and carries exactly the revisions between them.
 - Every artifact the search result, its run record, and the request and the run
   record of every state list exists with its hash, also through a referenced
-  document.
+  document, except the manifest of a change set that enables no change.
 - The response of every state that succeeded names the domain reference of the
   two records, each read under the
   [reader rule for documents of earlier versions](README.md#version-compatibility).
@@ -704,8 +704,9 @@ folder `state-<k>/` per state run, and none for a reused state; under
 the walk; `search.result.json` and `search.run-record.json`. With a walk, the
 folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`,
 the request and the run record of every state, and every file any of them
-references, directly or through a referenced document, in their relative layout,
-so that every reference of the copied walk resolves inside the search folder.
+references, directly or through a referenced document, except the manifest of a
+change set that enables no change, in their relative layout, so that every other
+reference of the copied walk resolves inside the search folder.
 
 The search result references no run record, so the same two records, the same
 target, the same tolerance profile or none, the same walk folder or none, the
@@ -1156,8 +1157,9 @@ search checked against a walk copies it, see [Search result](#search-result), or
 `search/`, byte copies of the search folder in the same way: `search.result.json`,
 `search.run-record.json`, the request and the run record of every state, also of
 a state it took from the walk, and every file any of them references, directly
-or through a referenced document, in their relative layout, so that every
-reference of the copy resolves inside the folder. It further holds
+or through a referenced document, except the manifest of a change set that
+enables no change, in their relative layout, so that every other reference of the
+copy resolves inside the folder. It further holds
 `elements.json`; with an order file its byte copy `order.json`; one folder
 `run-<n>/` per subset run with its request, its copy of the manifest, its
 response, its export when it succeeded, and its run record;

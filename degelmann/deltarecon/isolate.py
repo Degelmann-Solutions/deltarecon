@@ -72,7 +72,7 @@ except the run record of the folder: by the contract such a folder is refused (`
 The output folder receives:
 
 - ``walk/`` or ``search/``: byte copies of the folder as a search copies a walk, so that every reference
-  resolves inside;
+  resolves inside but the one to the manifest of a change set that enables no change, which no reader follows;
 - ``elements.json``, the manifest of the elements, and ``order.json``, the byte copy of an order file;
 - ``run-<n>/`` per subset run, ``n`` of three digits at least: its request, a copy of the manifest, its
   response, its export when it succeeded, and its run record;

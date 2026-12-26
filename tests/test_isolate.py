@@ -41,10 +41,11 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
-                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
-                      at_a_terminal, deviates, export_coordinates, file_of_words, folder_hashes, interrupted,
-                      projection_periods, record, selected, selection_history, stored, through_main, unreadable)
+from conftest import (INTERRUPTED, NEEDS_NO_MANIFEST, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine,
+                      WalkSession, WalkStub, assert_a_path_with_a_drive_counts_as_missing,
+                      assert_each_unreadable_file_is_named, at_a_terminal, deviates, export_coordinates,
+                      file_of_words, folder_hashes, interrupted, projection_periods, record, selected,
+                      selection_history, state_0_names_a_manifest, stored, through_main, unreadable, written_under)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -733,7 +734,6 @@ def test_the_ends_are_taken_from_the_folder_and_each_set_runs_once(world):
 
 @pytest.mark.parametrize("version", ["2.0", "3.0", "3.4", "3.5", "3.6"])
 def test_a_walk_folder_written_under_an_earlier_version_is_read(world, version):
-    from conftest import written_under
     build_line(world, CAUSE)
     with written_under(version):
         folder = walked(world, "r0", "r1")
@@ -1472,13 +1472,81 @@ def test_a_rename_is_left_out_as_a_group_on_the_target_of_a_search(world, option
 
 @pytest.mark.parametrize("version", ["3.0", "3.4", "3.5", "3.6"])
 def test_a_search_folder_written_under_an_earlier_version_is_read(world, version):
-    from conftest import written_under
     build_line(world, FACTOR, MIXED, NOTE)
     with written_under(version):
         folder = searched(world, "r0", "r3", "target_only")
     assert stored(folder / "search.result.json")["contract_version"] == version
     result = run_isolate(world, folder, "r2").result
     assert result["contract_version"] == "3.7" and result["selected"] == ["r2:points.csv:1"]
+
+
+@pytest.mark.parametrize("sides, version", [(("older",), "3.7"), (("newer",), "3.7"), (("older", "newer"), "3.7"),
+                                            (("older", "newer"), "3.6"), (("older", "newer"), "3.0")])
+def test_every_reader_takes_a_folder_whose_recorded_run_names_a_manifest_and_enables_nothing(world, monkeypatch, capsys,
+                                                                                            sides, version):
+    """``request --manifest`` without ``--enable`` writes such a run. ``walk`` and ``search`` copy it without the
+    manifest, which no run needs, and so do the commands that read their folders."""
+    build_line(world, FACTOR, MIXED, NOTE)
+    monkeypatch.chdir(world)
+
+    def command(*arguments) -> None:
+        status = main([*map(str, arguments), "--repositories", str(world), "--engine", "test_isolate:ElementStub"])
+        assert status == 0, (arguments, *capsys.readouterr())
+
+    records = [world / side / "run-record.json" for side in ("older", "newer")]
+    target = ["--quantity", COUNT, "--periods", "0-1"]
+    with written_under(version):
+        for path, revision, label in zip(records, ("r0", "r3"), ("N", "N+1")):
+            folder, named = path.parent, []
+            folder.mkdir()
+            if folder.name in sides:
+                named = ["--manifest", folder / "named.json"]
+                command("elements", "--revision", "r1", "--label", label, "--output", named[1])
+            command("request", "--revision", revision, "--label", label, "--run-id", folder.name, *named, "--output",
+                    folder / "request.json")
+            command("run", folder / "request.json")
+            assert ("manifest" in stored(folder / "response.json")["changes"]) == bool(named)
+        command("walk", *records, "--output", world / "walk")
+        command("search", *records, *target, "--output", world / "search")
+    command("search", *records, *target, "--walk", world / "walk", "--output", world / "checked")
+    for kind in ("walk", "search", "checked"):
+        assert stored(world / kind / "older" / "request.json")["contract_version"] == version
+        command("isolate", world / kind, "--revision", "r2", "--output", world / f"isolate-{kind}")
+    assert sorted(world.rglob("named.json")) == sorted(world / side / "named.json" for side in sides)
+
+
+@pytest.mark.parametrize("kind", ["walk", "search"])
+def test_a_folder_need_not_hold_the_manifest_its_state_0_names(world, kind):
+    build_line(world, MIXED)
+    with state_0_names_a_manifest():
+        folder = {"walk": walked, "search": searched}[kind](world, "r0", "r1")
+    assert stored(folder / "state-00" / "request.json")["changes"] == NEEDS_NO_MANIFEST
+    assert run_isolate(world, folder, "r1").result["step"]["from_state"] == 0
+    assert stored(world / "isolate" / kind / "state-00" / "request.json")["changes"] == NEEDS_NO_MANIFEST
+    assert not list(world.rglob("named.json"))
+
+
+@pytest.mark.parametrize("kind", ["walk", "search"])
+@pytest.mark.parametrize("damage", ["missing", "another-hash"])
+def test_a_folder_holds_the_manifest_of_a_state_that_enables_a_change(world, kind, damage):
+    build_line(world, FACTOR, MIXED)
+    folder = {"walk": walked, "search": searched}[kind](world, "r0", "r2")
+    state = folder / "state-02"
+    if damage == "missing":
+        (state / "changes.json").unlink()
+        message = f"State 2 of the {kind} ran on another manifest than the one derived again."
+    else:  # the request names another hash, and the run record of the state the new hash of the request
+        request, run_record = stored(state / "request.json"), stored(state / "run-record.json")
+        request["changes"]["manifest"]["sha256"] = "0" * 64
+        (state / "request.json").write_bytes(document_bytes(request))
+        for entry in run_record["inputs"]:
+            entry["artifact"]["sha256"] = sha256_file(state / entry["artifact"]["path"])
+        (state / "run-record.json").write_bytes(document_bytes(run_record))
+        message = "The file state-02/changes.json, which state-02/request.json references, is missing or has another hash."
+    with pytest.raises(Rejection) as caught:
+        run_isolate(world, folder, "r2")
+    assert (caught.value.code, caught.value.message) == (f"{kind}_mismatch", message)
+    assert not (world / "isolate").exists()
 
 
 def test_a_contribution_from_a_later_state_of_a_search_that_holds_the_input_data(world):

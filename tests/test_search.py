@@ -29,13 +29,13 @@ from degelmann.deltarecon.search import Target, read_target, restrict, search, w
 from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
 
 from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
-                      LAPSE_TABLE, LINE, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED,
-                      STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
+                      LAPSE_TABLE, LINE, NEEDS_NO_MANIFEST, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT,
+                      STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
                       TwoStages, Unresolved, WalkStub, assert_a_path_with_a_drive_counts_as_missing,
                       assert_each_unreadable_file_is_named, at_a_terminal, build, clone_state, commit,
                       export_coordinates, folder_hashes, interrupted, newest_first, projection_periods, record,
-                      set_back, staged_records, stored, stub_request, text_digest, through_main, throwaway, unreadable,
-                      write_files, written_under)
+                      set_back, staged_records, state_0_names_a_manifest, stored, stub_request, text_digest,
+                      through_main, throwaway, unreadable, write_files, written_under)
 
 COUNT = "Anzahl Verträge"
 PROFILE = {"per_quantity": {COUNT: {"upper": {"abs_tol": 0.01, "rel_tol": 0}, "lower": {"abs_tol": 0.01, "rel_tol": 0},
@@ -331,6 +331,22 @@ def test_a_walk_folder_written_under_an_earlier_version_is_a_reference(cancel, v
                                                    {"revision": "c2", "quantity": CASH}]
     # The copy of the walk keeps its bytes and its version.
     assert (world / "search" / "walk" / "walk.result.json").read_bytes() == (walked / "walk.result.json").read_bytes()
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"])
+def test_a_walk_of_runs_that_name_a_manifest_and_enable_nothing_is_a_reference(world, version):
+    """A walk copies such a run without the manifest, which no run needs, and so does a search with the walk folder."""
+    build(world, CANCEL)
+    with written_under(version):
+        older, newer = (record(world, name, WalkStub(CANCEL), label=label, contract_version=version,
+                               changes=NEEDS_NO_MANIFEST) for name, label in (("c0", "N"), ("c4", "N+1")))
+        run_walk(world, older, newer, WalkStub(CANCEL))
+    assert run_search(world, older, newer, WalkStub(CANCEL), walk=world / "walk").searched
+    for folder in ("walk", "search", "search/walk"):
+        for name in ("older/request.json", "older/response.json", "newer/request.json", "newer/response.json"):
+            document = stored(world / folder / name)
+            assert (document["contract_version"], document["changes"]) == (version, NEEDS_NO_MANIFEST), (folder, name)
+    assert not list(world.rglob("named.json"))
 
 
 @pytest.mark.parametrize("version", ["1.0", "2.0"])
@@ -733,6 +749,41 @@ def test_a_walk_folder_with_a_state_whose_request_names_a_target_is_refused(canc
     assert out.splitlines()[0] == "search: rejected" and "diagnostic: walk_mismatch: " in out
     assert "names a target" in out
     assert engine.opened == 0 and folder_hashes(world) == before and not (world / "search").exists()
+
+
+@pytest.mark.parametrize("switches", [(), ("reuse",), ("target_only",), ("reuse", "target_only")])
+def test_a_walk_folder_need_not_hold_the_manifest_its_state_0_names(world, switches):
+    """State 0 enables no change. The search finds the contribution that starts there, and under both switches it
+    keeps the state of the walk by a target view, which holds no manifest either."""
+    build(world, ENDS)
+    older, newer = (record(world, name, WalkStub(ENDS), label=label) for name, label in (("y0", "N"), ("y4", "N+1")))
+    with state_0_names_a_manifest():
+        run_walk(world, older, newer, WalkStub(ENDS))
+    for name in ("request.json", "response.json"):
+        assert stored(world / "walk" / "state-00" / name)["changes"] == NEEDS_NO_MANIFEST
+    result = run_search(world, older, newer, WalkStub(ENDS), walk=world / "walk", quantities=[COUNT], periods="0-1",
+                        **dict.fromkeys(switches, True)).result
+    assert [(entry["from_state"], entry["revisions"]) for entry in result["contributions"]] == [(0, ["y1"])]
+    if len(switches) == 2:
+        view = world / "search" / "state-00.target"
+        assert stored(view / "response.json")["changes"] == NEEDS_NO_MANIFEST
+        assert sorted(path.name for path in view.iterdir()) == ["response.json", "results.csv"]
+    assert not list(world.rglob("named.json"))
+
+
+@pytest.mark.parametrize("named, message", [
+    ({"path": "named.json"}, "State 4 of the walk ran on another manifest than the one derived again."),
+    ({"sha256": "0" * 64}, "The file state-04/changes.json, which state-04/request.json references, is missing or has "
+                           "another hash."),
+], ids=["missing", "another-hash"])
+def test_a_walk_folder_holds_the_manifest_of_a_state_that_enables_a_change(cancel, named, message):
+    world, older, newer = cancel
+    run_walk(world, older, newer, WalkStub(CANCEL))
+    rewrite_state(world / "walk", 4, edit_request=lambda request: request["changes"]["manifest"].update(named))
+    with pytest.raises(Rejection) as caught:
+        run_search(world, older, newer, WalkStub(CANCEL), walk=world / "walk")
+    assert (caught.value.code, caught.value.message) == ("walk_mismatch", message)
+    assert not (world / "search").exists()
 
 
 @pytest.mark.parametrize("side", ["older", "newer"])

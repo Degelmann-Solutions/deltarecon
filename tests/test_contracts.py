@@ -1298,7 +1298,9 @@ def test_readme_states_the_changes_from_3_6():
                   "the optional member `without_groups` in a document of `3.6` and of `3.7`",
                   "the member `not_shown_for_stage` of a held kind in a document of `3.5`, of `3.6`, and of `3.7`",
                   "A 3.7 reader reads every document written under 3.6 as before, except one with a path that its "
-                  "operating system takes for one with a drive.", "`contract_version` only",
+                  "operating system takes for one with a drive. It also reads a walk folder and a search folder that a "
+                  "3.6 reader refuses only because of the manifest of a change set that enables no change.",
+                  "`contract_version` only",
                   "A reader of 3.6 rejects a 3.7 document with `unsupported_version`",
                   "The outcome `error`, see [run.md](run.md#error-outcome), also covers an error the engine raises "
                   "while it calculates the selected model points, other than its report that it cannot calculate one "
@@ -1390,14 +1392,21 @@ def test_readme_states_the_changes_from_3_6():
                   "3.4, 3.5, and 3.6 ended the breakdown of a table with a number such as `1e-99999999999999999999` "
                   "with an error that is no diagnostic.",
                   "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone.",
-                  "Further changes concern the manifest beside a target view, the entries of an isolation result, and "
-                  "an artifact path that names a drive.",
+                  "Further changes concern the manifest beside a target view, the manifest of a change set that "
+                  "enables no change, the entries of an isolation result, and an artifact path that names a drive.",
                   "The manifest beside a [target view](localise.md#target-only-inner-states) is a copy of the one "
                   "beside the response of the state, so it has the hash that the view names. Up to 3.6 `localise.md` "
                   "spoke of a copy of `changes.json`, and the tool wrote the manifest that the search derives. Beside "
                   "the view of a state taken from a walk folder of an earlier version it had another hash than the "
                   "view names, since the two manifests differ in `contract_version`. No other file of a search folder "
                   "changes. An isolation copied the right manifest before.",
+                  "A reader of a [walk folder](localise.md#reader-rules-of-a-walk-folder) or of a [search "
+                  "folder](localise.md#reader-rules-of-a-search-folder) does not ask for the manifest of a change set "
+                  "that enables no change, also in a folder of an earlier version. Such a set needs no manifest, but a "
+                  "recorded run may name one, and a walk and a search copy the run without it. Up to 3.6 the rules "
+                  "named no exception, and the tool refused such a folder with `walk_mismatch` or `search_mismatch`, "
+                  "although it had written the folder itself. The manifest of a change set that enables a change is "
+                  "asked for as before. A target view holds a manifest only when its change set enables a change.",
                   "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
@@ -1948,13 +1957,49 @@ def test_the_pack_states_which_manifest_stands_beside_a_target_view():
     response: the section of the switch and the compatibility of versions name this manifest."""
     localise, readme = (PACK / "localise.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
     switch = " ".join(localise.split("\n### Target-only inner states\n")[1].split("\n### ")[0].split())
-    assert ("with `response.json`, `results.csv`, and, when the change set names a manifest, a copy of that manifest, "
+    assert ("with `response.json`, `results.csv`, and, when the change set enables a change, a copy of its manifest, "
             "the one that stands beside the response of the state. The manifest of a state taken from a walk folder of "
             "an earlier version carries that version; the view repeats its hash, so it is this manifest that stands "
             "beside the view, and not the `changes.json` that the search writes at the root of its folder.") in switch
     compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.6")[0].split())
     assert "The manifest beside a view is a copy of the one that response names and keeps its version as well." in (
         compatibility)
+
+
+def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
+    """Such a set needs no manifest and may name one: the reader rules of a walk folder and of a search folder, and
+    what a search copies of a walk and an isolation of a search, leave this one out."""
+    localise = (PACK / "localise.md").read_text("utf-8")
+
+    def section(heading: str) -> str:
+        return " ".join(localise.split(f"\n{heading}\n")[1].split("\n#")[0].split())
+
+    assert ("- Every artifact the walk result and the documents it references list exists with its hash, except the "
+            "manifest of a change set that enables no change. - ") in section("### Reader rules of a walk folder")
+    assert ("- Every artifact the search result, its run record, and the request and the run record of every state list "
+            "exists with its hash, also through a referenced document, except the manifest of a change set that enables "
+            "no change. - ") in section("### Reader rules of a search folder")
+    assert ("With a walk, the folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`, the "
+            "request and the run record of every state, and every file any of them references, directly or through a "
+            "referenced document, except the manifest of a change set that enables no change, in their relative layout, "
+            "so that every other reference of the copied walk resolves inside the search folder.") in (
+                section("## Search result"))
+    assert ("the request and the run record of every state, also of a state it took from the walk, and every file any of "
+            "them references, directly or through a referenced document, except the manifest of a change set that "
+            "enables no change, in their relative layout, so that every other reference of the copy resolves inside the "
+            "folder.") in section("## Run record of an isolation")
+    row = (PACK / "README.md").read_text("utf-8").split("| `search_mismatch` |")[1].split("\n")[0]
+    assert ("fails the reader rules of a search folder or the environment rule: an artifact they ask for missing or "
+            "altered, ") in row
+    # The facts the exception rests on: the rule on the empty set, and a schema that lets it name a manifest.
+    assert "\nThe empty set is always valid and needs no manifest.\n" in (PACK / "changes.md").read_text("utf-8")
+    named = {"path": "named.json", "sha256": "0" * 64}
+    for folder in ("v1", "v2", "v3"):
+        common = json.loads((ROOT / "contracts" / folder / "schemas" / "common.schema.json").read_text("utf-8"))
+        change_set = Draft202012Validator({"$defs": common["$defs"], "$ref": "#/$defs/change_set"})
+        assert [change_set.is_valid(changes) for changes in (
+            {"enabled": []}, {"enabled": [], "manifest": named}, {"enabled": ["r1"], "manifest": named},
+            {"enabled": ["r1"]})] == [True, True, True, False], folder
 
 
 def test_the_pack_states_that_a_path_with_a_drive_counts_as_the_path_of_a_missing_file():

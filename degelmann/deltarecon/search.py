@@ -340,8 +340,8 @@ class _Search(States):
 def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target: Target) -> tuple[Path, CheckedRun]:
     """The target view of a full run, written into the new folder ``folder``: its response and export restricted
     to the target, as a target-only run of the same state returns them, in the periods of the time basis, and
-    beside them, when its change set names a manifest, a copy of the one that stands beside ``response_path``, the
-    response of the run: the view repeats the change set, and so the hash of that manifest. A point without a
+    beside them, when its change set enables a change, a copy of the manifest that stands beside ``response_path``,
+    the response of the run: the view repeats the change set, and so the hash of that manifest. A point without a
     period in its target window is left out. The view has no run record. Return the path of its response and its
     checked values."""
     response, values = run.response, run.values
@@ -358,7 +358,7 @@ def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target
         ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
         rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
     folder.mkdir()
-    if "manifest" in response["changes"]:
+    if response["changes"]["enabled"]:
         stored, copy = (artifact_path(base, response["changes"]["manifest"]) for base in (response_path.parent, folder))
         copy.parent.mkdir(parents=True, exist_ok=True)
         write_new(copy, read_bytes(stored))
@@ -541,7 +541,7 @@ class SearchFolder:
     folder: Path
     result: dict = field(repr=False)
     record: dict = field(repr=False)
-    files: list[str] = field(repr=False)  # every file the search documents reference, transitively, by relative path
+    files: list[str] = field(repr=False)  # the search documents and what they reference, see :func:`closure`
     target: Target
 
     @property

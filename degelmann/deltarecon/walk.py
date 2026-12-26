@@ -51,7 +51,7 @@ The checks before the first run, the folder setup, the run of a state, the check
 ends, and the comparisons kept are shared with the search of ``degelmann/deltarecon/search.py``
 (:func:`prepare`, :class:`States`), as is the reader of a walk folder
 (:func:`read_walk_folder`), which applies the reader rules of a walk folder. The environment rule
-(:func:`same_environment`) and the copy of everything a folder references (:func:`closure`) also serve the
+(:func:`same_environment`) and the list of the files a copy of a folder holds (:func:`closure`) also serve the
 reader of a search folder of ``degelmann/deltarecon/search.py``, which an isolation applies.
 """
 from __future__ import annotations
@@ -691,7 +691,7 @@ class WalkFolder:
     folder: Path
     result: dict = field(repr=False)
     record: dict = field(repr=False)
-    files: list[str] = field(repr=False)  # every file the walk documents reference, transitively, by relative path
+    files: list[str] = field(repr=False)  # the walk documents and what they reference, see :func:`closure`
 
 
 def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
@@ -699,13 +699,15 @@ def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
 
 
 def _artifact_nodes(node, found: list[dict]) -> list[dict]:
-    """Every artifact reference of a document outside the release identities: an object with
-    exactly ``path`` and ``sha256``. A release reference is opaque and is not followed."""
+    """Every artifact reference of a document that a reader of a folder follows: an object with exactly
+    ``path`` and ``sha256``. A release reference is opaque and is not followed. Neither is the manifest of a
+    change set that enables no change, which a request may name and its response then repeats: a run does not
+    read it, and the copy of a recorded run does not hold it."""
     if isinstance(node, dict):
         if set(node) == {"path", "sha256"}:
             found.append(node)
         for key, value in node.items():
-            if key not in ("release", "releases"):
+            if key not in ("release", "releases") and not (key == "manifest" and node.get("enabled") == []):
                 _artifact_nodes(value, found)
     elif isinstance(node, list):
         for value in node:
@@ -715,7 +717,8 @@ def _artifact_nodes(node, found: list[dict]) -> list[dict]:
 
 def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk") -> list[str]:
     """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
+    referenced document, each existing below ``folder`` with its hash; the manifest of a change set that
+    enables no change is not asked for (:func:`_artifact_nodes`). By relative path. A file that is
     missing, outside the folder, as every path that names a drive, or of another hash, and a ``.json`` file
     that is not readable as a document, are refused with ``code``; ``procedure`` names the folder in the
     message."""
@@ -881,7 +884,7 @@ def same_environment(folder: Path, states: list[dict], prepared: Prepared, code:
                 or state_record.get("releases") != [release]):
             raise _mismatch(f"State {k} of the {procedure} ran on another request or another engine than the "
                             "present engine would run.", code)
-        if "manifest" in changes:  # the enabled revisions are those of the manifest derived again
+        if enabled:  # they are revisions of the manifest derived again
             state_manifest = artifact_file(response_path.parent, changes["manifest"])
             if state_manifest is None or not same_manifest(state_manifest, prepared.manifest):
                 raise _mismatch(f"State {k} of the {procedure} ran on another manifest than the one derived again.",

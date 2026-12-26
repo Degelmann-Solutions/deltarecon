@@ -212,7 +212,8 @@ elements of several revisions, as long as each element of the selection fits,
 and it gives a run whose calculation breaks off with an error the outcome
 `error`. It also settles open rules of the model point tables and of the
 breakdown. Further changes concern the manifest beside a target view, the
-entries of an isolation result, and an artifact path that names a drive.
+manifest of a change set that enables no change, the entries of an isolation
+result, and an artifact path that names a drive.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -356,6 +357,15 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   taken from a walk folder of an earlier version it had another hash than the view
   names, since the two manifests differ in `contract_version`. No other file of a
   search folder changes. An isolation copied the right manifest before.
+- A reader of a [walk folder](localise.md#reader-rules-of-a-walk-folder) or of a
+  [search folder](localise.md#reader-rules-of-a-search-folder) does not ask for
+  the manifest of a change set that enables no change, also in a folder of an
+  earlier version. Such a set needs no manifest, but a recorded run may name one,
+  and a walk and a search copy the run without it. Up to 3.6 the rules named no
+  exception, and the tool refused such a folder with `walk_mismatch` or
+  `search_mismatch`, although it had written the folder itself. The manifest of a
+  change set that enables a change is asked for as before. A target view holds a
+  manifest only when its change set enables a change.
 - The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
   with an entry of `without` or of `without_groups` whose `reproduces` is `true`:
   the selected set would still reproduce without that element or without that
@@ -390,13 +400,15 @@ The schemas:
   `3.6`, and of `3.7`.
 
 A 3.7 reader reads every document written under 3.6 as before, except one with a
-path that its operating system takes for one with a drive. The replay of a run
-recorded under 3.6 with the outcome `error` writes its repeated response under
-3.7; for the run to be reproduced the two responses may differ in
-`contract_version` only. The examples of this pack keep the version they carry,
-`3.0`, `3.5`, or `3.6`, and stay valid; the new ones carry `3.7`. A reader of
-3.6 rejects a 3.7 document with `unsupported_version`, since a reader accepts
-exactly the versions it implements.
+path that its operating system takes for one with a drive. It also reads a walk
+folder and a search folder that a 3.6 reader refuses only because of the
+manifest of a change set that enables no change. The replay of a run recorded
+under 3.6 with the outcome `error` writes its repeated response under 3.7; for
+the run to be reproduced the two responses may differ in `contract_version`
+only. The examples of this pack keep the version they carry, `3.0`, `3.5`, or
+`3.6`, and stay valid; the new ones carry `3.7`. A reader of 3.6 rejects a 3.7
+document with `unsupported_version`, since a reader accepts exactly the versions
+it implements.
 
 ### Changes from 3.5
 
@@ -1386,7 +1398,7 @@ of the first broken rule in that order.
 | `several_revisions` | An isolation is asked for a revision whose step or contribution carries more than one revision. Nothing runs. |
 | `no_deviation` | An isolation is asked for a revision whose step contributes to no quantity: the state before the revision already reproduces it. Nothing runs. |
 | `invalid_order` | An isolation is given an order file that names an id that is no element of its revision, or one id twice, in one group or in two. Nothing runs. |
-| `search_mismatch` | An isolation reads a search folder that fails the reader rules of a search folder or the environment rule: an artifact missing or altered, a state that does not name its revision, run id, or folder, a contribution that does not lead from a state that succeeded to a later one, a state that ran on another request, engine, or target than the isolation would use, or a search of other records, another manifest, tolerance profile, or held kinds. Nothing runs. |
+| `search_mismatch` | An isolation reads a search folder that fails the reader rules of a search folder or the environment rule: an artifact they ask for missing or altered, a state that does not name its revision, run id, or folder, a contribution that does not lead from a state that succeeded to a later one, a state that ran on another request, engine, or target than the isolation would use, or a search of other records, another manifest, tolerance profile, or held kinds. Nothing runs. |
 
 A walk and a search report what they find in their result, not as a diagnostic:
 the findings `state_zero_not_reproduced`, `state_n_not_reproduced`,

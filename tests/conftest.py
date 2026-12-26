@@ -49,7 +49,8 @@ from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN
 from degelmann.deltarecon.interruption import noted
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, DomainReference, StageDeclaration, UsageError
 from degelmann.deltarecon.regression import read_regression_input, regression
-from degelmann.deltarecon.run import History, ModelPointFailure, Revision, from_worker_outcome, run_request, worker_outcome
+from degelmann.deltarecon.run import (History, ModelPointFailure, Revision, from_worker_outcome, run_request,
+                                      run_request_document, worker_outcome)
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORIES = ROOT / "repositories"
@@ -1656,6 +1657,22 @@ def record(world: Path, name: str, engine=None, folder: str | None = None, furth
     result = run_request(path, engine or WalkStub(), repositories=world)
     assert result.outcome == "succeeded", result.response
     return result.record_path
+
+
+# A change set that enables nothing and names a manifest, as ``request --manifest`` writes it without ``--enable``.
+NEEDS_NO_MANIFEST = {"enabled": [], "manifest": {"path": "named.json", "sha256": "0" * 64}}
+
+
+@contextmanager
+def state_0_names_a_manifest():
+    """A walk and a search name a manifest in the request of state 0 while the block runs, as another writer may, and do
+    not store it."""
+    def document(stage, run_id, release, changes, *further):
+        return run_request_document(stage, run_id, release, changes if changes["enabled"] else NEEDS_NO_MANIFEST,
+                                    *further)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("degelmann.deltarecon.walk.run_request_document", document)
+        yield
 
 
 # --- selections of elements of several revisions, worked out by hand ---
