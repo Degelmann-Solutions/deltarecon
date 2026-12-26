@@ -1436,7 +1436,14 @@ def test_readme_states_the_changes_from_3_6():
                   "`remainder` names. [Artifact references and byte hashes](#artifact-references-and-byte-hashes) now "
                   "names this exception and that of the manifest, and tells which members hold such references, also "
                   "in a realisation of a type that an engine declares. There the tool of 3.6 passed over `release` and "
-                  "`releases` as well, and it asked for every file that a `remainder` names.",
+                  "`releases` as well, and it asked for every file that a `remainder` names. - The rule on the "
+                  "artifacts of a [walk folder](localise.md#reader-rules-of-a-walk-folder) now also covers those that "
+                  "the run record of the walk and the request and the run record of every state list, directly or "
+                  "through a referenced document, as the rule of a search folder does. Up to 3.6 it covered only those "
+                  "of the walk result and of the documents it references, so no rule of the list asked for the "
+                  "request, the response, or the export of the two recorded runs, for the hash of a state's request, "
+                  "or for the manifest of a rejected state. The tool has asked for all of this since 1.0, so nothing "
+                  "that it reads or refuses changes. - ",
                   "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
@@ -2020,12 +2027,11 @@ def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
     exceptions = ("except the manifest of a change set that enables no change. No rule of this list asks for a file "
                   "because such a manifest references it, directly or through a referenced document, or because a "
                   "release reference names it, be it in a release identity or in `remainder`")
-    assert ("- Every artifact the walk result and the documents it references list exists with its hash, "
-            + exceptions + "; [README.md](README.md#artifact-references-and-byte-hashes) tells which release "
-            "references these are. - ") in section("### Reader rules of a walk folder")
-    assert ("- Every artifact the search result, its run record, and the request and the run record of every state list "
-            "exists with its hash, also through a referenced document, "
-            + exceptions + ". - ") in section("### Reader rules of a search folder")
+    for procedure, end in (("walk", "; [README.md](README.md#artifact-references-and-byte-hashes) tells which release "
+                            "references these are. - "), ("search", ". - ")):
+        assert (f"- Every artifact the {procedure} result, its run record, and the request and the run record of every "
+                "state list exists with its hash, also through a referenced document, "
+                + exceptions + end) in section(f"### Reader rules of a {procedure} folder")
     assert ("With a walk, the folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`, the "
             "request and the run record of every state, and every file any of them references, directly or through a "
             "referenced document, in their relative layout, so that every reference of the copied walk resolves inside "

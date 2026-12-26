@@ -987,6 +987,41 @@ def test_a_walk_folder_holds_the_manifest_of_a_state_that_enables_a_change(cance
     assert not (world / "search").exists()
 
 
+@pytest.mark.parametrize("damage", ["missing", "altered"])
+def test_a_search_asks_for_every_file_that_the_rule_on_the_artifacts_of_a_walk_folder_names_and_for_no_other(
+        cancel, damage):
+    """The rule names what the walk result, its run record, and the request and the run record of every state list, also
+    through a referenced document, and so the files of the two recorded runs. The search reads these documents as well;
+    none of them states the hash of the run record of the walk or of a state, so an altered one that still says the
+    same is taken."""
+    world, older, newer = cancel
+    run_walk(world, older, newer, WalkStub(CANCEL))
+    folder = world / "walk"
+    documents = {folder / "walk.result.json", folder / "walk.run-record.json",
+                 *folder.glob("state-*/request.json"), *folder.glob("state-*/run-record.json")}
+    named, pending = set(), list(documents)
+    while pending:
+        path = pending.pop()
+        if path.suffix == ".json":
+            found = {path.parent / reference["path"] for reference in references(stored(path))}
+            pending += found - named
+            named |= found
+    assert named >= {folder / side / name for side in ("older", "newer")
+                     for name in ("request.json", "response.json", "results.csv")}
+    refused = set()
+    for path in [path for path in folder.rglob("*") if path.is_file()]:
+        content = path.read_bytes()
+        path.unlink() if damage == "missing" else path.write_bytes(content + b"\n")
+        try:
+            run_search(world, older, newer, WalkStub(CANCEL), walk=folder)
+            shutil.rmtree(world / "search")
+        except Rejection as rejection:
+            assert rejection.code == "walk_mismatch", rejection.message
+            refused.add(path)
+        path.write_bytes(content)
+    assert refused == (named | documents if damage == "missing" else named)
+
+
 @pytest.mark.parametrize("side", ["older", "newer"])
 def test_the_record_of_a_target_only_run_is_refused_and_nothing_runs(world, monkeypatch, capsys, side):
     build(world, CANCEL)

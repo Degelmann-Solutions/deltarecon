@@ -388,6 +388,15 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   hold such references, also in a realisation of a type that an engine declares.
   There the tool of 3.6 passed over `release` and `releases` as well, and it
   asked for every file that a `remainder` names.
+- The rule on the artifacts of a
+  [walk folder](localise.md#reader-rules-of-a-walk-folder) now also covers those
+  that the run record of the walk and the request and the run record of every
+  state list, directly or through a referenced document, as the rule of a search
+  folder does. Up to 3.6 it covered only those of the walk result and of the
+  documents it references, so no rule of the list asked for the request, the
+  response, or the export of the two recorded runs, for the hash of a state's
+  request, or for the manifest of a rejected state. The tool has asked for all
+  of this since 1.0, so nothing that it reads or refuses changes.
 - The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
   with an entry of `without` or of `without_groups` whose `reproduces` is `true`:
   the selected set would still reproduce without that element or without that

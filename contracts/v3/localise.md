@@ -564,11 +564,12 @@ folder applies these rules; a folder that breaks one is no reference:
 - `states` holds the numbers 0 to n, each once, in order, where n is the number
   of changes of the manifest. State k names revision k of the manifest and the
   run id `<walk_id>-state-<k>`, and `walk_id` is that of the two records.
-- Every artifact the walk result and the documents it references list exists
-  with its hash, except the manifest of a change set that enables no change. No
-  rule of this list asks for a file because such a manifest references it,
-  directly or through a referenced document, or because a release reference
-  names it, be it in a release identity or in `remainder`;
+- Every artifact the walk result, its run record, and the request and the run
+  record of every state list exists with its hash, also through a referenced
+  document, except the manifest of a change set that enables no change. No rule
+  of this list asks for a file because such a manifest references it, directly
+  or through a referenced document, or because a release reference names it, be
+  it in a release identity or in `remainder`;
   [README.md](README.md#artifact-references-and-byte-hashes) tells which release
   references these are.
 - The steps lead from each state that succeeded to the next one that succeeded
