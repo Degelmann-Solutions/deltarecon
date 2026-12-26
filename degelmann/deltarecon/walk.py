@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 from collections.abc import Iterator, Mapping, Set
 from contextlib import contextmanager, suppress
@@ -727,13 +728,15 @@ def _artifact_nodes(node) -> Iterator[tuple[dict, bool]]:
 
 def _referenced(folder: Path, relative: str, reference: dict, code: str, procedure: str) -> str:
     """The file that ``reference`` in the file ``relative`` of a walk or a search folder names, which exists below
-    ``folder`` with its hash. By relative path."""
+    ``folder`` with its hash. By relative path, as the reference names it: a link keeps its own name, and the file it
+    leads to has to lie below ``folder`` as well."""
     try:
-        target = artifact_path((folder / relative).parent, reference).resolve()
-        inner = target.relative_to(folder).as_posix()
-    except (Rejection, ValueError):  # a path that names a drive, or one that leads out of the folder
+        path = Path(os.path.normpath(artifact_path((folder / relative).parent, reference)))
+        inner = path.relative_to(folder).as_posix()
+        path.resolve().relative_to(folder)
+    except (Rejection, ValueError):  # a path that names a drive, or one that leads out of the folder, also by a link
         raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.", code) from None
-    if not is_file(target) or sha256_file(target) != reference["sha256"]:
+    if not is_file(path) or sha256_file(path) != reference["sha256"]:
         raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.", code)
     return inner
 
@@ -742,9 +745,10 @@ def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", proced
             whole: bool = False) -> list[str]:
     """The files ``starts`` name and every file their documents reference outside the release references of a
     release identity or of a remainder, directly or through a referenced document, each existing below
-    ``folder`` with its hash. By relative path. A file that is missing, outside the folder, as every path that
-    names a drive, or of another hash, and a ``.json`` file that is not readable as a document, are refused
-    with ``code``; ``procedure`` names the folder in the message.
+    ``folder`` with its hash. By relative path, as its reference names it, so that a copy holds it where the
+    reference leads, also when it is a link in ``folder`` (:func:`_referenced`). A file that is missing, outside
+    the folder, as every path that names a drive, or of another hash, and a ``.json`` file that is not readable
+    as a document, are refused with ``code``; ``procedure`` names the folder in the message.
 
     The manifest of a change set that enables no change is not asked for (:func:`_artifact_nodes`). Where ``folder``
     holds it and every file it references in turn, each with its hash, they are among the files, and so in every copy

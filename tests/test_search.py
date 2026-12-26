@@ -894,6 +894,15 @@ def test_a_manifest_no_reader_asks_for_is_passed_over_with_all_it_holds_when_it_
     assert closure(tmp_path, ["compare.result.json"]) == ["beside.txt", "compare.result.json"]
 
 
+def test_the_files_of_a_folder_name_a_file_once_also_when_a_reference_takes_a_detour(tmp_path):
+    """The schemas admit no path with ``..``, but a comparison in a folder is read for its references alone, without a
+    check of its schema."""
+    (tmp_path / "beside.txt").write_bytes(b"")
+    (tmp_path / "compare.result.json").write_bytes(b'{"straight": ' + with_a_reference("beside.txt") + b', "detour": '
+                                                   + with_a_reference("state-01/../beside.txt") + b"}")
+    assert closure(tmp_path, ["compare.result.json"]) == ["beside.txt", "compare.result.json"]
+
+
 @pytest.mark.parametrize("member, holds", [
     ("release", lambda basis, own: {"label": "N", "references": [basis, own]}),
     ("releases", lambda basis, own: [{"label": "N", "references": [basis]}, {"label": "N+1", "references": [own]}]),

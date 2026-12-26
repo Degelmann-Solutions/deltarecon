@@ -372,10 +372,7 @@ def assert_isolation_folder_valid(folder: Path) -> dict:
     assert record["releases"] == [stored(folder / procedure / entry["artifact"]["path"])["releases"][0]
                                   for role in ("older_record", "newer_record")
                                   for entry in copied["inputs"] if entry["role"] == role]
-    for path in folder.rglob("*.json"):
-        for reference in references(stored(path)):
-            target = path.parent / reference["path"]
-            assert target.is_file() and sha256_file(target) == reference["sha256"], (path, reference["path"])
+    assert_references_resolve(folder)
     assert not schema_errors(stored(folder / "elements.json"), CHANGES_SCHEMA)
     order = [change["id"] for change in stored(folder / "elements.json")["changes"]]
     for entry in result["runs"]:
@@ -407,6 +404,14 @@ def references(node, found=None) -> list[dict]:
         for value in node:
             references(value, found)
     return found
+
+
+def assert_references_resolve(folder: Path) -> None:
+    """Every such reference of every document below ``folder`` leads to its file."""
+    for path in folder.rglob("*.json"):
+        for reference in references(stored(path)):
+            target = path.parent / reference["path"]
+            assert target.is_file() and sha256_file(target) == reference["sha256"], (path, reference["path"])
 
 
 # --- one cause among hunks ------------------------------------------------------------------
@@ -1605,6 +1610,66 @@ def test_a_copy_holds_the_file_that_a_change_of_a_type_of_the_engine_s_own_names
     for copy in ("search", "isolate"):
         older = world / copy / "walk" / "older"
         assert {name: (older / name).read_bytes() for name in files if (older / name).exists()} == files
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symbolic link needs a privilege on Windows")
+@pytest.mark.parametrize("linked, leads_to", [
+    ("state-01/changes.json", "changes.json"), ("state-00/changes.json", "changes.json"),
+    ("older/results.csv", "state-00/results.csv"), ("state-01/response.json", "store/response.json"),
+    ("state-02", "store/state-02")])
+def test_every_reader_takes_a_walk_folder_in_which_a_link_stands_for_a_file(world, linked, leads_to):
+    """A tool that removes duplicates leaves a link to an equal file, one that moves files into a store a link to a file
+    or a folder there. State 0 names the manifest as well, although it enables no change. Every copy holds each file, no
+    link, where the references of its documents lead."""
+    from degelmann.deltarecon.search import search
+    build_line(world, FACTOR, MIXED)
+    records = [record(world, name, ElementStub()) for name in ("r0", "r2")]
+    named = walk(*records, world / "first", ElementStub(), repositories=world).result["manifest"]
+    folder = world / "walk"
+    with state_0_names_a_manifest({"enabled": [], "manifest": named}):
+        walk(*records, folder, ElementStub(), repositories=world)
+    shutil.copyfile(folder / "changes.json", folder / "state-00" / "changes.json")
+    link, target = folder / linked, folder / leads_to
+    if target.exists():
+        assert link.read_bytes() == target.read_bytes()
+        link.unlink()
+    else:
+        target.parent.mkdir()
+        link.rename(target)
+    link.symlink_to(os.path.relpath(target, link.parent))
+
+    both = {"reuse": True, "target_only": True, "quantities": [COUNT, CASH], "periods": "0-1"}
+    for name, options in (("checked", {}), ("reused", {"reuse": True}), ("both", both)):
+        assert search(*records, world / name, ElementStub(), repositories=world, walk=folder, **options).searched
+        assert_references_resolve(world / name)
+    for name in ("walk", "checked", "reused", "both"):
+        assert run_isolate(world, world / name, "r2", f"isolate-{name}").result["selected"]
+        assert_isolation_folder_valid(world / f"isolate-{name}")
+    assert {path.parent.name: sha256_file(path) for path in (world / "both").glob("*.target/changes.json")} == {
+        f"state-0{k}.target": named["sha256"] for k in range(3)}
+    assert [path for path in world.rglob("*") if path.is_symlink()] == [link]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symbolic link needs a privilege on Windows")
+@pytest.mark.parametrize("kind, command", [("walk", "search"), ("walk", "isolate"), ("search", "isolate")])
+def test_a_folder_with_a_link_that_leads_out_of_it_is_refused(world, kind, command):
+    """The link leads to an equal file beside the folder."""
+    from degelmann.deltarecon.search import search
+    build_line(world, FACTOR, MIXED)
+    folder = {"walk": walked, "search": searched}[kind](world, "r0", "r2")
+    manifest = folder / "state-01" / "changes.json"
+    manifest.rename(world / "changes.json")
+    manifest.symlink_to("../../changes.json")
+    assert sha256_file(manifest) == sha256_file(folder / "changes.json")
+    with pytest.raises(Rejection) as caught:
+        if command == "isolate":
+            run_isolate(world, folder, "r2", "refused")
+        else:
+            search(*(world / f"run-{name}" / "run-record.json" for name in ("r0", "r2")), world / "refused",
+                   ElementStub(), repositories=world, walk=folder)
+    assert (caught.value.code, caught.value.message) == (
+        f"{kind}_mismatch", f"The file state-01/request.json references a file outside the {kind} folder.")
+    assert not (world / "refused").exists()
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])
