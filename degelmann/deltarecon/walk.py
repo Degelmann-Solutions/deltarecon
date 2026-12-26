@@ -729,7 +729,8 @@ def _artifact_nodes(node) -> Iterator[tuple[dict, bool]]:
 def _referenced(folder: Path, relative: str, reference: dict, code: str, procedure: str) -> str:
     """The file that ``reference`` in the file ``relative`` of a walk or a search folder names, which exists below
     ``folder`` with its hash. By relative path, as the reference names it: a link keeps its own name, and the file it
-    leads to has to lie below ``folder`` as well."""
+    leads to has to lie below ``folder`` as well. The reference is followed from the name of the file that holds it,
+    also when that file is a link, and not from the place its link leads to."""
     try:
         path = Path(os.path.normpath(artifact_path((folder / relative).parent, reference)))
         inner = path.relative_to(folder).as_posix()
@@ -744,11 +745,13 @@ def _referenced(folder: Path, relative: str, reference: dict, code: str, procedu
 def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk",
             whole: bool = False) -> list[str]:
     """The files ``starts`` name and every file their documents reference outside the release references of a
-    release identity or of a remainder, directly or through a referenced document, each existing below
-    ``folder`` with its hash. By relative path, as its reference names it, so that a copy holds it where the
-    reference leads, also when it is a link in ``folder`` (:func:`_referenced`). A file that is missing, outside
-    the folder, as every path that names a drive, or of another hash, and a ``.json`` file that is not readable
-    as a document, are refused with ``code``; ``procedure`` names the folder in the message.
+    release identity or of a remainder, directly or through a referenced document, each referenced one existing
+    below ``folder`` with its hash. By relative path, as its reference names it, so that a copy holds it where the
+    reference leads, also when it is a link in ``folder`` (:func:`_referenced`). The files of ``starts`` are taken by
+    their name: none of these documents states the hash of the run record of a walk, a search, or a state, and such a
+    record may be a link that leads out of ``folder``. A file that is missing, a referenced one outside the folder,
+    as every path that names a drive, or of another hash, and a ``.json`` file that is not readable as a document,
+    are refused with ``code``; ``procedure`` names the folder in the message.
 
     The manifest of a change set that enables no change is not asked for (:func:`_artifact_nodes`). Where ``folder``
     holds it and every file it references in turn, each with its hash, they are among the files, and so in every copy

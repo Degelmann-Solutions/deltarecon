@@ -1675,6 +1675,29 @@ def test_a_folder_with_a_link_that_leads_out_of_it_is_refused(world, kind, comma
     assert not (world / "refused").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a symbolic link needs a privilege on Windows")
+def test_a_path_that_leaves_a_walk_folder_and_comes_back_through_a_link_is_refused(world):
+    """A comparison is read for its references alone, without a check of its schema, so its path may hold ``..``. Under
+    this path a copy of the walk folder would put the file beside the output folder."""
+    from degelmann.deltarecon.search import search
+    build_line(world, FACTOR, MIXED)
+    folder = walked(world, "r0", "r2", "there/walk")
+    (world / "back").symlink_to("there/walk")
+    for name in ("step-01.compare.result.json", "walk.result.json", "walk.run-record.json"):  # the later ones name it
+        document = stored(folder / name)
+        for reference in references(document):
+            if name == "step-01.compare.result.json":
+                reference["path"] = f"../../back/{reference['path']}"
+            reference["sha256"] = sha256_file(folder / reference["path"])
+        (folder / name).write_bytes(document_bytes(document))
+    with pytest.raises(Rejection) as caught:
+        search(*(world / f"run-{name}" / "run-record.json" for name in ("r0", "r2")), world / "output" / "search",
+               ElementStub(), repositories=world, walk=folder)
+    assert (caught.value.code, caught.value.message) == (
+        "walk_mismatch", "The file step-01.compare.result.json references a file outside the walk folder.")
+    assert not (world / "output").exists()
+
+
 @pytest.mark.parametrize("kind", ["walk", "search"])
 @pytest.mark.parametrize("damage", ["missing", "another-hash"])
 def test_a_folder_holds_the_manifest_of_a_state_that_enables_a_change(world, kind, damage):
