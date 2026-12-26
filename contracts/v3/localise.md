@@ -535,9 +535,11 @@ any other.
   periods of the time basis, and the rows of those windows; a point whose window
   is empty is left out. It is written once per state, into the folder
   `<state>.target/` at the root of the search folder, for example
-  `state-00.target/`, with `response.json`, `results.csv`, and, when the change
-  set enables a change, a copy of its manifest, the one that stands beside the
-  response of the state. The manifest of a state taken from a walk folder of an
+  `state-00.target/`, with `response.json`, `results.csv`, and a copy of the
+  manifest its change set names, the one that stands beside the response of the
+  state. A change set that enables no change needs no manifest; when it names one,
+  the view holds a copy only where that manifest stands beside the response of
+  the state with its hash. The manifest of a state taken from a walk folder of an
   earlier version carries that version; the view repeats its hash, so it is this
   manifest that stands beside the view, and not the `changes.json` that the
   search writes at the root of its folder. A view is derived and is no
@@ -704,9 +706,12 @@ folder `state-<k>/` per state run, and none for a reused state; under
 the walk; `search.result.json` and `search.run-record.json`. With a walk, the
 folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`,
 the request and the run record of every state, and every file any of them
-references, directly or through a referenced document, except the manifest of a
-change set that enables no change, in their relative layout, so that every other
-reference of the copied walk resolves inside the search folder.
+references, directly or through a referenced document, in their relative layout,
+so that every reference of the copied walk resolves inside the search folder.
+The one exception is the manifest of a change set that enables no change, which
+a walk folder need not hold: it is copied with every file it references in turn
+where the walk folder holds them all, each with its hash, and is left out
+otherwise.
 
 The search result references no run record, so the same two records, the same
 target, the same tolerance profile or none, the same walk folder or none, the
@@ -1157,9 +1162,9 @@ search checked against a walk copies it, see [Search result](#search-result), or
 `search/`, byte copies of the search folder in the same way: `search.result.json`,
 `search.run-record.json`, the request and the run record of every state, also of
 a state it took from the walk, and every file any of them references, directly
-or through a referenced document, except the manifest of a change set that
-enables no change, in their relative layout, so that every other reference of the
-copy resolves inside the folder. It further holds
+or through a referenced document, in their relative layout, so that every
+reference of the copy resolves inside the folder, with the same exception for the
+manifest of a change set that enables no change. It further holds
 `elements.json`; with an order file its byte copy `order.json`; one folder
 `run-<n>/` per subset run with its request, its copy of the manifest, its
 response, its export when it succeeded, and its run record;

@@ -41,11 +41,12 @@ from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, Revisi
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, NEEDS_NO_MANIFEST, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine,
-                      WalkSession, WalkStub, assert_a_path_with_a_drive_counts_as_missing,
-                      assert_each_unreadable_file_is_named, at_a_terminal, deviates, export_coordinates,
-                      file_of_words, folder_hashes, interrupted, projection_periods, record, selected,
-                      selection_history, state_0_names_a_manifest, stored, through_main, unreadable, written_under)
+from conftest import (INTERRUPTED, MANIFEST_DAMAGES, NEEDS_NO_AUTHORED_MANIFEST, NEEDS_NO_MANIFEST, PARAMS, POINTS,
+                      POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
+                      at_a_terminal, authored_manifests, deviates, export_coordinates, file_of_words, folder_hashes,
+                      interrupted, projection_periods, put_authored_manifest, record, selected, selection_history,
+                      state_0_names_a_manifest, stored, through_main, unreadable, written_under)
 
 CASH = "Netto-Cashflow"
 COUNT = "Anzahl Verträge"
@@ -1524,6 +1525,33 @@ def test_a_folder_need_not_hold_the_manifest_its_state_0_names(world, kind):
     assert run_isolate(world, folder, "r1").result["step"]["from_state"] == 0
     assert stored(world / "isolate" / kind / "state-00" / "request.json")["changes"] == NEEDS_NO_MANIFEST
     assert not list(world.rglob("named.json"))
+
+
+@pytest.mark.parametrize("damage", [None, *MANIFEST_DAMAGES])
+@pytest.mark.parametrize("kind", ["walk", "search", "checked"])
+def test_an_isolation_copies_a_manifest_no_reader_asks_for_where_the_folder_holds_all_of_it(world, kind, damage):
+    """Both recorded runs and state 0 enable no change and name a manifest, which stands beside each of them in the
+    folder with the files it references. The copy holds them all, and that of a search folder with a copy of such a
+    walk folder those of state 0, the only one of the three that the walk result names. When the manifest or a file of
+    it is damaged, no part of it is copied."""
+    from degelmann.deltarecon.search import search
+    build_line(world, MIXED)
+    older, newer = (record(world, name, ElementStub(), label=label, changes=NEEDS_NO_AUTHORED_MANIFEST)
+                    for name, label in (("r0", "N"), ("r1", "N+1")))
+    folder = world / ("search" if kind == "search" else "walk")
+    with state_0_names_a_manifest(NEEDS_NO_AUTHORED_MANIFEST):
+        {"walk": walk, "search": search}[folder.name](older, newer, folder, ElementStub(), repositories=world)
+    for name in ("older", "newer", "state-00"):
+        put_authored_manifest(folder / name, damage)
+    held = authored_manifests(folder)
+    if kind == "checked":
+        search(older, newer, world / "checked", ElementStub(), repositories=world, walk=folder)
+        folder = world / "checked"
+        held = {f"walk/{name}": data for name, data in held.items() if name.startswith("state-00/")}
+    assert run_isolate(world, folder, "r1").result["selected"]
+    copy = "walk" if kind == "walk" else "search"
+    assert authored_manifests(world / "isolate") == ({} if damage else {f"{copy}/{name}": data
+                                                                       for name, data in held.items()})
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])

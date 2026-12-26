@@ -365,8 +365,11 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   and a walk and a search copy the run without it. Up to 3.6 the rules named no
   exception, and the tool refused such a folder with `walk_mismatch` or
   `search_mismatch`, although it had written the folder itself. The manifest of a
-  change set that enables a change is asked for as before. A target view holds a
-  manifest only when its change set enables a change.
+  change set that enables a change is asked for as before. A copy of a folder
+  holds a manifest that is not asked for, as up to 3.6, where the folder holds it
+  with every file it references in turn, each with its hash, and a target view
+  holds it where it stands beside the response of the state with its hash.
+  Otherwise both leave it out.
 - The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
   with an entry of `without` or of `without_groups` whose `reproduces` is `true`:
   the selected set would still reproduce without that element or without that

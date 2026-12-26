@@ -1661,15 +1661,38 @@ def record(world: Path, name: str, engine=None, folder: str | None = None, furth
 
 # A change set that enables nothing and names a manifest, as ``request --manifest`` writes it without ``--enable``.
 NEEDS_NO_MANIFEST = {"enabled": [], "manifest": {"path": "named.json", "sha256": "0" * 64}}
+# The same with a manifest that there is, an authored one that references patch files.
+AUTHORED_MANIFEST = EXAMPLES / "reference" / "changes.json"
+NEEDS_NO_AUTHORED_MANIFEST = {"enabled": [], "manifest": {"path": "named.json",
+                                                          "sha256": sha256_file(AUTHORED_MANIFEST)}}
+# What may be wrong with it where it stands in a folder, and with a file that it references.
+MANIFEST_DAMAGES = ("another-hash", "a-file-missing", "a-file-altered")
+
+
+def put_authored_manifest(folder: Path, damage: str | None = None) -> None:
+    """Put the manifest that ``NEEDS_NO_AUTHORED_MANIFEST`` names, with every file it references, into ``folder``."""
+    manifest, patches = folder / "named.json", folder / "patches"
+    shutil.copyfile(AUTHORED_MANIFEST, manifest)
+    shutil.copytree(AUTHORED_MANIFEST.parent / "patches", patches)
+    if damage == "another-hash":
+        manifest.write_bytes(manifest.read_bytes() + b"\n")
+    elif damage is not None:
+        patch = sorted(patches.iterdir())[-1]
+        patch.unlink() if damage == "a-file-missing" else patch.write_bytes(b"")
+
+
+def authored_manifests(folder: Path) -> dict[str, bytes]:
+    """Every such manifest and every such patch file below ``folder``, by relative path."""
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
+            if path.name == "named.json" or path.parent.name == "patches"}
 
 
 @contextmanager
-def state_0_names_a_manifest():
-    """A walk and a search name a manifest in the request of state 0 while the block runs, as another writer may, and do
-    not store it."""
+def state_0_names_a_manifest(named: dict = NEEDS_NO_MANIFEST):
+    """A walk and a search write the change set ``named`` into the request of state 0 while the block runs, as another
+    writer may, and do not store its manifest."""
     def document(stage, run_id, release, changes, *further):
-        return run_request_document(stage, run_id, release, changes if changes["enabled"] else NEEDS_NO_MANIFEST,
-                                    *further)
+        return run_request_document(stage, run_id, release, changes if changes["enabled"] else named, *further)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("degelmann.deltarecon.walk.run_request_document", document)
         yield

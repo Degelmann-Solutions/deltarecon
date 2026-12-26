@@ -59,8 +59,8 @@ from __future__ import annotations
 import json
 import math
 import shutil
-from collections.abc import Mapping, Set
-from contextlib import contextmanager
+from collections.abc import Iterator, Mapping, Set
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -698,31 +698,49 @@ def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
     return Rejection(code, message)
 
 
-def _artifact_nodes(node, found: list[dict]) -> list[dict]:
-    """Every artifact reference of a document that a reader of a folder follows: an object with exactly
-    ``path`` and ``sha256``. A release reference is opaque and is not followed. Neither is the manifest of a
-    change set that enables no change, which a request may name and its response then repeats: a run does not
-    read it, and the copy of a recorded run does not hold it."""
+def _artifact_nodes(node, needed: bool = True) -> Iterator[tuple[dict, bool]]:
+    """Every artifact reference of a document, an object with exactly ``path`` and ``sha256``, each with whether a
+    folder has to hold the file. It need not hold the manifest of a change set that enables no change: a request may
+    name one and its response then repeats it, but a run does not read it, and the copy of a recorded run does not
+    hold it. A release reference is opaque and is not followed."""
     if isinstance(node, dict):
         if set(node) == {"path", "sha256"}:
-            found.append(node)
+            yield node, needed
         for key, value in node.items():
-            if key not in ("release", "releases") and not (key == "manifest" and node.get("enabled") == []):
-                _artifact_nodes(value, found)
+            if key not in ("release", "releases"):
+                yield from _artifact_nodes(value, needed and not (key == "manifest" and node.get("enabled") == []))
     elif isinstance(node, list):
         for value in node:
-            _artifact_nodes(value, found)
-    return found
+            yield from _artifact_nodes(value, needed)
 
 
-def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk") -> list[str]:
+def _referenced(folder: Path, relative: str, reference: dict, code: str, procedure: str) -> str:
+    """The file that ``reference`` in the file ``relative`` of a walk or a search folder names, which exists below
+    ``folder`` with its hash. By relative path."""
+    try:
+        target = artifact_path((folder / relative).parent, reference).resolve()
+        inner = target.relative_to(folder).as_posix()
+    except (Rejection, ValueError):  # a path that names a drive, or one that leads out of the folder
+        raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.", code) from None
+    if not is_file(target) or sha256_file(target) != reference["sha256"]:
+        raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.", code)
+    return inner
+
+
+def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk",
+            whole: bool = False) -> list[str]:
     """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash; the manifest of a change set that
-    enables no change is not asked for (:func:`_artifact_nodes`). By relative path. A file that is
+    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
     missing, outside the folder, as every path that names a drive, or of another hash, and a ``.json`` file
     that is not readable as a document, are refused with ``code``; ``procedure`` names the folder in the
-    message."""
+    message.
+
+    The manifest of a change set that enables no change is not asked for (:func:`_artifact_nodes`). Where ``folder``
+    holds it and every file it references in turn, each with its hash, they are among the files, and so in every copy
+    of the folder; else that reference is passed over. ``whole`` is for this second case alone, the files of such a
+    manifest: all their references are followed, and a file that is no document has none."""
     seen: dict[str, None] = {}
+    manifests: list[tuple[str, dict]] = []  # those not asked for, each with the file that references it
     pending = list(starts)
     while pending:
         relative = pending.pop(0)
@@ -735,21 +753,20 @@ def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", proced
         try:
             document = parse_document(path.read_bytes())
         except Rejection as rejection:
-            if path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
+            if whole or path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
                 continue
             raise _mismatch(f"The file {relative} of the {procedure} folder is not readable: {rejection.message}",
                             code) from None
-        for reference in _artifact_nodes(document, []):
-            try:
-                target = artifact_path(path.parent, reference).resolve()
-                inner = target.relative_to(folder).as_posix()
-            except (Rejection, ValueError):  # a path that names a drive, or one that leads out of the folder
-                raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.",
-                                code) from None
-            if not is_file(target) or sha256_file(target) != reference["sha256"]:
-                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.",
-                                code)
-            pending.append(inner)
+        for reference, needed in _artifact_nodes(document):
+            if needed or whole:
+                pending.append(_referenced(folder, relative, reference, code, procedure))
+            else:
+                manifests.append((relative, reference))
+    for relative, reference in manifests:
+        # Passed over: a file is missing, altered, not readable, or nested too deeply, or a path is no text.
+        with suppress(Rejection, UsageError, RecursionError, TypeError):
+            manifest = _referenced(folder, relative, reference, code, procedure)
+            seen |= dict.fromkeys(closure(folder, [manifest], code, procedure, whole=True))
     return sorted(seen)
 
 

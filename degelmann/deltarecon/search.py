@@ -340,10 +340,10 @@ class _Search(States):
 def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target: Target) -> tuple[Path, CheckedRun]:
     """The target view of a full run, written into the new folder ``folder``: its response and export restricted
     to the target, as a target-only run of the same state returns them, in the periods of the time basis, and
-    beside them, when its change set enables a change, a copy of the manifest that stands beside ``response_path``,
-    the response of the run: the view repeats the change set, and so the hash of that manifest. A point without a
-    period in its target window is left out. The view has no run record. Return the path of its response and its
-    checked values."""
+    beside them a copy of the manifest its change set names, the one that stands beside ``response_path``, the
+    response of the run (:func:`_copy_manifest`): the view repeats the change set, and so the hash of that manifest.
+    A point without a period in its target window is left out. The view has no run record. Return the path of its
+    response and its checked values."""
     response, values = run.response, run.values
     quantities = response["quantities"]
     keep = [i for i, quantity in enumerate(quantities) if quantity["name"] in target.quantities]
@@ -358,10 +358,6 @@ def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target
         ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
         rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
     folder.mkdir()
-    if response["changes"]["enabled"]:
-        stored, copy = (artifact_path(base, response["changes"]["manifest"]) for base in (response_path.parent, folder))
-        copy.parent.mkdir(parents=True, exist_ok=True)
-        write_new(copy, read_bytes(stored))
     write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
     view = {}
     for member, value in response.items():
@@ -375,7 +371,22 @@ def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target
         if member == "selection":
             view["target"] = target.document()
     write_document(folder / RESPONSE_NAME, view, RUN_SCHEMA)
+    _copy_manifest(response_path.parent, folder, response["changes"])
     return folder / RESPONSE_NAME, CheckedRun(view, written_values(rows))
+
+
+def _copy_manifest(source: Path, folder: Path, changes: dict) -> None:
+    """Copy the manifest that the change set ``changes`` names from the folder ``source`` into ``folder``. A set that
+    enables no change needs none: nothing is copied when it names none, when the one it names does not stand in
+    ``source`` with its hash, or when ``folder`` holds a file of that name already."""
+    manifest = changes.get("manifest")
+    if not changes["enabled"]:
+        stored = None if manifest is None else artifact_file(source, manifest)
+        if stored is None or sha256_file(stored) != manifest["sha256"] or artifact_file(folder, manifest) is not None:
+            return
+    stored, copy = (artifact_path(base, manifest) for base in (source, folder))
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    write_new(copy, read_bytes(stored))
 
 
 def read_walk_state(folder: Path, state: dict, values: bool = False,

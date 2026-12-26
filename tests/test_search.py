@@ -26,14 +26,15 @@ from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN
 from degelmann.deltarecon.replay import check_response
 from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes, write_target_view
-from degelmann.deltarecon.walk import prepare, read_walk_folder, walk
+from degelmann.deltarecon.walk import closure, prepare, read_walk_folder, walk
 
 from conftest import (CANCEL, CASH, FOR_EACH_STAGE, FOR_STAGE, HELD_LINE, HELD_LINE_ONE, HISTORY, INTERRUPTED,
-                      LAPSE_TABLE, LINE, NEEDS_NO_MANIFEST, PARAMS, PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT,
-                      STAGED, STAGED_BASELINE, STAGED_PAIRS, STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine,
-                      TwoStages, Unresolved, WalkStub, assert_a_path_with_a_drive_counts_as_missing,
-                      assert_each_unreadable_file_is_named, at_a_terminal, build, clone_state, commit,
-                      export_coordinates, folder_hashes, interrupted, newest_first, projection_periods, record,
+                      LAPSE_TABLE, LINE, MANIFEST_DAMAGES, NEEDS_NO_AUTHORED_MANIFEST, NEEDS_NO_MANIFEST, PARAMS,
+                      PARAMS_RATE, POINTS, POINTS_B, POINT_TABLE, ROOT, STAGED, STAGED_BASELINE, STAGED_PAIRS,
+                      STAGE_FAULTS, Faulty, StageClasses, Staged, StubEngine, TwoStages, Unresolved, WalkStub,
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
+                      at_a_terminal, authored_manifests, build, clone_state, commit, export_coordinates,
+                      folder_hashes, interrupted, newest_first, projection_periods, put_authored_manifest, record,
                       set_back, staged_records, state_0_names_a_manifest, stored, stub_request, text_digest,
                       through_main, throwaway, unreadable, write_files, written_under)
 
@@ -556,6 +557,28 @@ def test_a_target_view_holds_the_manifest_under_the_path_its_response_names(hist
     assert_references_resolve(world / "view")
 
 
+@pytest.mark.parametrize("path, held, copied", [
+    ("manifest/changes.json", True, True), ("manifest/changes.json", False, False), ("missing.json", False, False),
+    # The view writes a file of this name itself.
+    ("results.csv", True, False),
+], ids=["with-its-hash", "with-another-hash", "missing", "the-export"])
+def test_a_target_view_of_a_state_that_enables_nothing_may_hold_the_manifest_it_names(history, path, held, copied):
+    world, older, newer = history
+    run_walk(world, older, newer, WalkStub(HISTORY))
+    state = world / "walk" / "state-00"
+    response = stored(state / "response.json")
+    values = check_response(stored(state / "request.json"), response, state)
+    (state / "manifest").mkdir()
+    (state / "manifest" / "changes.json").write_bytes((world / "walk" / "changes.json").read_bytes())
+    response["changes"]["manifest"] = {"path": path, "sha256": sha256_file(state / path) if held else "0" * 64}
+    view, _ = write_target_view(world / "view", state / "response.json", CheckedRun(response, values),
+                                Target((COUNT,), (0, 2)))
+    assert stored(view)["changes"] == response["changes"]
+    hashes = folder_hashes(world / "view")
+    assert sorted(hashes) == sorted(["response.json", "results.csv", *[path] * copied])
+    assert not copied or hashes[path] == sha256_file(state / path)
+
+
 @pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_an_earlier_walk_folder_whose_manifest_differs_otherwise_is_refused(cancel, version):
     world, older, newer = cancel
@@ -769,6 +792,65 @@ def test_a_walk_folder_need_not_hold_the_manifest_its_state_0_names(world, switc
         assert stored(view / "response.json")["changes"] == NEEDS_NO_MANIFEST
         assert sorted(path.name for path in view.iterdir()) == ["response.json", "results.csv"]
     assert not list(world.rglob("named.json"))
+
+
+@pytest.mark.parametrize("damage", [None, *MANIFEST_DAMAGES])
+@pytest.mark.parametrize("switches", [(), ("reuse", "target_only")], ids=["no-switch", "both-switches"])
+def test_a_search_copies_a_manifest_no_reader_asks_for_where_the_walk_folder_holds_all_of_it(world, switches, damage):
+    """Both recorded runs and state 0 enable no change and name a manifest, which stands beside each of them in the
+    walk folder with the files it references. The copy of the walk holds them all, and the target view of state 0 the
+    manifest. The folder is read as well when the manifest or a file of it is damaged; then no part of it is copied."""
+    build(world, ENDS)
+    older, newer = (record(world, name, WalkStub(ENDS), label=label, changes=NEEDS_NO_AUTHORED_MANIFEST)
+                    for name, label in (("y0", "N"), ("y4", "N+1")))
+    with state_0_names_a_manifest(NEEDS_NO_AUTHORED_MANIFEST):
+        run_walk(world, older, newer, WalkStub(ENDS))
+    for name in ("older", "newer", "state-00"):
+        put_authored_manifest(world / "walk" / name, damage)
+    held = authored_manifests(world / "walk")
+    assert run_search(world, older, newer, WalkStub(ENDS), walk=world / "walk", quantities=[COUNT], periods="0-1",
+                      **dict.fromkeys(switches, True)).searched
+    expected = {f"walk/{name}": data for name, data in held.items()}
+    if switches:
+        expected["state-00.target/named.json"] = held["state-00/named.json"]
+    assert authored_manifests(world / "search") == ({} if damage else expected)
+
+
+NO_FILE = {"path": "missing.txt", "sha256": "0" * 64}
+
+
+@pytest.mark.parametrize("files, held", [
+    ({"named.json": b"This is no document."}, True),
+    ({"list.json": b"[]", "named.json": ["list.json", "asked-for.txt"]}, True),
+    ({"inner.json": {"response": NO_FILE}, "named.json": ["inner.json", "asked-for.txt"]}, False),
+    ({"inner.json": {"enabled": [], "manifest": NO_FILE}, "named.json": ["inner.json"]}, False),
+    ({"named.json": ["../outside.txt"]}, False),
+    ({"named.json": {"path": 1, "sha256": "0" * 64}}, False),
+    ({"named.json": b'{"deep": ' + b"[" * 1100 + b"]" * 1100 + b"}"}, False),  # deeper than the interpreter recurses
+], ids=["no-document", "a-list-below-it", "a-file-below-it-missing", "a-manifest-below-it-missing", "outside",
+        "no-text-as-path", "nested-too-deeply"])
+def test_the_files_of_a_folder_hold_a_manifest_no_reader_asks_for_with_all_it_references_or_not_at_all(
+        tmp_path, files, held):
+    """A request enables no change and names ``named.json``, and it names ``asked-for.txt`` as another file. ``files``
+    holds each file as its bytes, as a document, or as the paths a document references, those it references first."""
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (tmp_path / "outside.txt").write_bytes(b"")
+    (folder / "asked-for.txt").write_bytes(b"")
+
+    def reference(path: str) -> dict:
+        return {"path": path, "sha256": sha256_file(folder / path)}
+
+    for name, content in files.items():
+        if isinstance(content, list):
+            content = {"references": [reference(path) for path in content]}
+        (folder / name).write_bytes(content if isinstance(content, bytes) else document_bytes(content))
+    (folder / "request.json").write_bytes(document_bytes({
+        "changes": {"enabled": [], "manifest": reference("named.json")}, "other": reference("asked-for.txt")}))
+    asked = ["asked-for.txt", "request.json"]
+    assert closure(folder, ["request.json"]) == (sorted([*asked, *files]) if held else asked)
+    with unreadable(folder / "named.json"):
+        assert closure(folder, ["request.json"]) == asked
 
 
 @pytest.mark.parametrize("named, message", [

@@ -1418,7 +1418,10 @@ def test_readme_states_the_changes_from_3_6():
                   "recorded run may name one, and a walk and a search copy the run without it. Up to 3.6 the rules "
                   "named no exception, and the tool refused such a folder with `walk_mismatch` or `search_mismatch`, "
                   "although it had written the folder itself. The manifest of a change set that enables a change is "
-                  "asked for as before. A target view holds a manifest only when its change set enables a change.",
+                  "asked for as before. A copy of a folder holds a manifest that is not asked for, as up to 3.6, where "
+                  "the folder holds it with every file it references in turn, each with its hash, and a target view "
+                  "holds it where it stands beside the response of the state with its hash. Otherwise both leave it "
+                  "out.",
                   "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
@@ -1972,21 +1975,24 @@ def test_the_pack_states_the_refusal_of_both_switches_on_a_walk_folder_of_1_0_or
 
 def test_the_pack_states_which_manifest_stands_beside_a_target_view():
     """A view repeats the change set of the response of its state, and so the hash of the manifest beside that
-    response: the section of the switch and the compatibility of versions name this manifest."""
+    response: the section of the switch and the compatibility of versions name this manifest. A set that enables no
+    change may name one that does not stand there."""
     localise, readme = (PACK / "localise.md").read_text("utf-8"), (PACK / "README.md").read_text("utf-8")
     switch = " ".join(localise.split("\n### Target-only inner states\n")[1].split("\n### ")[0].split())
-    assert ("with `response.json`, `results.csv`, and, when the change set enables a change, a copy of its manifest, "
-            "the one that stands beside the response of the state. The manifest of a state taken from a walk folder of "
-            "an earlier version carries that version; the view repeats its hash, so it is this manifest that stands "
-            "beside the view, and not the `changes.json` that the search writes at the root of its folder.") in switch
+    assert ("with `response.json`, `results.csv`, and a copy of the manifest its change set names, the one that stands "
+            "beside the response of the state. A change set that enables no change needs no manifest; when it names "
+            "one, the view holds a copy only where that manifest stands beside the response of the state with its "
+            "hash. The manifest of a state taken from a walk folder of an earlier version carries that version; the "
+            "view repeats its hash, so it is this manifest that stands beside the view, and not the `changes.json` "
+            "that the search writes at the root of its folder.") in switch
     compatibility = " ".join(readme.split("\n## Version compatibility\n")[1].split("### Changes from 3.6")[0].split())
     assert "The manifest beside a view is a copy of the one that response names and keeps its version as well." in (
         compatibility)
 
 
 def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
-    """Such a set needs no manifest and may name one: the reader rules of a walk folder and of a search folder, and
-    what a search copies of a walk and an isolation of a search, leave this one out."""
+    """Such a set needs no manifest and may name one: the reader rules of a walk folder and of a search folder leave
+    this one out, and a search copies it from a walk folder, and an isolation from either, where all of it is there."""
     localise = (PACK / "localise.md").read_text("utf-8")
 
     def section(heading: str) -> str:
@@ -1999,13 +2005,14 @@ def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
             "no change. - ") in section("### Reader rules of a search folder")
     assert ("With a walk, the folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`, the "
             "request and the run record of every state, and every file any of them references, directly or through a "
-            "referenced document, except the manifest of a change set that enables no change, in their relative layout, "
-            "so that every other reference of the copied walk resolves inside the search folder.") in (
-                section("## Search result"))
+            "referenced document, in their relative layout, so that every reference of the copied walk resolves inside "
+            "the search folder. The one exception is the manifest of a change set that enables no change, which a walk "
+            "folder need not hold: it is copied with every file it references in turn where the walk folder holds them "
+            "all, each with its hash, and is left out otherwise.") in section("## Search result")
     assert ("the request and the run record of every state, also of a state it took from the walk, and every file any of "
-            "them references, directly or through a referenced document, except the manifest of a change set that "
-            "enables no change, in their relative layout, so that every other reference of the copy resolves inside the "
-            "folder.") in section("## Run record of an isolation")
+            "them references, directly or through a referenced document, in their relative layout, so that every "
+            "reference of the copy resolves inside the folder, with the same exception for the manifest of a change "
+            "set that enables no change.") in section("## Run record of an isolation")
     row = (PACK / "README.md").read_text("utf-8").split("| `search_mismatch` |")[1].split("\n")[0]
     assert ("fails the reader rules of a search folder or the environment rule: an artifact they ask for missing or "
             "altered, ") in row
