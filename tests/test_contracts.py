@@ -1420,8 +1420,8 @@ def test_readme_states_the_changes_from_3_6():
                   "although it had written the folder itself. The manifest of a change set that enables a change is "
                   "asked for as before. A copy of a folder holds a manifest that is not asked for, as up to 3.6, where "
                   "the folder holds it with every file it references in turn, each with its hash, and a target view "
-                  "holds it where it stands beside the response of the state with its hash. Otherwise both leave it "
-                  "out.",
+                  "holds it only where it stands beside the response of the state with its hash. Otherwise both leave "
+                  "it out.",
                   "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
@@ -2006,13 +2006,13 @@ def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
     assert ("With a walk, the folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`, the "
             "request and the run record of every state, and every file any of them references, directly or through a "
             "referenced document, in their relative layout, so that every reference of the copied walk resolves inside "
-            "the search folder. The one exception is the manifest of a change set that enables no change, which a walk "
+            "the search folder. An exception is the manifest of a change set that enables no change, which a walk "
             "folder need not hold: it is copied with every file it references in turn where the walk folder holds them "
             "all, each with its hash, and is left out otherwise.") in section("## Search result")
     assert ("the request and the run record of every state, also of a state it took from the walk, and every file any of "
             "them references, directly or through a referenced document, in their relative layout, so that every "
-            "reference of the copy resolves inside the folder, with the same exception for the manifest of a change "
-            "set that enables no change.") in section("## Run record of an isolation")
+            "reference of the copy resolves inside the folder; the manifest of a change set that enables no change is "
+            "an exception here as well.") in section("## Run record of an isolation")
     row = (PACK / "README.md").read_text("utf-8").split("| `search_mismatch` |")[1].split("\n")[0]
     assert ("fails the reader rules of a search folder or the environment rule: an artifact they ask for missing or "
             "altered, ") in row

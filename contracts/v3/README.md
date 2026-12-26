@@ -368,7 +368,7 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   change set that enables a change is asked for as before. A copy of a folder
   holds a manifest that is not asked for, as up to 3.6, where the folder holds it
   with every file it references in turn, each with its hash, and a target view
-  holds it where it stands beside the response of the state with its hash.
+  holds it only where it stands beside the response of the state with its hash.
   Otherwise both leave it out.
 - The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
   with an entry of `without` or of `without_groups` whose `reproduces` is `true`:

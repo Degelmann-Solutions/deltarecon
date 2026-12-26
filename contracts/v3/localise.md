@@ -708,8 +708,8 @@ folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`,
 the request and the run record of every state, and every file any of them
 references, directly or through a referenced document, in their relative layout,
 so that every reference of the copied walk resolves inside the search folder.
-The one exception is the manifest of a change set that enables no change, which
-a walk folder need not hold: it is copied with every file it references in turn
+An exception is the manifest of a change set that enables no change, which a
+walk folder need not hold: it is copied with every file it references in turn
 where the walk folder holds them all, each with its hash, and is left out
 otherwise.
 
@@ -1163,8 +1163,8 @@ search checked against a walk copies it, see [Search result](#search-result), or
 `search.run-record.json`, the request and the run record of every state, also of
 a state it took from the walk, and every file any of them references, directly
 or through a referenced document, in their relative layout, so that every
-reference of the copy resolves inside the folder, with the same exception for the
-manifest of a change set that enables no change. It further holds
+reference of the copy resolves inside the folder; the manifest of a change set
+that enables no change is an exception here as well. It further holds
 `elements.json`; with an order file its byte copy `order.json`; one folder
 `run-<n>/` per subset run with its request, its copy of the manifest, its
 response, its export when it succeeded, and its run record;
