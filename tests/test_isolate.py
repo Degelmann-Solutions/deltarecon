@@ -1521,10 +1521,12 @@ def test_every_reader_takes_a_folder_whose_recorded_run_names_a_manifest_and_ena
     assert sorted(world.rglob("named.json")) == sorted(world / side / "named.json" for side in sides)
 
 
-@pytest.mark.parametrize("version", ["3.0", "3.6", "3.7"])
-def test_every_reader_takes_a_folder_without_the_artifact_of_a_release_reference(world, version):
-    """The release identity of each recorded run names a file ``basis.txt`` of its own, which stands beside the request.
-    No revision fixes this kind, so the manifest and the result name both files in ``remainder``. No copy holds one."""
+@pytest.mark.parametrize("version, path", [("3.0", "basis.txt"), ("3.6", "basis.txt"), ("3.7", "basis.txt"),
+                                           ("3.7", "changes.json")])
+def test_every_reader_takes_a_folder_without_the_artifact_of_a_release_reference(world, version, path):
+    """The release identity of each recorded run names a file ``path`` of its own, which stands beside the request. No
+    revision fixes this kind, so the manifest and the result name both files in ``remainder``. No copy holds one: under
+    the name ``changes.json`` it holds the manifest of the folder, another file than the one these references name."""
     from degelmann.deltarecon.search import search
     build_line(world, FACTOR, MIXED)
     records, sides = [], []
@@ -1532,9 +1534,9 @@ def test_every_reader_takes_a_folder_without_the_artifact_of_a_release_reference
         for name in ("r0", "r2"):
             content = f"The basis of {name}.\n".encode()
             sides.append([{"kind": "basis", "value": name,
-                           "artifact": {"path": "basis.txt", "sha256": sha256_bytes(content)}}])
+                           "artifact": {"path": path, "sha256": sha256_bytes(content)}}])
             records.append(record(world, name, ElementStub(), further=sides[-1], contract_version=version))
-            (records[-1].parent / "basis.txt").write_bytes(content)
+            (records[-1].parent / path).write_bytes(content)
         walk(*records, world / "walk", ElementStub(), repositories=world)
         search(*records, world / "search", ElementStub(), repositories=world)
     search(*records, world / "checked", ElementStub(), repositories=world, walk=world / "walk")
@@ -1543,7 +1545,8 @@ def test_every_reader_takes_a_folder_without_the_artifact_of_a_release_reference
             {"kind": "basis", "from": sides[0], "to": sides[1]}]
         assert run_isolate(world, world / kind, "r1", f"isolate-{kind}").result["selected"]
         assert_isolation_folder_valid(world / f"isolate-{kind}")
-    assert sorted(world.rglob("basis.txt")) == [path.parent / "basis.txt" for path in records]
+    assert [file for file in sorted(world.rglob("*")) if file.is_file() and file.read_bytes().startswith(b"The basis")
+            ] == [folder.parent / path for folder in records]
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])

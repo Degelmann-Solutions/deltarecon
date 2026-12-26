@@ -834,6 +834,16 @@ def release_reference(artifact: dict) -> dict:
     return {"kind": "basis", "value": artifact["path"], "artifact": artifact}
 
 
+@pytest.fixture
+def recursion_limit():
+    """The limit an interpreter starts with. The reference model raises it for its whole process, so without this a
+    document counts as nested too deeply only as long as no test before has used that model."""
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(1000)
+    yield
+    sys.setrecursionlimit(limit)
+
+
 @pytest.mark.parametrize("files, held", [
     ({"named.json": b"This is no document."}, True),
     ({"list.json": b"[]", "named.json": ["list.json", "asked-for.txt"]}, True),
@@ -848,14 +858,23 @@ def release_reference(artifact: dict) -> dict:
     ({"named.json": own_type(remainder=NO_FILE)}, False),
     ({"own.csv": b"", "named.json": own_type(replaces=release_reference(OWN_FILE))}, True),
     ({"named.json": own_type(replaces=release_reference(NO_FILE))}, False),
+    ({"named.json": own_type(release=NO_FILE)}, True),
+    ({"named.json": own_type(releases=[NO_FILE])}, True),
+    ({"named.json": own_type(remainder=[{"kind": "basis", "from": [NO_FILE], "to": []}])}, True),
+    ({"named.json": own_type(remainder=[release_reference(NO_FILE)])}, False),
+    ({"named.json": own_type(base={"label": "N", "references": [release_reference(NO_FILE)]})}, False),
 ], ids=["no-document", "a-list-below-it", "a-file-below-it-missing", "a-manifest-below-it-missing", "outside",
         "no-text-as-path", "nested-too-deeply", "the-artifact-of-a-release-reference-missing",
         "own-type-with-a-remainder", "own-type-with-a-remainder-missing", "own-type-with-a-reference",
-        "own-type-with-a-reference-missing"])
+        "own-type-with-a-reference-missing", "own-type-with-a-missing-file-as-release",
+        "own-type-with-a-missing-file-in-releases", "own-type-with-a-missing-file-in-the-form-of-a-remainder",
+        "own-type-with-a-reference-in-a-remainder-of-another-form", "own-type-with-an-identity-under-another-name"])
+@pytest.mark.usefixtures("recursion_limit")
 def test_the_files_of_a_folder_hold_a_manifest_no_reader_asks_for_with_all_it_references_or_not_at_all(
         tmp_path, files, held):
     """A request enables no change and names ``named.json``, and it names ``asked-for.txt`` as another file. ``files``
-    holds each file as its bytes, as a document, or as the paths a document references, those it references first."""
+    holds each file as its bytes, as a document, or as the paths a document references, those it references first. In a
+    realisation of an engine's own type the member alone tells a release reference, whose file nobody asks for."""
     folder = tmp_path / "folder"
     folder.mkdir()
     (tmp_path / "outside.txt").write_bytes(b"")
@@ -885,6 +904,7 @@ def with_a_reference(path: str) -> bytes:
     b"[" * 1100 + b"]" * 1100,  # deeper than the interpreter recurses
     with_a_reference("below.txt"),
 ], ids=["nested-too-deeply", "an-object-with-a-reference"])
+@pytest.mark.usefixtures("recursion_limit")
 def test_a_manifest_no_reader_asks_for_is_passed_over_with_all_it_holds_when_it_is_no_reference(tmp_path, manifest):
     """A comparison in a folder is read for its references alone, without a check of its schema."""
     for name in ("below.txt", "beside.txt"):

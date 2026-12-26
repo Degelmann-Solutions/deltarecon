@@ -566,8 +566,11 @@ folder applies these rules; a folder that breaks one is no reference:
   run id `<walk_id>-state-<k>`, and `walk_id` is that of the two records.
 - Every artifact the walk result and the documents it references list exists
   with its hash, except the manifest of a change set that enables no change. No
-  rule of this list asks for a file because a release reference names it, be it
-  in a release identity or in `remainder`.
+  rule of this list asks for a file because such a manifest references it,
+  directly or through a referenced document, or because a release reference
+  names it, be it in a release identity or in `remainder`;
+  [README.md](README.md#artifact-references-and-byte-hashes) tells which release
+  references these are.
 - The steps lead from each state that succeeded to the next one that succeeded
   and carry exactly the revisions between them.
 - `ends` agree with the outcomes of state 0 and state n: an end that is
@@ -612,8 +615,9 @@ refuses a folder that breaks one with `search_mismatch`:
 - Every artifact the search result, its run record, and the request and the run
   record of every state list exists with its hash, also through a referenced
   document, except the manifest of a change set that enables no change. No rule
-  of this list asks for a file because a release reference names it, be it in a
-  release identity or in `remainder`.
+  of this list asks for a file because such a manifest references it, directly
+  or through a referenced document, or because a release reference names it, be
+  it in a release identity or in `remainder`.
 - The response of every state that succeeded names the domain reference of the
   two records, each read under the
   [reader rule for documents of earlier versions](README.md#version-compatibility).
