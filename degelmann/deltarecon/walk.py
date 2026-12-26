@@ -702,8 +702,12 @@ def _artifact_nodes(node) -> Iterator[tuple[dict, bool]]:
     """Every artifact reference of a document, an object with exactly ``path`` and ``sha256``, each with whether a
     folder has to hold the file. It need not hold the manifest of a change set that enables no change: a request may
     name one and its response then repeats it, but a run does not read it, and the copy of a recorded run does not
-    hold it. A member ``manifest`` of such a set that is no reference is passed over with all it holds. A release
-    reference is opaque and is not followed."""
+    hold it. A member ``manifest`` of such a set that is no reference is passed over with all it holds.
+
+    A release reference in a release identity or in a remainder is opaque and is not followed: the copy of a recorded
+    run does not hold its artifact either. So the members ``release`` and ``releases`` are passed over, and a member
+    ``remainder`` in the form the schemas give it, a list of objects with exactly ``kind``, ``from``, and ``to``. One
+    of another form, as a realisation of a type of the engine's own may hold it, is followed like any other member."""
     if isinstance(node, dict):
         if set(node) == {"path", "sha256"}:
             yield node, True
@@ -711,6 +715,9 @@ def _artifact_nodes(node) -> Iterator[tuple[dict, bool]]:
             if key == "manifest" and node.get("enabled") == []:
                 if isinstance(value, dict) and set(value) == {"path", "sha256"}:
                     yield value, False
+            elif key == "remainder" and isinstance(value, list) and all(
+                    isinstance(entry, dict) and set(entry) == {"kind", "from", "to"} for entry in value):
+                continue
             elif key not in ("release", "releases"):
                 yield from _artifact_nodes(value)
     elif isinstance(node, list):
@@ -733,16 +740,16 @@ def _referenced(folder: Path, relative: str, reference: dict, code: str, procedu
 
 def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk",
             whole: bool = False) -> list[str]:
-    """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
-    missing, outside the folder, as every path that names a drive, or of another hash, and a ``.json`` file
-    that is not readable as a document, are refused with ``code``; ``procedure`` names the folder in the
-    message.
+    """The files ``starts`` name and every file their documents reference outside the release references of a
+    release identity or of a remainder, directly or through a referenced document, each existing below
+    ``folder`` with its hash. By relative path. A file that is missing, outside the folder, as every path that
+    names a drive, or of another hash, and a ``.json`` file that is not readable as a document, are refused
+    with ``code``; ``procedure`` names the folder in the message.
 
     The manifest of a change set that enables no change is not asked for (:func:`_artifact_nodes`). Where ``folder``
     holds it and every file it references in turn, each with its hash, they are among the files, and so in every copy
     of the folder; else that reference is passed over. ``whole`` is for this second case alone, the files of such a
-    manifest: all their references are followed, and a file that is no document has none."""
+    manifest: a further one that they name is asked for, and a file that is no document has no references."""
     seen: dict[str, None] = {}
     manifests: list[tuple[str, dict]] = []  # those not asked for, each with the file that references it
     pending = list(starts)

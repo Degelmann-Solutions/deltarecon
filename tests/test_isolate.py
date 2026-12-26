@@ -34,15 +34,15 @@ import pytest
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.derive import derive_span
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
-                                            read_document, schema_errors, sha256_file)
+                                            read_document, schema_errors, sha256_bytes, sha256_file)
 from degelmann.deltarecon.elements import REVISION_ELEMENT, changed_lines, subset_contents
 from degelmann.deltarecon.isolate import changed_tokens, isolate
 from degelmann.deltarecon.protocol import ChangedFile, ModelPointFailure, RevisionFiles
 from degelmann.deltarecon.run import run_request
 from degelmann.deltarecon.walk import walk
 
-from conftest import (INTERRUPTED, MANIFEST_DAMAGES, NEEDS_NO_AUTHORED_MANIFEST, NEEDS_NO_MANIFEST, PARAMS, POINTS,
-                      POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
+from conftest import (AUTHORED_MANIFEST, INTERRUPTED, MANIFEST_DAMAGES, NEEDS_NO_AUTHORED_MANIFEST,
+                      NEEDS_NO_MANIFEST, PARAMS, POINTS, POINTS_B, ROOT, SELECTIONS, StubEngine, WalkSession, WalkStub,
                       assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
                       at_a_terminal, authored_manifests, deviates, export_coordinates, file_of_words, folder_hashes,
                       interrupted, projection_periods, put_authored_manifest, record, selected, selection_history,
@@ -395,13 +395,13 @@ def assert_isolation_folder_valid(folder: Path) -> dict:
 
 
 def references(node, found=None) -> list[dict]:
-    """Every artifact reference of a document outside the release identities."""
+    """Every artifact reference of a document but those of release references."""
     found = [] if found is None else found
     if isinstance(node, dict):
         if set(node) == {"path", "sha256"}:
             found.append(node)
         for key, value in node.items():
-            if key not in ("release", "releases"):
+            if key not in ("release", "releases", "remainder"):
                 references(value, found)
     elif isinstance(node, list):
         for value in node:
@@ -1516,6 +1516,31 @@ def test_every_reader_takes_a_folder_whose_recorded_run_names_a_manifest_and_ena
     assert sorted(world.rglob("named.json")) == sorted(world / side / "named.json" for side in sides)
 
 
+@pytest.mark.parametrize("version", ["3.0", "3.6", "3.7"])
+def test_every_reader_takes_a_folder_without_the_artifact_of_a_release_reference(world, version):
+    """The release identity of each recorded run names a file ``basis.txt`` of its own, which stands beside the request.
+    No revision fixes this kind, so the manifest and the result name both files in ``remainder``. No copy holds one."""
+    from degelmann.deltarecon.search import search
+    build_line(world, FACTOR, MIXED)
+    records, sides = [], []
+    with written_under(version):
+        for name in ("r0", "r2"):
+            content = f"The basis of {name}.\n".encode()
+            sides.append([{"kind": "basis", "value": name,
+                           "artifact": {"path": "basis.txt", "sha256": sha256_bytes(content)}}])
+            records.append(record(world, name, ElementStub(), further=sides[-1], contract_version=version))
+            (records[-1].parent / "basis.txt").write_bytes(content)
+        walk(*records, world / "walk", ElementStub(), repositories=world)
+        search(*records, world / "search", ElementStub(), repositories=world)
+    search(*records, world / "checked", ElementStub(), repositories=world, walk=world / "walk")
+    for kind in ("walk", "search", "checked"):
+        assert stored(world / kind / "changes.json")["history"]["remainder"] == [
+            {"kind": "basis", "from": sides[0], "to": sides[1]}]
+        assert run_isolate(world, world / kind, "r1", f"isolate-{kind}").result["selected"]
+        assert_isolation_folder_valid(world / f"isolate-{kind}")
+    assert sorted(world.rglob("basis.txt")) == [path.parent / "basis.txt" for path in records]
+
+
 @pytest.mark.parametrize("kind", ["walk", "search"])
 def test_a_folder_need_not_hold_the_manifest_its_state_0_names(world, kind):
     build_line(world, MIXED)
@@ -1552,6 +1577,34 @@ def test_an_isolation_copies_a_manifest_no_reader_asks_for_where_the_folder_hold
     copy = "walk" if kind == "walk" else "search"
     assert authored_manifests(world / "isolate") == ({} if damage else {f"{copy}/{name}": data
                                                                        for name, data in held.items()})
+
+
+@pytest.mark.parametrize("member, holds", [
+    ("remainder", lambda table: table),
+    ("replaces", lambda table: {"kind": "basis", "value": "The basis of r0.", "artifact": table}),
+], ids=["a-member-remainder", "a-release-reference"])
+def test_a_copy_holds_the_file_that_a_change_of_a_type_of_the_engine_s_own_names(world, member, holds):
+    """The realisation of such a change is an open object. The member ``remainder`` of this one has not the form of the
+    contract, and the other one names a release reference that the change replaces. The older recorded run names the
+    manifest and enables no change, and the walk folder holds the manifest with its file."""
+    from degelmann.deltarecon.search import search
+    build_line(world, MIXED)
+    files = {"table.csv": b"A table of the change.\n"}
+    manifest = stored(AUTHORED_MANIFEST)
+    manifest["changes"] = [{**manifest["changes"][0], "realisation": {
+        "type": "own_type", member: holds({"path": "table.csv", "sha256": sha256_bytes(files["table.csv"])})}}]
+    assert not schema_errors(manifest, CHANGES_SCHEMA)
+    files["named.json"] = document_bytes(manifest)
+    named = {"enabled": [], "manifest": {"path": "named.json", "sha256": sha256_bytes(files["named.json"])}}
+    records = [record(world, "r0", ElementStub(), changes=named), record(world, "r1", ElementStub())]
+    walk(*records, world / "walk", ElementStub(), repositories=world)
+    for name, data in files.items():
+        (world / "walk" / "older" / name).write_bytes(data)
+    search(*records, world / "search", ElementStub(), repositories=world, walk=world / "walk")
+    assert run_isolate(world, world / "walk", "r1").result["selected"]
+    for copy in ("search", "isolate"):
+        older = world / copy / "walk" / "older"
+        assert {name: (older / name).read_bytes() for name in files if (older / name).exists()} == files
 
 
 @pytest.mark.parametrize("kind", ["walk", "search"])

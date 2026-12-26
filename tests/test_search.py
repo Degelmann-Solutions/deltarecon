@@ -822,6 +822,16 @@ def test_a_search_copies_a_manifest_no_reader_asks_for_where_the_walk_folder_hol
 
 
 NO_FILE = {"path": "missing.txt", "sha256": "0" * 64}
+OWN_FILE = {"path": "own.csv", "sha256": sha256_bytes(b"")}
+
+
+def own_type(**members) -> dict:
+    """A manifest whose change has a realisation of a type of the engine's own, an open object, with ``members``."""
+    return {"changes": [{"realisation": {"type": "own_type", **members}}]}
+
+
+def release_reference(artifact: dict) -> dict:
+    return {"kind": "basis", "value": artifact["path"], "artifact": artifact}
 
 
 @pytest.mark.parametrize("files, held", [
@@ -832,8 +842,16 @@ NO_FILE = {"path": "missing.txt", "sha256": "0" * 64}
     ({"named.json": ["../outside.txt"]}, False),
     ({"named.json": {"path": 1, "sha256": "0" * 64}}, False),
     ({"named.json": b'{"deep": ' + b"[" * 1100 + b"]" * 1100 + b"}"}, False),  # deeper than the interpreter recurses
+    ({"named.json": {"history": {"remainder": [
+        {"kind": "basis", "from": [], "to": [release_reference(NO_FILE)]}]}}}, True),
+    ({"own.csv": b"", "named.json": own_type(remainder=OWN_FILE)}, True),
+    ({"named.json": own_type(remainder=NO_FILE)}, False),
+    ({"own.csv": b"", "named.json": own_type(replaces=release_reference(OWN_FILE))}, True),
+    ({"named.json": own_type(replaces=release_reference(NO_FILE))}, False),
 ], ids=["no-document", "a-list-below-it", "a-file-below-it-missing", "a-manifest-below-it-missing", "outside",
-        "no-text-as-path", "nested-too-deeply"])
+        "no-text-as-path", "nested-too-deeply", "the-artifact-of-a-release-reference-missing",
+        "own-type-with-a-remainder", "own-type-with-a-remainder-missing", "own-type-with-a-reference",
+        "own-type-with-a-reference-missing"])
 def test_the_files_of_a_folder_hold_a_manifest_no_reader_asks_for_with_all_it_references_or_not_at_all(
         tmp_path, files, held):
     """A request enables no change and names ``named.json``, and it names ``asked-for.txt`` as another file. ``files``
@@ -874,6 +892,55 @@ def test_a_manifest_no_reader_asks_for_is_passed_over_with_all_it_holds_when_it_
     (tmp_path / "compare.result.json").write_bytes(
         b'{"enabled": [], "manifest": ' + manifest + b', "beside": ' + with_a_reference("beside.txt") + b"}")
     assert closure(tmp_path, ["compare.result.json"]) == ["beside.txt", "compare.result.json"]
+
+
+@pytest.mark.parametrize("member, holds", [
+    ("release", lambda basis, own: {"label": "N", "references": [basis, own]}),
+    ("releases", lambda basis, own: [{"label": "N", "references": [basis]}, {"label": "N+1", "references": [own]}]),
+    ("remainder", lambda basis, own: [{"kind": "basis", "from": [basis], "to": [own]}]),
+], ids=["release", "releases", "remainder"])
+def test_the_files_of_a_folder_hold_the_artifact_of_a_release_reference_only_when_something_else_names_it(
+        tmp_path, member, holds):
+    """The folder holds both files that release references name, and the document names one of them itself."""
+    for name in ("basis.txt", "own.csv"):
+        (tmp_path / name).write_bytes(b"")
+    basis = release_reference({**OWN_FILE, "path": "basis.txt"})
+    (tmp_path / "request.json").write_bytes(document_bytes({
+        member: holds(basis, release_reference(OWN_FILE)), "other": OWN_FILE}))
+    assert closure(tmp_path, ["request.json"]) == ["own.csv", "request.json"]
+
+
+@pytest.mark.parametrize("members", [{"remainder": OWN_FILE}, {"replaces": release_reference(OWN_FILE)}],
+                         ids=["a-member-remainder", "a-release-reference"])
+def test_a_folder_has_to_hold_the_file_that_an_enabled_change_of_a_type_of_the_engine_s_own_names(tmp_path, members):
+    """The manifest of a change set that enables a change is asked for, and with it the files its changes name."""
+    manifest = document_bytes(own_type(**members))
+    (tmp_path / "changes.json").write_bytes(manifest)
+    (tmp_path / "request.json").write_bytes(document_bytes({"changes": {
+        "enabled": ["own"], "manifest": {"path": "changes.json", "sha256": sha256_bytes(manifest)}}}))
+    with pytest.raises(Rejection) as caught:
+        closure(tmp_path, ["request.json"])
+    assert (caught.value.code, caught.value.message) == (
+        "walk_mismatch", "The file own.csv, which changes.json references, is missing or has another hash.")
+    (tmp_path / "own.csv").write_bytes(b"")
+    assert closure(tmp_path, ["request.json"]) == ["changes.json", "own.csv", "request.json"]
+
+
+@pytest.mark.parametrize("remainder, names", [
+    (OWN_FILE, True), ([OWN_FILE], True), ([{"kind": "basis", "from": [], "to": [], "table": OWN_FILE}], True),
+    ([{"kind": "basis", "from": [OWN_FILE]}], True), ([{"kind": "basis", "from": [], "to": []}, OWN_FILE], True),
+    (None, False), (1, False), ([None], False), ([1], False),
+], ids=["an-object", "a-list-of-another-object", "an-entry-with-a-further-member", "an-entry-without-to",
+        "a-further-entry", "null", "a-number", "a-list-of-null", "a-list-of-a-number"])
+def test_a_member_remainder_that_has_not_the_form_of_the_contract_is_followed_like_any_other(
+        tmp_path, remainder, names):
+    """A comparison in a folder is read for its references alone, without a check of its schema."""
+    for name in ("beside.txt", "own.csv"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "compare.result.json").write_bytes(document_bytes({
+        "remainder": remainder, "beside": {**OWN_FILE, "path": "beside.txt"}}))
+    assert closure(tmp_path, ["compare.result.json"]) == [
+        "beside.txt", "compare.result.json", *(["own.csv"] if names else [])]
 
 
 @pytest.mark.parametrize("named, message", [

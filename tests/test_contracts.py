@@ -1311,7 +1311,8 @@ def test_readme_states_the_changes_from_3_6():
                   "the member `not_shown_for_stage` of a held kind in a document of `3.5`, of `3.6`, and of `3.7`",
                   "A 3.7 reader reads every document written under 3.6 as before, except one with a path that its "
                   "operating system takes for one with a drive. It also reads a walk folder and a search folder that a "
-                  "3.6 reader refuses only because of the manifest of a change set that enables no change.",
+                  "3.6 reader refuses only because of the manifest of a change set that enables no change or of the "
+                  "artifact of a release reference in a release identity or in `remainder`.",
                   "`contract_version` only",
                   "A reader of 3.6 rejects a 3.7 document with `unsupported_version`",
                   "The outcome `error`, see [run.md](run.md#error-outcome), also covers an error the engine raises "
@@ -1405,7 +1406,8 @@ def test_readme_states_the_changes_from_3_6():
                   "with an error that is no diagnostic.",
                   "`run.schema.json` refuses two equal entries of `left_out` in a document of `3.7` alone.",
                   "Further changes concern the manifest beside a target view, the manifest of a change set that "
-                  "enables no change, the entries of an isolation result, and an artifact path that names a drive.",
+                  "enables no change, the artifact of a release reference, the entries of an isolation result, and an "
+                  "artifact path that names a drive.",
                   "The manifest beside a [target view](localise.md#target-only-inner-states) is a copy of the one "
                   "beside the response of the state, so it has the hash that the view names. Up to 3.6 `localise.md` "
                   "spoke of a copy of `changes.json`, and the tool wrote the manifest that the search derives. Beside "
@@ -1421,7 +1423,16 @@ def test_readme_states_the_changes_from_3_6():
                   "asked for as before. A copy of a folder holds a manifest that is not asked for, as up to 3.6, where "
                   "the folder holds it with every file it references in turn, each with its hash, and a target view "
                   "holds it only where it stands beside the response of the state with its hash. Otherwise both leave "
-                  "it out.",
+                  "it out. - A reader of a walk folder or of a search folder passes over every [release reference]"
+                  "(#release-identity) in a release identity or in `remainder` as well and does not ask for its "
+                  "artifact, also in a folder of an earlier version. A walk and a search copy a recorded run without "
+                  "this file. Up to 3.6 the rules named no exception. The tool passed over the references of a release "
+                  "identity, but asked for the artifacts of those that a `remainder` repeats, and refused such a "
+                  "folder with `walk_mismatch` or `search_mismatch`, although it had written the folder itself. A copy "
+                  "of a folder holds such a file only where something other than such a reference names it as well, "
+                  "and a manifest that is not asked for is copied without it; up to 3.6 a copy also held a file that a "
+                  "`remainder` names. [Artifact references and byte hashes](#artifact-references-and-byte-hashes) now "
+                  "names this exception and that of the manifest.",
                   "The schema refuses an [isolation result](localise.md#isolation-result) of 3.7 with an entry of "
                   "`without` or of `without_groups` whose `reproduces` is `true`: the selected set would still "
                   "reproduce without that element or without that group. An isolation writes no such entry, so its "
@@ -1994,27 +2005,33 @@ def test_the_pack_states_which_manifest_stands_beside_a_target_view():
 
 def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
     """Such a set needs no manifest and may name one: the reader rules of a walk folder and of a search folder leave
-    this one out, and a search copies it from a walk folder, and an isolation from either, where all of it is there."""
+    this one out, and a search copies it from a walk folder, and an isolation from either, where all of it is there.
+    The rules of both folders also pass over the release references of a release identity and of a remainder, whose
+    artifacts no copy holds because of them."""
     localise = (PACK / "localise.md").read_text("utf-8")
 
     def section(heading: str) -> str:
         return " ".join(localise.split(f"\n{heading}\n")[1].split("\n#")[0].split())
 
-    assert ("- Every artifact the walk result and the documents it references list exists with its hash, except the "
-            "manifest of a change set that enables no change. - ") in section("### Reader rules of a walk folder")
+    exceptions = ("except the manifest of a change set that enables no change. No rule of this list asks for a file "
+                  "because a release reference names it, be it in a release identity or in `remainder`. - ")
+    assert ("- Every artifact the walk result and the documents it references list exists with its hash, "
+            + exceptions) in section("### Reader rules of a walk folder")
     assert ("- Every artifact the search result, its run record, and the request and the run record of every state list "
-            "exists with its hash, also through a referenced document, except the manifest of a change set that enables "
-            "no change. - ") in section("### Reader rules of a search folder")
+            "exists with its hash, also through a referenced document, "
+            + exceptions) in section("### Reader rules of a search folder")
     assert ("With a walk, the folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`, the "
             "request and the run record of every state, and every file any of them references, directly or through a "
             "referenced document, in their relative layout, so that every reference of the copied walk resolves inside "
-            "the search folder. An exception is the manifest of a change set that enables no change, which a walk "
-            "folder need not hold: it is copied with every file it references in turn where the walk folder holds them "
-            "all, each with its hash, and is left out otherwise.") in section("## Search result")
+            "the search folder, with two exceptions. The artifact of a release reference in a release identity or in "
+            "`remainder` is not copied: `walk/` holds the file only where something other than such a reference names "
+            "it as well. The manifest of a change set that enables no change, which a walk folder need not hold, is "
+            "copied with every file it references in turn, such an artifact again excepted, where the walk folder "
+            "holds them all, each with its hash, and is left out otherwise.") in section("## Search result")
     assert ("the request and the run record of every state, also of a state it took from the walk, and every file any of "
             "them references, directly or through a referenced document, in their relative layout, so that every "
-            "reference of the copy resolves inside the folder; the manifest of a change set that enables no change is "
-            "an exception here as well.") in section("## Run record of an isolation")
+            "reference of the copy resolves inside the folder, with the same two exceptions.") in section(
+                "## Run record of an isolation")
     row = (PACK / "README.md").read_text("utf-8").split("| `search_mismatch` |")[1].split("\n")[0]
     assert ("fails the reader rules of a search folder or the environment rule: an artifact they ask for missing or "
             "altered, ") in row
@@ -2027,6 +2044,24 @@ def test_the_pack_asks_for_no_manifest_of_a_change_set_that_enables_no_change():
         assert [change_set.is_valid(changes) for changes in (
             {"enabled": []}, {"enabled": [], "manifest": named}, {"enabled": ["r1"], "manifest": named},
             {"enabled": ["r1"]})] == [True, True, True, False], folder
+
+
+def test_the_pack_states_which_paths_need_not_lead_to_a_file_from_their_document():
+    """The tests of the walk, the search, and the isolation hold which files a folder and its copies contain."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    references = readme.split("\n## Artifact references and byte hashes\n")[1].split("\n## ")[0]
+    assert ("so that each path resolves to the same file from each of them. - An exception, since 3.4: a document of "
+            "model point tables repeats `release` and `changes` of the run response unchanged, and their paths stay "
+            "relative to the folder in which the run stored its response, which need not be the folder of the "
+            "document; they are no artifacts of that document. Since 3.5 its member `response` names the response, or "
+            "a copy of it beside the document, as an artifact of its own. See [run.md](run.md#model-point-tables). - "
+            "Another exception: in the folders of a walk, a search, and an isolation, the path of the artifact of a "
+            "release reference in a release identity or in `remainder`, and that of the manifest of a change set that "
+            "enables no change, need not lead to that file: there may be none, or another one. The documents and "
+            "copies there repeat both references unchanged, as a recorded result, the engine, or the request of a "
+            "state names them. A reader of a walk folder or of a search folder does not ask for a file because of such "
+            "a reference, see [localise.md](localise.md#reader-rules-of-a-walk-folder). - A byte hash is required only "
+            "where ") in " ".join(references.split())
 
 
 def test_the_pack_states_that_a_path_with_a_drive_counts_as_the_path_of_a_missing_file():

@@ -213,8 +213,9 @@ elements of several revisions, as long as each element of the selection fits,
 and it gives a run whose calculation breaks off with an error the outcome
 `error`. It also settles open rules of the model point tables and of the
 breakdown. Further changes concern the manifest beside a target view, the
-manifest of a change set that enables no change, the entries of an isolation
-result, and an artifact path that names a drive.
+manifest of a change set that enables no change, the artifact of a release
+reference, the entries of an isolation result, and an artifact path that names a
+drive.
 
 The elements of several revisions, see
 [changes.md](changes.md#elements-of-several-revisions):
@@ -370,6 +371,19 @@ The [search](localise.md#search) and the [isolation](localise.md#isolation):
   with every file it references in turn, each with its hash, and a target view
   holds it only where it stands beside the response of the state with its hash.
   Otherwise both leave it out.
+- A reader of a walk folder or of a search folder passes over every
+  [release reference](#release-identity) in a release identity or in `remainder`
+  as well and does not ask for its artifact, also in a folder of an earlier
+  version. A walk and a search copy a recorded run without this file. Up to 3.6
+  the rules named no exception. The tool passed over the references of a release
+  identity, but asked for the artifacts of those that a `remainder` repeats, and
+  refused such a folder with `walk_mismatch` or `search_mismatch`, although it
+  had written the folder itself. A copy of a folder holds such a file only where
+  something other than such a reference names it as well, and a manifest that is
+  not asked for is copied without it; up to 3.6 a copy also held a file that a
+  `remainder` names.
+  [Artifact references and byte hashes](#artifact-references-and-byte-hashes)
+  now names this exception and that of the manifest.
 - The schema refuses an [isolation result](localise.md#isolation-result) of 3.7
   with an entry of `without` or of `without_groups` whose `reproduces` is `true`:
   the selected set would still reproduce without that element or without that
@@ -419,7 +433,8 @@ The schemas:
 A 3.7 reader reads every document written under 3.6 as before, except one with a
 path that its operating system takes for one with a drive. It also reads a walk
 folder and a search folder that a 3.6 reader refuses only because of the
-manifest of a change set that enables no change. The replay of a run recorded
+manifest of a change set that enables no change or of the artifact of a release
+reference in a release identity or in `remainder`. The replay of a run recorded
 under 3.6 with the outcome `error` writes its repeated response under 3.7; for
 the run to be reproduced the two responses may differ in `contract_version`
 only. The examples of this pack keep the version they carry, `3.0`, `3.5`, or
@@ -1228,12 +1243,20 @@ SHA-256 of its exact stored bytes, in lower-case hexadecimal:
   reference of the request unchanged, paths included. The documents of one run
   or one comparison that repeat a reference are therefore stored in one
   directory, so that each path resolves to the same file from each of them.
-- One exception, since 3.4: a document of model point tables repeats `release`
+- An exception, since 3.4: a document of model point tables repeats `release`
   and `changes` of the run response unchanged, and their paths stay relative to
   the folder in which the run stored its response, which need not be the folder
   of the document; they are no artifacts of that document. Since 3.5 its member
   `response` names the response, or a copy of it beside the document, as an
   artifact of its own. See [run.md](run.md#model-point-tables).
+- Another exception: in the folders of a walk, a search, and an isolation, the
+  path of the artifact of a release reference in a release identity or in
+  `remainder`, and that of the manifest of a change set that enables no change,
+  need not lead to that file: there may be none, or another one. The documents
+  and copies there repeat both references unchanged, as a recorded result, the
+  engine, or the request of a state names them. A reader of a walk folder or of
+  a search folder does not ask for a file because of such a reference, see
+  [localise.md](localise.md#reader-rules-of-a-walk-folder).
 - A byte hash is required only where a reference points to an artifact stored as
   a file. Exports, change manifests, patch files, and the documents listed in a
   run record are such files and always carry a hash.
