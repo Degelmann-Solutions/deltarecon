@@ -276,14 +276,14 @@ and ``search`` of the quick start, without ``replay``, on the same two revisions
 ``runs/quickstart-<UTC timestamp>/`` below the working directory: it changes into that folder and
 back when it ends, and writes ``release-n/``, ``regression/`` (the run of N+1 in ``regression/run/``),
 ``changes.json`` and ``search/`` there. In four steps, the first ``request`` and ``run``, it explains
-each step, shows its commands as they run from that folder, with every path relative to it, waits for
-Enter (not with ``--no-pause``), and summarises the outcome from the files the step wrote. A
-command gets ``--repositories``, with the clone folder relative to the demo folder, only when the
-demo is given ``--repositories`` or ``DELTARECON_REPOSITORIES`` names a relative folder; otherwise
-the reference model of each command finds the clone itself. The search uses the tolerance profile
-``tolerance-bruttobeitrag.json``: the nearest ``profiles/tolerance-bruttobeitrag.json`` in the
-working directory or one of its parents, else the wheel's copy when installed, else ``profiles/`` of
-the checkout; the regression compares exactly.
+each step, shows its commands as they run from that folder, with every path relative to it, or
+absolute where no relative path leads from it to the file, waits for Enter (not with ``--no-pause``),
+and summarises the outcome from the files the step wrote. A command gets ``--repositories``, with the
+clone folder, only when the demo is given ``--repositories`` or ``DELTARECON_REPOSITORIES`` names a
+relative folder; otherwise the reference model of each command finds the clone itself. The search uses
+the tolerance profile ``tolerance-bruttobeitrag.json``: the nearest
+``profiles/tolerance-bruttobeitrag.json`` in the working directory or one of its parents, else the
+wheel's copy when installed, else ``profiles/`` of the checkout; the regression compares exactly.
 ``--lang de|en`` chooses the language; without it the first non-empty one of ``LC_ALL``,
 ``LC_MESSAGES`` and ``LANG`` decides, else the locale of the system: German for a value that starts
 with ``de`` or ``German``, else English. It exits with 0 when every step has its expected status,
@@ -330,7 +330,9 @@ folder the environment variable ``DELTARECON_REPOSITORIES`` names, else in the n
 in ``repositories/`` in the working directory, where a missing clone is reported. A relative folder
 is taken from the working directory. The run folders are
 where ``--output`` or the path of a request or record names them, relative to the working
-directory; neither the option nor the variable moves them.
+directory; neither the option nor the variable moves them. A command prints the path of a file it wrote
+relative to the working directory, or absolute where no relative path leads to the file: on Windows from one
+drive or share to another, and out of the folder a drive stands for (made with ``subst``, or mapped to a share).
 
 Exit status: 0 for a succeeded run, a reproduced replay, a comparison or a regression run
 without deviation, a written request, a written manifest, written model point tables, a written
@@ -421,11 +423,27 @@ def worker_option(text: str) -> int:
     return value
 
 
+def encodable(text: str) -> str:
+    """``text`` with a replacement for each character stdout cannot encode."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "replace").decode(encoding, "replace")
+
+
 def say(line: str) -> None:
     """Print a line whose text comes from a document or a history: what the command wrote stays
     written, so a character stdout cannot encode must not end it."""
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    print(line.encode(encoding, "replace").decode(encoding, "replace"))
+    print(encodable(line))
+
+
+def shown_path(path: Path) -> str:
+    """The path a command prints for a file it wrote: relative to the working directory, or absolute where no
+    relative path leads from there to the file. Every line that names such a file takes its path from here. An
+    absolute path can hold names of folders that the relative one does not, so a character stdout cannot encode is
+    replaced in it, as :func:`say` does."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # Windows: the working directory is named on another drive or share than the file
+        return encodable(quickstart.relative_to(path, os.curdir))
 
 
 def print_diagnostic(diagnostic: dict) -> None:
@@ -475,7 +493,7 @@ def command_request(args) -> int:
         print("request: rejected")
         print_diagnostic(rejection.diagnostic())
         return 1
-    print(f"request: {os.path.relpath(output)}")
+    print(f"request: {shown_path(output)}")
     return 0
 
 
@@ -493,7 +511,7 @@ def command_run(args) -> int:
     for label, path in (("response", result.response_path), ("export", result.export_path),
                         ("run record", result.record_path)):
         if path is not None:
-            print(f"{label}: {os.path.relpath(path)}")
+            print(f"{label}: {shown_path(path)}")
     return 0 if result.outcome == "succeeded" else 1
 
 
@@ -509,8 +527,8 @@ def command_replay(args) -> int:
     if compared is None:  # a recorded run with the outcome error: its response is compared byte for byte
         same = "the same" if result.outcome == "reproduced_exactly" else "another"
         print(f"the recorded run has ended with an error; the repeated run writes {same} response")
-        print(f"response: {os.path.relpath(result.response_path)}")
-        print(f"replay record: {os.path.relpath(result.record_path)}")
+        print(f"response: {shown_path(result.response_path)}")
+        print(f"replay record: {shown_path(result.record_path)}")
         return 0 if result.outcome.startswith("reproduced_") else 1
     if compared["outcome"] == "compared":
         print(f"deviating coordinates: {len(result.comparison.deviations)}")
@@ -521,11 +539,11 @@ def command_replay(args) -> int:
         print(f"comparison: {compared['outcome']}")
         for diagnostic in compared["diagnostics"]:
             print_diagnostic(diagnostic)
-    print(f"compare request: {os.path.relpath(result.compare_request_path)}")
-    print(f"compare result: {os.path.relpath(result.compare_result_path)}")
+    print(f"compare request: {shown_path(result.compare_request_path)}")
+    print(f"compare result: {shown_path(result.compare_result_path)}")
     if result.comparison.deviations_path is not None:
-        print(f"deviation file: {os.path.relpath(result.comparison.deviations_path)}")
-    print(f"replay record: {os.path.relpath(result.record_path)}")
+        print(f"deviation file: {shown_path(result.comparison.deviations_path)}")
+    print(f"replay record: {shown_path(result.record_path)}")
     return 0 if result.outcome.startswith("reproduced_") else 1
 
 
@@ -560,7 +578,7 @@ def print_comparison(command: str, compared: CompareResult) -> int:
     for label, path in (("compare result", compared.result_path), ("deviation file", compared.deviations_path),
                         ("signature table", compared.signature_path), ("compare record", compared.record_path)):
         if path is not None:
-            print(f"{label}: {os.path.relpath(path)}")
+            print(f"{label}: {shown_path(path)}")
     return 0 if compared.no_deviation else 1
 
 
@@ -607,7 +625,7 @@ def command_regression(args) -> int:
             print_diagnostic(diagnostic)
         for failure in result.run.response.get("failed_model_points", []):
             print(f"failed: model point {failure['model_point_id']}: {failure['message']}")
-        print(f"response: {os.path.relpath(result.run.response_path)}")
+        print(f"response: {shown_path(result.run.response_path)}")
         return 1
     return print_comparison("regression", result.comparison)
 
@@ -628,7 +646,7 @@ def command_derive(args) -> int:
             f"{change['description'].splitlines()[0]}")
     kinds = [entry["kind"] for entry in history["remainder"]]
     print(f"remainder: {', '.join(kinds) if kinds else 'none'}")
-    print(f"manifest: {os.path.relpath(result.manifest_path)}")
+    print(f"manifest: {shown_path(result.manifest_path)}")
     return 0
 
 
@@ -672,7 +690,7 @@ def command_elements(args) -> int:
     say(f"left out: {len(left_out) or 'none'}")
     for line in left_out:
         say(f"  {line}")
-    print(f"manifest: {os.path.relpath(result.manifest_path)}")
+    print(f"manifest: {shown_path(result.manifest_path)}")
     return 0
 
 
@@ -693,7 +711,7 @@ def command_model_points(args) -> int:
         left = f", {left_out[name]} left out" if left_out[name] else ""
         links = f", linked by {', '.join(table['links'])}" if table["links"] else ""
         say(f"  {name}: {result.rows[name]} rows{left}, {len(table['columns'])} columns{links}")
-    print(f"model point tables: {os.path.relpath(result.document_path)}")
+    print(f"model point tables: {shown_path(result.document_path)}")
     return 0
 
 
@@ -711,7 +729,7 @@ def command_breakdown(args) -> int:
     for side, count in result.left_out.items():
         if count:
             say(f"model point tables of the {side} side: {count} row{'' if count == 1 else 's'} left out")
-    print(f"breakdown: {os.path.relpath(result.path)}")
+    print(f"breakdown: {shown_path(result.path)}")
     return 0
 
 
@@ -764,7 +782,7 @@ def command_walk(args) -> int:
             say(f"  diagnostic: {finding['diagnostic']['code']}: {finding['diagnostic']['message']}")
     if result["unattributed"]:
         say(f"unattributed: {', '.join(result['unattributed'])}")
-    say(f"walk result: {os.path.relpath(done.result_path)}")
+    say(f"walk result: {shown_path(done.result_path)}")
     return 0 if done.attributed else 1
 
 
@@ -824,7 +842,7 @@ def command_search(args) -> int:
         say(f"checked against the walk {result['walk']['walk_id']}: {len(result['missed'])} missed")
         for entry in result["missed"]:
             say(f"  missed: {entry['revision']} {entry['quantity']}")
-    say(f"search result: {os.path.relpath(done.result_path)}")
+    say(f"search result: {shown_path(done.result_path)}")
     return 0 if done.searched else 1
 
 
@@ -869,7 +887,7 @@ def command_isolate(args) -> int:
     succeeded, unfit, failing = (result["counts"][name] for name in ("succeeded", "does_not_apply", "fails_in_core"))
     say(f"runs: {succeeded} succeeded, {unfit} do{'es' if unfit == 1 else ''} not apply, "
         f"{failing} fail{'s' if failing == 1 else ''} in the core")
-    say(f"isolation result: {os.path.relpath(done.result_path)}")
+    say(f"isolation result: {shown_path(done.result_path)}")
     return 0
 
 

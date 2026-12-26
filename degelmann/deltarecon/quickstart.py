@@ -10,26 +10,25 @@ search. Step 1 is ``request`` and ``run``; steps 2 to 4 are ``regression``, ``de
 ``--no-pause``); after it, it summarises the outcome from the files the step wrote. Each command
 runs in this process through the command function the demo is given (``__main__.main``, which
 ``__main__`` passes) with its output captured, so it makes every check of the single command; the
-argv run is the argv shown, with every path relative to the demo folder, and ``--engine`` with the
-reference model added at its end, which the demo does not show: the demo
-always computes with the engine of ``delib-history``, whatever ``DELTARECON_ENGINE`` and
+argv run is the argv shown, with every path relative to the demo folder, or absolute where no relative
+path leads from it to the file, and ``--engine`` with the reference model added at its end, which the
+demo does not show: the demo always computes with the engine of ``delib-history``, whatever ``DELTARECON_ENGINE`` and
 ``DELTARECON_ENGINE_PATH`` name.
 
 The repositories folder is worked out from the working directory before the demo changes into its
 folder, as the reference model does it for every command: the demo asks the default engine class,
 which ``engine_selection.engine_class`` loads, through the reference model's own method
-``demo_repositories``. A command gets ``--repositories``, with that folder relative to the demo
-folder, when the demo is given ``--repositories``, when
-``DELTARECON_REPOSITORIES`` names a relative folder, or when neither is given and no folder
+``demo_repositories``. A command gets ``--repositories`` with that folder when the demo is given
+``--repositories``, when ``DELTARECON_REPOSITORIES`` names a relative folder, or when neither is given and no folder
 ``repositories/`` holding the clone was found in the working directory or a parent, so that the
 command reports the missing clone at ``repositories/`` in the working directory and not in the demo
 folder; a clone found upward is passed as well when a search upward from the resolved demo folder
 would find another clone or none (``runs`` a symbolic link to a folder elsewhere, which may hold a
 ``repositories/`` of its own). Otherwise no command gets it: from the demo folder a command finds ``repositories/`` of a
 checkout in a parent folder, and in a package the launcher's absolute variable applies. The search
-gets ``--tolerance`` with the profile relative to the demo folder, or absolute when no relative path
-exists (another drive on Windows). Both are computed from the resolved folders, so they hold when
-``runs`` is a symbolic link.
+gets ``--tolerance`` with the profile. Both paths are relative to the demo folder, or absolute where no
+relative path leads from it to the file, as on Windows from one drive to another (:func:`relative_to`).
+Both are computed from the resolved folders, so they hold when ``runs`` is a symbolic link.
 
 The texts are in English and German. Without ``--lang`` the first non-empty one of ``LC_ALL``,
 ``LC_MESSAGES`` and ``LANG`` decides, else ``locale.getlocale()``: a value that starts with ``de``
@@ -294,18 +293,22 @@ def short(revision: str) -> str:
 
 def relative_to(path: Path | str, start: Path | str) -> str:
     """``path`` relative to the folder ``start``, both taken from the working directory and resolved (so a
-    symbolic link on the way counts as the folder it names); absolute when no relative path exists
-    (another drive on Windows)."""
+    symbolic link on the way counts as the folder it names), when that relative path leads to ``path`` from
+    ``start`` as it is given; else absolute. On Windows there is no relative path from one drive or share to
+    another, and on a drive that stands for a folder (made with ``subst``, or mapped to a share) ``..`` ends at
+    that folder, so no relative path leads out of it."""
+    target = Path(path).resolve()
     try:
-        return os.path.relpath(Path(path).resolve(), Path(start).resolve())
+        relative = os.path.relpath(target, Path(start).resolve())
     except ValueError:
-        return str(Path(path).resolve())
+        return str(target)
+    return relative if Path(start, relative).resolve() == target else str(target)
 
 
 def clone_option(folder: Path, repositories: str | None) -> str | None:
-    """The ``--repositories`` value of every command, relative to the demo folder ``folder``, worked out
-    from the working directory before the demo changes into ``folder``: the folder the reference model
-    names for the demo (``ReferenceModel.demo_repositories``), from ``repositories`` when given, else
+    """The ``--repositories`` value of every command, seen from the demo folder ``folder`` as :func:`relative_to`
+    gives it, worked out from the working directory before the demo changes into ``folder``: the folder the reference
+    model names for the demo (``ReferenceModel.demo_repositories``), from ``repositories`` when given, else
     from ``DELTARECON_REPOSITORIES`` when it names a relative folder, else, when no folder
     ``repositories/`` holding the clone is found upward, ``repositories/`` in the working directory, and
     also the clone folder found upward when the search upward from the resolved demo folder would find
@@ -368,7 +371,8 @@ def main_step(argv: list[str], *, command: Callable[[list[str]], int]) -> tuple[
 
 
 def steps(profile: str, clone: str | None = None) -> dict[str, list[str]]:
-    """The argv of each command, run from the demo folder: every path relative to it."""
+    """The argv of each command, run from the demo folder: every path relative to it, but ``profile`` and
+    ``clone`` as they are given, from :func:`relative_to`."""
     record = str(RELEASE / "run-record.json")
     newer = str(REGRESSION / "run" / "run-record.json")
     argvs = {
