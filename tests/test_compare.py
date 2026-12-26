@@ -665,11 +665,19 @@ def failed_run(world: Path) -> None:
 def error_run(world: Path) -> None:
     shutil.rmtree(world / "right")
     run_side(world, "right", "id,first,last,base\n")
+    add_a_diagnostic(world)
 
 
 def rejected_run(world: Path) -> None:
     shutil.rmtree(world / "right")
     run_side(world, "right", selection={"mode": "subset", "model_point_ids": ["MP-9999"]})
+    add_a_diagnostic(world)
+
+
+def add_a_diagnostic(world: Path) -> None:
+    """A second diagnostic of the run on the right; a comparison takes the code of the first one."""
+    edit_document(world / "right" / "response.json", lambda response: response["diagnostics"].append(
+        {"code": "unmet_prerequisite", "message": "A second entry."}))
 
 
 def duplicate_parameter(record: dict) -> None:

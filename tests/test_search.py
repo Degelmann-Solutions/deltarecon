@@ -1001,6 +1001,31 @@ def test_a_walk_state_that_did_not_run_is_reused_as_a_state_that_did_not_run(wor
     assert reused["runs"]["search"] == 0 and reused["runs"]["reused"] == len(reused["states"])
 
 
+@pytest.mark.parametrize("outcome, broken, code", [
+    ("rejected", (), "unknown_model_point"), ("error", ("v1",), "state_not_readable")], ids=["rejected", "error"])
+def test_the_finding_of_a_state_that_did_not_run_holds_the_first_diagnostic_of_its_response(
+        world, outcome, broken, code):
+    """The tool writes one diagnostic; a response of another writer may hold several."""
+    line = (("v0", "", (), POINTS, PARAMS),
+            ("v1", "Leave MP-A out\n", ("data",), POINTS.replace("MP-A,12,13,1.5\n", ""), PARAMS),
+            ("v2", "Repair MP-A\n", ("data",), POINTS_B, PARAMS))
+    build(world, line)
+    selection = {"mode": "subset", "model_point_ids": ["MP-A", "MP-B"]}
+    older, newer = (record(world, name, WalkStub(line), selection=selection) for name in ("v0", "v2"))
+    run_walk(world, older, newer, WalkStub(line, broken=broken))
+    path = world / "walk" / "state-01" / "response.json"
+    response = stored(path)
+    assert response["outcome"] == outcome
+    response["diagnostics"].append({"code": "unmet_prerequisite", "message": "A second entry."})
+    path.write_bytes(document_bytes(response))
+    rewrite_walk_result(world / "walk", lambda result: result["states"][1]["response"].update(sha256=sha256_file(path)))
+    rewrite_state(world / "walk", 1)
+    (finding,) = run_search(world, older, newer, WalkStub(line), walk=world / "walk", reuse=True).result["findings"]
+    assert finding["code"] == "state_did_not_run" and finding["state"] == 1
+    assert finding["diagnostic"] == response["diagnostics"][0]
+    assert finding["diagnostic"]["code"] == code
+
+
 def test_the_switch_without_a_walk_is_a_usage_error_and_writes_nothing(history, monkeypatch, capsys):
     world, older, newer = history
     before = folder_hashes(world)

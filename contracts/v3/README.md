@@ -390,10 +390,13 @@ and the [deterministic ordering](#deterministic-ordering):
 
 - These sections now name the following facts, which they left out up to 3.6: an
   element order has no member `stage`; no string holds a surrogate code point
-  without its pair; the order of `releases` carries meaning in the run record of a
-  walk, a search, and an isolation as well, and so does the order of the `groups`
-  of an element order and of the ids of a group. All this held before, so neither
-  a document nor the tool changes.
+  without its pair; order carries meaning also in the `diagnostics` of a run
+  response, in `key`, `old`, and `new` of a row entry of a parameter diff, in
+  the `releases` of the run record of a walk, a search, and an isolation, in the
+  `groups` of an element order and the ids of a group, and in the `levels` of an
+  isolation result; and a reader rule may ask for the order in which the tool
+  writes a list. All this held before, so neither a document nor the tool
+  changes.
 
 The schemas:
 
@@ -1323,20 +1326,32 @@ Order carries meaning in these places only:
 
 - `changes` of a manifest: the application order.
 - `quantities` of a response or a compare result: the order of the export columns.
-- `key_columns` and `value_columns` of a keyed table, and `key` and `values` of
-  its rows: each element belongs to the column at the same position.
+- `diagnostics` of a run response: a comparison takes its code from the first
+  entry, and a finding of a walk or a search its diagnostic.
+- `key_columns` and `value_columns` of a keyed table, `key` and `values` of its
+  rows, and `key`, `old`, and `new` of a row entry of a parameter diff: each
+  element belongs to the column at the same position.
 - `releases` of the run record of a comparison: the left release, then the right
   one; of a walk, a search, and an isolation: the older release, then the newer
   one.
 - `groups` of an element order, and the ids of a group: the order in which an
   isolation searches them.
+- `levels` of an isolation result: the order of the search. An entry has no
+  name, so its place alone tells which level it is.
 - `tables` of a model point tables document: the first entry is the table whose
   first column holds the model point ids.
 - `columns` of a table of a model point tables document: each entry belongs to
   the column of the CSV file at the same position.
 
 A reader relies on no other order: not on the order of export rows, of
-references, of enabled change ids, or of any other list.
+references, of enabled change ids, or of any other list. A reader rule may still
+ask for the order in which the tool writes a list and refuse a document with
+another one: for example rule 12 of the
+[deviation file](compare.md#deviation-file), the
+[check against a walk](localise.md#check-against-a-walk), the reader rules of a
+[walk folder](localise.md#reader-rules-of-a-walk-folder) and of a
+[search folder](localise.md#reader-rules-of-a-search-folder), and the
+[environment rule](localise.md#same-environment).
 
 ## Diagnostics
 
