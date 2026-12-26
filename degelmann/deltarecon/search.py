@@ -378,11 +378,12 @@ def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target
 def _copy_manifest(source: Path, folder: Path, changes: dict) -> None:
     """Copy the manifest that the change set ``changes`` names from the folder ``source`` into ``folder``. A set that
     enables no change needs none: nothing is copied when it names none, when the one it names does not stand in
-    ``source`` with its hash, or when ``folder`` holds a file of that name already."""
+    ``source`` with its hash, or when its path begins with the name of a file that ``folder`` holds."""
     manifest = changes.get("manifest")
     if not changes["enabled"]:
         stored = None if manifest is None else artifact_file(source, manifest)
-        if stored is None or sha256_file(stored) != manifest["sha256"] or artifact_file(folder, manifest) is not None:
+        if (stored is None or sha256_file(stored) != manifest["sha256"]
+                or (folder / stored.relative_to(source).parts[0]).exists()):
             return
     stored, copy = (artifact_path(base, manifest) for base in (source, folder))
     copy.parent.mkdir(parents=True, exist_ok=True)

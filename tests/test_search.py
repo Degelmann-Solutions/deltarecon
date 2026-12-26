@@ -22,7 +22,7 @@ import pytest
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.compare import CheckedRun
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, document_bytes,
-                                  read_document, schema_errors, sha256_file)
+                                  read_document, schema_errors, sha256_bytes, sha256_file)
 from degelmann.deltarecon.replay import check_response
 from degelmann.deltarecon.run import UsageError, run_request
 from degelmann.deltarecon.search import Target, read_target, restrict, search, walk_changes, write_target_view
@@ -559,19 +559,24 @@ def test_a_target_view_holds_the_manifest_under_the_path_its_response_names(hist
 
 @pytest.mark.parametrize("path, held, copied", [
     ("manifest/changes.json", True, True), ("manifest/changes.json", False, False), ("missing.json", False, False),
-    # The view writes a file of this name itself.
-    ("results.csv", True, False),
-], ids=["with-its-hash", "with-another-hash", "missing", "the-export"])
+    # The view itself writes a file with the first name of each of these paths.
+    ("results.csv", True, False), ("results.csv/changes.json", True, False),
+    ("response.json/changes.json", True, False),
+], ids=["with-its-hash", "with-another-hash", "missing", "named-as-the-export", "below-the-name-of-the-export",
+        "below-the-name-of-the-response"])
 def test_a_target_view_of_a_state_that_enables_nothing_may_hold_the_manifest_it_names(history, path, held, copied):
     world, older, newer = history
     run_walk(world, older, newer, WalkStub(HISTORY))
     state = world / "walk" / "state-00"
     response = stored(state / "response.json")
     values = check_response(stored(state / "request.json"), response, state)
-    (state / "manifest").mkdir()
-    (state / "manifest" / "changes.json").write_bytes((world / "walk" / "changes.json").read_bytes())
+    for name in ("response.json", "results.csv"):  # another writer may name them otherwise
+        (state / name).rename(state / f"other-{name}")
+    if path != "missing.json":
+        (state / path).parent.mkdir(exist_ok=True)
+        (state / path).write_bytes((world / "walk" / "changes.json").read_bytes())
     response["changes"]["manifest"] = {"path": path, "sha256": sha256_file(state / path) if held else "0" * 64}
-    view, _ = write_target_view(world / "view", state / "response.json", CheckedRun(response, values),
+    view, _ = write_target_view(world / "view", state / "other-response.json", CheckedRun(response, values),
                                 Target((COUNT,), (0, 2)))
     assert stored(view)["changes"] == response["changes"]
     hashes = folder_hashes(world / "view")
@@ -851,6 +856,24 @@ def test_the_files_of_a_folder_hold_a_manifest_no_reader_asks_for_with_all_it_re
     assert closure(folder, ["request.json"]) == (sorted([*asked, *files]) if held else asked)
     with unreadable(folder / "named.json"):
         assert closure(folder, ["request.json"]) == asked
+
+
+def with_a_reference(path: str) -> bytes:
+    """An object that holds a reference to the empty file ``path``."""
+    return document_bytes({"further": {"path": path, "sha256": sha256_bytes(b"")}})
+
+
+@pytest.mark.parametrize("manifest", [
+    b"[" * 1100 + b"]" * 1100,  # deeper than the interpreter recurses
+    with_a_reference("below.txt"),
+], ids=["nested-too-deeply", "an-object-with-a-reference"])
+def test_a_manifest_no_reader_asks_for_is_passed_over_with_all_it_holds_when_it_is_no_reference(tmp_path, manifest):
+    """A comparison in a folder is read for its references alone, without a check of its schema."""
+    for name in ("below.txt", "beside.txt"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "compare.result.json").write_bytes(
+        b'{"enabled": [], "manifest": ' + manifest + b', "beside": ' + with_a_reference("beside.txt") + b"}")
+    assert closure(tmp_path, ["compare.result.json"]) == ["beside.txt", "compare.result.json"]
 
 
 @pytest.mark.parametrize("named, message", [
