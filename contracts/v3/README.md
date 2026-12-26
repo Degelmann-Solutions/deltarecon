@@ -388,12 +388,12 @@ The [artifact references](#artifact-references-and-byte-hashes):
 The [stage identifier](#stage-identifier), the [JSON profile](#json-profile),
 and the [deterministic ordering](#deterministic-ordering):
 
-- Their statements now name what they left out up to 3.6: an element order has
-  no member `stage`; no string holds a surrogate code point without its pair;
-  the order of `releases` carries meaning in the run record of a walk, a search,
-  and an isolation as well, and so does the order of the `groups` of an element
-  order and of the ids of a group. All this held before, so neither a document
-  nor the tool changes.
+- These sections now name the following facts, which they left out up to 3.6: an
+  element order has no member `stage`; no string holds a surrogate code point
+  without its pair; the order of `releases` carries meaning in the run record of a
+  walk, a search, and an isolation as well, and so does the order of the `groups`
+  of an element order and of the ids of a group. All this held before, so neither
+  a document nor the tool changes.
 
 The schemas:
 

@@ -1433,11 +1433,11 @@ def test_readme_states_the_changes_from_3_6():
                   "case, and the tool looked for the file on that drive. On a system that takes `D:x.json` for the "
                   "name of a file the file is read as before.",
                   "The [stage identifier](#stage-identifier), the [JSON profile](#json-profile), and the [deterministic "
-                  "ordering](#deterministic-ordering): - Their statements now name what they left out up to 3.6: an "
-                  "element order has no member `stage`; no string holds a surrogate code point without its pair; the "
-                  "order of `releases` carries meaning in the run record of a walk, a search, and an isolation as well, "
-                  "and so does the order of the `groups` of an element order and of the ids of a group. All this held "
-                  "before, so neither a document nor the tool changes.",
+                  "ordering](#deterministic-ordering): - These sections now name the following facts, which they left "
+                  "out up to 3.6: an element order has no member `stage`; no string holds a surrogate code point "
+                  "without its pair; the order of `releases` carries meaning in the run record of a walk, a search, and "
+                  "an isolation as well, and so does the order of the `groups` of an element order and of the ids of a "
+                  "group. All this held before, so neither a document nor the tool changes.",
                   "and refuses an entry of `without` and one of `without_groups` whose `reproduces` is `true` in a "
                   "document of `3.7` alone"):
         assert named in section, named
