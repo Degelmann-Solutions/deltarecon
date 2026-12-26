@@ -110,11 +110,12 @@ response names that reference in the member `domain_reference`, see
   equality. That the quantities of a response are those of its domain reference
   is the run's obligation, rule 7 of [run.md](run.md#result-completeness).
 
-Every document carries the members `stage` and `contract_version`, with one
-exception: a rejected run response omits `stage` when the request it answers
-exposes none, see [run.md](run.md#rejection). An export file
-has no place for them; it is read only together with the run response that
-references it, and that response carries both.
+Every document carries the members `stage` and `contract_version`, with two
+exceptions: a rejected run response omits `stage` when the request it answers
+exposes none, see [run.md](run.md#rejection), and an
+[element order](localise.md#element-order), since 3.5, has no member `stage`. An
+export file has no place for them; it is read only together with the run
+response that references it, and that response carries both.
 
 Reader rules:
 
@@ -380,6 +381,16 @@ The [artifact references](#artifact-references-and-byte-hashes):
   relative to the directory of its document since 1.0. Up to 3.6 the contract did
   not name this case, and the tool looked for the file on that drive. On a system
   that takes `D:x.json` for the name of a file the file is read as before.
+
+The [stage identifier](#stage-identifier), the [JSON profile](#json-profile),
+and the [deterministic ordering](#deterministic-ordering):
+
+- Their statements now name what they left out up to 3.6: an element order has
+  no member `stage`; no string holds a surrogate code point without its pair;
+  the order of `releases` carries meaning in the run record of a walk, a search,
+  and an isolation as well, and so does the order of the `groups` of an element
+  order and of the ids of a group. All this held before, so neither a document
+  nor the tool changes.
 
 The schemas:
 
@@ -1082,6 +1093,8 @@ files, the files of model point tables, and the wall times of an isolation are C
   text for a non-finite number, and a reader rejects any extension that adds one
   with `invalid_json`. It rejects in the same way a number that is too large for
   a finite binary64 value, such as `1e999`.
+- No string holds a surrogate code point without its pair, not as an escape
+  either; a reader rejects one with `invalid_json`.
 - A reader rejects a document that violates its schema with `schema_violation`.
 - There is no canonical JSON form. White space and member order carry no meaning.
   Equality of results is judged by the compare contract, never by comparing JSON text.
@@ -1309,7 +1322,11 @@ Order carries meaning in these places only:
 - `quantities` of a response or a compare result: the order of the export columns.
 - `key_columns` and `value_columns` of a keyed table, and `key` and `values` of
   its rows: each element belongs to the column at the same position.
-- `releases` of the run record of a comparison: the left release, then the right one.
+- `releases` of the run record of a comparison: the left release, then the right
+  one; of a walk, a search, and an isolation: the older release, then the newer
+  one.
+- `groups` of an element order, and the ids of a group: the order in which an
+  isolation searches them.
 - `tables` of a model point tables document: the first entry is the table whose
   first column holds the model point ids.
 - `columns` of a table of a model point tables document: each entry belongs to

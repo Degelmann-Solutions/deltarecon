@@ -1684,17 +1684,19 @@ REFUSED_BY = {"another-target": "names another target than the search runs it on
               "other-run-id": "State 1 of the search does not name revision 1 of the manifest, its run id, and its "
                               "folder",
               "other-switches": "names other switches than its result",
+              "newer-release-first": "holds other release identities than the two records",
               "reused-state-outside-walk": "State 1 of the search does not name revision 1 of the manifest, its run "
                                            "id, and its folder"}
 
 
-@pytest.mark.parametrize("edit", ["another-target", "no-target", *RESULT_EDITS, "other-switches"])
+@pytest.mark.parametrize("edit", ["another-target", "no-target", *RESULT_EDITS, "other-switches", "newer-release-first"])
 def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismatch(world, edit):
     """The rules of a search folder: an inner state the search ran under the switch target_only names the target
     of the search, and no other state names one; a state stands once and names its revision, its run id, and its
     folder; an end that ran belongs to a state that succeeded; a contribution leads from a state that succeeded to
     a later one and carries the revisions between them; the search has the tolerance profile of the folder and
-    holds the kinds of its two records; its run record names the switches of its result."""
+    holds the kinds of its two records; its run record names the switches of its result, and the older release before
+    the newer one."""
     build_line(world, FACTOR, MIXED, NOTE)
     folder = searched(world, "r0", "r3", "target_only", *(("walk",) if edit == "reused-state-outside-walk" else ()))
     result = stored(folder / "search.result.json")
@@ -1729,6 +1731,8 @@ def test_a_search_folder_that_breaks_a_reader_rule_is_refused_with_search_mismat
         result["states"][1].update(run_id=f"{result['walk']['walk_id']}-state-1", reused=True)
         result["states"][1] = {member: result["states"][1][member] for member in
                                ("state", "revision", "run_id", "outcome", "reused", "response", "export")}
+    elif edit == "newer-release-first":
+        record_document["releases"].reverse()
     else:
         del record_document["switches"]
     if edit in RESULT_EDITS:

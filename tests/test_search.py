@@ -1423,7 +1423,7 @@ def other_domain_reference(folder: Path) -> None:
 
 @pytest.mark.parametrize("case", ["other-records", "other-tolerance", "other-history", "tampered-export",
                                   "duplicated-state", "omitted-state", "broken-chain", "no-walk-folder",
-                                  "other-domain-reference"])
+                                  "other-domain-reference", "newer-release-first"])
 def test_a_walk_that_does_not_fit_is_refused_with_walk_mismatch(cancel, case):
     world, older, newer = cancel
     profile = {"per_quantity": {CASH: {"upper": {"abs_tol": 1, "rel_tol": 0}, "lower": {"abs_tol": 1, "rel_tol": 0},
@@ -1448,12 +1448,18 @@ def test_a_walk_that_does_not_fit_is_refused_with_walk_mismatch(cancel, case):
                                              "broken-chain": break_chain}[case])
     elif case == "other-domain-reference":
         other_domain_reference(world / "walk")
+    elif case == "newer-release-first":  # the order says which of the two releases is the older one
+        walk_record = stored(world / "walk" / "walk.run-record.json")
+        walk_record["releases"].reverse()
+        (world / "walk" / "walk.run-record.json").write_bytes(document_bytes(walk_record))
     before = folder_hashes(world)
     with pytest.raises(Rejection) as caught:
         run_search(world, older, newer, WalkStub(CANCEL), walk=world / "walk")
     assert caught.value.code == "walk_mismatch", caught.value.message
     if case == "other-domain-reference":
         assert "names another domain reference than the two records" in caught.value.message
+    if case == "newer-release-first":
+        assert "holds other release identities than the two records" in caught.value.message
     assert folder_hashes(world) == before and not (world / "search").exists()
 
 

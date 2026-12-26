@@ -125,6 +125,18 @@ def test_json_profile_accepts(text):
     strict_json_text(text)
 
 
+@pytest.mark.parametrize("data", [b'{"a": "\\ude00\\ud83d"}', b'{"a\\ud83d": 1}', b'{"a": "\xed\xa0\xbd"}'],
+                         ids=["the-pair-turned-round", "in-a-member-name", "as-bytes"])
+def test_a_reader_rejects_a_surrogate_code_point_without_its_pair(data):
+    with pytest.raises(documents.Rejection) as caught:
+        documents.parse_document(data)
+    assert caught.value.code == "invalid_json"
+
+
+def test_a_reader_takes_a_surrogate_pair_of_two_escapes_as_one_character():
+    assert documents.parse_document(b'{"a": "\\ud83d\\ude00"}') == {"a": "\U0001f600"}
+
+
 # --- schemas ------------------------------------------------------------------------
 
 
@@ -1417,6 +1429,12 @@ def test_readme_states_the_changes_from_3_6():
                   "been relative to the directory of its document since 1.0. Up to 3.6 the contract did not name this "
                   "case, and the tool looked for the file on that drive. On a system that takes `D:x.json` for the "
                   "name of a file the file is read as before.",
+                  "The [stage identifier](#stage-identifier), the [JSON profile](#json-profile), and the [deterministic "
+                  "ordering](#deterministic-ordering): - Their statements now name what they left out up to 3.6: an "
+                  "element order has no member `stage`; no string holds a surrogate code point without its pair; the "
+                  "order of `releases` carries meaning in the run record of a walk, a search, and an isolation as well, "
+                  "and so does the order of the `groups` of an element order and of the ids of a group. All this held "
+                  "before, so neither a document nor the tool changes.",
                   "and refuses an entry of `without` and one of `without_groups` whose `reproduces` is `true` in a "
                   "document of `3.7` alone"):
         assert named in section, named
@@ -2012,6 +2030,33 @@ def test_the_pack_states_that_a_path_with_a_drive_counts_as_the_path_of_a_missin
             "that takes `D:x.json` for the name of a file it names that file.") in " ".join(references.split())
     assert ("| `artifact_missing` | A referenced file does not exist, or the operating system of the reader takes its "
             "path for one with a drive. |") in readme
+
+
+def test_the_pack_names_the_two_documents_that_may_have_no_stage():
+    readme = " ".join((PACK / "README.md").read_text("utf-8").split())
+    assert ("Every document carries the members `stage` and `contract_version`, with two exceptions: a rejected run "
+            "response omits `stage` when the request it answers exposes none, see [run.md](run.md#rejection), and an "
+            "[element order](localise.md#element-order), since 3.5, has no member `stage`. An export file has no place "
+            "for them; it is read only together with the run response that references it, and that response carries "
+            "both.") in readme
+    shapes = {name: shape for schema in load_schemas().values() for name, shape in schema.get("$defs", {}).items()
+              if "document" in shape.get("properties", {})}
+    assert all("contract_version" in shape["required"] for shape in shapes.values())
+    assert {name: "stage" in shape["properties"] for name, shape in shapes.items() if "stage" not in shape["required"]
+            } == {"run_response_rejected": True, "element_order": False}
+
+
+def test_the_pack_states_which_strings_a_document_holds_and_where_order_carries_meaning():
+    """The tests of the walk, the search, and the isolation hold the order of the releases and of the groups, and those
+    of the JSON profile the strings."""
+    readme = (PACK / "README.md").read_text("utf-8")
+    profile = " ".join(readme.split("\n### JSON profile\n")[1].split("\n### ")[0].split())
+    assert ("such as `1e999`. - No string holds a surrogate code point without its pair, not as an escape either; a "
+            "reader rejects one with `invalid_json`. - ") in profile
+    places = readme.split("\nOrder carries meaning in these places only:\n")[1].split("\nA reader relies on no other")[0]
+    assert ("- `releases` of the run record of a comparison: the left release, then the right one; of a walk, a search, "
+            "and an isolation: the older release, then the newer one. - `groups` of an element order, and the ids of a "
+            "group: the order in which an isolation searches them. - `tables` ") in " ".join(places.split())
 
 
 def test_the_pack_states_the_rows_the_writer_leaves_out():
