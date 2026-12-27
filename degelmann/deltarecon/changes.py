@@ -37,11 +37,12 @@ def check_manifest_rules(manifest: dict) -> None:
     if repeated:
         raise _invalid("Two changes of the manifest have the same id.", repeated)
 
+    known = set(ids)
     for change in changes:  # rule 2
         for member in ("prerequisites", "conflicts"):
             if change["id"] in change[member]:
                 raise _invalid(f"A change names itself in {member}.", [change["id"]])
-            if any(other not in ids for other in change[member]):
+            if any(other not in known for other in change[member]):
                 raise _invalid(f"A change names an id in {member} that the manifest does not hold.",
                                [change["id"]])
 
