@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compare import COMPARE_REQUEST, CompareResult, compare, compare_request_document, read_tolerance
-from .documents import artifact_reference, copy_files, document_bytes, write_document, write_new
+from .documents import artifact_path, artifact_reference, copy_files, document_bytes, write_document, write_new
 from .protocol import Engine, UsageError
 from .replay import RecordedRun, check_recorded_stage, read_recorded_run, refuse_target_only
 from .run import RECORD_NAME, RunResult, run_request, run_request_document
@@ -97,7 +97,7 @@ def regression(recorded: RecordedRun, release: dict, output: Path | str, engine:
 
         compare_request = compare_request_document(
             recorded.record["stage"], f"compare-{run_id}",
-            (artifact_reference(output, output / RECORDED_FOLDER / recorded.response_ref["path"]),
+            (artifact_reference(output, artifact_path(output / RECORDED_FOLDER, recorded.response_ref)),
              artifact_reference(output, output / RECORDED_FOLDER / recorded.record_path.name)),
             (artifact_reference(output, run.response_path),
              artifact_reference(output, output / RUN_FOLDER / RECORD_NAME)),

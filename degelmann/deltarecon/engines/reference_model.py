@@ -3,7 +3,7 @@
 This is the only module that imports modelx and the only one that reads the clone, with
 dulwich; no module of the package starts a process, so no installed Git is needed. It checks
 the release identity, restores the state of the named revisions to a scratch folder,
-applies the enabled text patches or elements of a revision there, lists the model points,
+applies the enabled text patches or elements of revisions there, lists the model points,
 projects a selection, maps the model's variables to the quantity names of the domain
 reference, reports failures, and builds the parameter inventory. It also reads the history
 between two revisions (the main line, the log messages, and the classes of the touched
@@ -60,7 +60,7 @@ import of the exported package that fails ends the run with the outcome ``error`
 
 Within one engine object the package exported for a state is kept, keyed by the files of the
 product folder (the model point table as laid over it), and copied into a later state with the
-same files instead of being exported again; a state with text patches or elements of a revision
+same files instead of being exported again; a state with text patches or elements of revisions
 is always exported. The copies lie in a temporary folder that lives no longer than the engine
 object.
 
@@ -80,7 +80,9 @@ arguments: ``RLV_DE_S.Projection[16].lapse_rate(t=3)``. On the path ``modelx`` i
 the ``FormulaError``, on the path ``export`` from the innermost frame of an exported formula;
 a frame of a library the formula calls does not count. Without a formula the message is
 ``<output> raised <Kind>: <last line of the message>``, or ``<output> raised <Kind>`` for an
-empty message. The problems of one point are joined with ``; ``.
+empty message. The problems of one point are joined with ``; ``. A ``sys.exit`` in a formula fails
+the point on the path ``modelx`` alone, where modelx takes it for an error of the formula; on the
+path ``export`` it ends the run with the outcome ``error``.
 
 Target-only runs
 ----------------
@@ -106,8 +108,9 @@ reads the model with ``mx.read_model``. It computes with single-threaded BLAS (s
 ``workers.ordered_map``). It projects a point by its row and returns the
 periods or the message of its failure; the parent keeps the order of the selection. The
 pool ends with the session call, before the scratch folder is removed. With one worker the
-points are projected in the parent, one after the other. The worker count changes no byte of
-any document and is not recorded.
+points are projected in the parent, one after the other. The worker count is not recorded, and
+changes no byte of any document as long as no worker dies. A worker that ends before it returns its
+results, as one the system stops for want of memory, ends the run with the outcome ``error``.
 
 Changes
 -------
@@ -127,11 +130,13 @@ the label of the base identity, and the present engine version of the computatio
 base identity names.
 
 A change of the type ``revision_element`` names a part of one commit, see
-:mod:`degelmann.deltarecon.elements`. The enabled elements of one commit are applied to the files
-of the release of the request before they are written, the model point table being that of the
-input-data commit. Each file an element touches must be, in that release, the file before the
-commit; no other file is compared. ``revision_files`` gives the files of a commit that differ from
-its first parent and have a class, see "History". A path without a class, and one whose mode alone
+:mod:`degelmann.deltarecon.elements`. The enabled elements, of one commit or of the span of commits
+their manifest names, are applied to the files of the release of the request before they are written,
+the model point table being that of the input-data commit. Each file an element of one commit touches
+must be, in that release, the file before the commit; no other file is compared. With a span every file
+that an element of the span touches, enabled or not, must be that of the older commit, but for the model
+point table when no element of it is enabled. ``revision_files`` gives the files of a commit that differ
+from its first parent and have a class, see "History". A path without a class, and one whose mode alone
 changed, is left out.
 
 Model point tables
@@ -203,6 +208,7 @@ from dulwich.objectspec import AmbiguousShortId, parse_commit
 from dulwich.repo import Repo
 
 from .. import changes as changes_contract
+from .. import interruption
 from ..compare import target_window
 from ..elements import REVISION_ELEMENT, subset_contents
 from ..protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, ChangedFile, History, ModelPointFailure, ModelPointTable,
@@ -1026,6 +1032,7 @@ class ReferenceModelSession:
                 outcomes[model_point_id] = failure
         if self._workers <= 1 or len(rows) <= 1 or self._state is None:
             for model_point_id, index in rows.items():
+                interruption.check()  # modelx takes Ctrl+C for an error of a formula, which fails the point before
                 try:
                     outcomes[model_point_id] = getattr(self, projector)(index, *arguments)
                 except ModelPointFailure as failure:
@@ -1288,7 +1295,7 @@ class ReferenceModel:
     def _state_files(self, stage: str, release: dict, enabled: list[dict], repositories: Path, hold,
                      identity) -> tuple[Path, dict[str, str], dict[str, bytes | None], list[dict]]:
         """The clone, the files of the state the arguments of :meth:`open` name (path and blob id), the
-        content the enabled elements of a commit give (empty without an element), and the enabled text
+        content the enabled elements give (empty without an element), and the enabled text
         patches, which are applied to a written tree only.
 
         ``identity`` reads the state revision and the input-data revision of ``release``: :meth:`open`
@@ -1312,7 +1319,7 @@ class ReferenceModel:
         def base_content(name: str) -> bytes | None:
             return file_contents(clone, files, [name])[name] if name in files else None
 
-        # The content of the files the enabled elements of a commit touch; empty without an element.
+        # The content of the files the enabled elements touch; empty without an element.
         changed = subset_contents(enabled, SOURCE, lambda name: self.revision_files(stage, name, repositories),
                                   base_content)
         if revisions:  # the state after the last enabled revision; the request's state is the base

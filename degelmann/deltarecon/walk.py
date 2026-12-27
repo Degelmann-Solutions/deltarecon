@@ -51,16 +51,17 @@ The checks before the first run, the folder setup, the run of a state, the check
 ends, and the comparisons kept are shared with the search of ``degelmann/deltarecon/search.py``
 (:func:`prepare`, :class:`States`), as is the reader of a walk folder
 (:func:`read_walk_folder`), which applies the reader rules of a walk folder. The environment rule
-(:func:`same_environment`) and the copy of everything a folder references (:func:`closure`) also serve the
+(:func:`same_environment`) and the list of the files a copy of a folder holds (:func:`closure`) also serve the
 reader of a search folder of ``degelmann/deltarecon/search.py``, which an isolation applies.
 """
 from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
-from collections.abc import Mapping, Set
-from contextlib import contextmanager
+from collections.abc import Iterator, Mapping, Set
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -68,9 +69,9 @@ from . import changes as changes_contract
 from .compare import (COMPARE_REQUEST, CheckedRun, CompareResult, align, compare, compare_request_document,
                       compare_runs, domain_reference, read_tolerance, shows_no_deviation)
 from .derive import CLASS_ORDER, build_manifest, read_derive_input, remainder
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, SCHEMA_FOLDERS, Rejection, artifact_reference,
-                        check_artifact, copy_files, document_bytes, parse_document, read_document, sha256_file,
-                        write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, SCHEMA_FOLDERS, Rejection, artifact_file,
+                        artifact_path, artifact_reference, check_artifact, copy_files, document_bytes, is_file,
+                        parse_document, read_bytes, read_document, sha256_file, write_document, write_new)
 from .protocol import Engine, UsageError
 from .replay import RecordedRun, check_recorded_stage, check_response
 from .run import RunResult, run_record, run_request, run_request_document
@@ -411,7 +412,8 @@ class States:
         copy_files(recorded.folder, self.output / side, recorded.files())
 
     def recorded_files(self, recorded: RecordedRun, side: str) -> tuple[Path, Path]:
-        return (self.output / side / recorded.response_ref["path"], self.output / side / recorded.record_path.name)
+        return (artifact_path(self.output / side, recorded.response_ref),
+                self.output / side / recorded.record_path.name)
 
     def state_changes(self, k: int) -> tuple[list[str], list[str] | None]:
         """The enabled changes and the held kinds of the request of state ``k``."""
@@ -690,61 +692,99 @@ class WalkFolder:
     folder: Path
     result: dict = field(repr=False)
     record: dict = field(repr=False)
-    files: list[str] = field(repr=False)  # every file the walk documents reference, transitively, by relative path
+    files: list[str] = field(repr=False)  # the walk documents and what they reference, see :func:`closure`
 
 
 def _mismatch(message: str, code: str = "walk_mismatch") -> Rejection:
     return Rejection(code, message)
 
 
-def _artifact_nodes(node, found: list[dict]) -> list[dict]:
-    """Every artifact reference of a document outside the release identities: an object with
-    exactly ``path`` and ``sha256``. A release reference is opaque and is not followed."""
+def _artifact_nodes(node) -> Iterator[tuple[dict, bool]]:
+    """Every artifact reference of a document, an object with exactly ``path`` and ``sha256``, each with whether a
+    folder has to hold the file. It need not hold the manifest of a change set that enables no change: a request may
+    name one and its response then repeats it, but a run does not read it, and the copy of a recorded run does not
+    hold it. A member ``manifest`` of such a set that is no reference is passed over with all it holds.
+
+    A release reference in a release identity or in a remainder is opaque and is not followed: the copy of a recorded
+    run does not hold its artifact either. So the members ``release`` and ``releases`` are passed over, and a member
+    ``remainder`` in the form the schemas give it, a list of objects with exactly ``kind``, ``from``, and ``to``. One
+    of another form, as a realisation of a type of the engine's own may hold it, is followed like any other member."""
     if isinstance(node, dict):
         if set(node) == {"path", "sha256"}:
-            found.append(node)
+            yield node, True
         for key, value in node.items():
-            if key not in ("release", "releases"):
-                _artifact_nodes(value, found)
+            if key == "manifest" and node.get("enabled") == []:
+                if isinstance(value, dict) and set(value) == {"path", "sha256"}:
+                    yield value, False
+            elif key == "remainder" and isinstance(value, list) and all(
+                    isinstance(entry, dict) and set(entry) == {"kind", "from", "to"} for entry in value):
+                continue
+            elif key not in ("release", "releases"):
+                yield from _artifact_nodes(value)
     elif isinstance(node, list):
         for value in node:
-            _artifact_nodes(value, found)
-    return found
+            yield from _artifact_nodes(value)
 
 
-def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk") -> list[str]:
-    """The files ``starts`` name and every file their documents reference, directly or through a
-    referenced document, each existing below ``folder`` with its hash. By relative path. A file that is
-    missing, not readable, outside the folder, or of another hash is refused with ``code``; ``procedure``
-    names the folder in the message."""
+def _referenced(folder: Path, relative: str, reference: dict, code: str, procedure: str) -> str:
+    """The file that ``reference`` in the file ``relative`` of a walk or a search folder names, which exists below
+    ``folder`` with its hash. By relative path, as the reference names it: a link keeps its own name, and the file it
+    leads to has to lie below ``folder`` as well. The reference is followed from the name of the file that holds it,
+    also when that file is a link, and not from the place its link leads to."""
+    try:
+        path = Path(os.path.normpath(artifact_path((folder / relative).parent, reference)))
+        inner = path.relative_to(folder).as_posix()
+        path.resolve().relative_to(folder)
+    except (Rejection, ValueError):  # a path that names a drive, or one that leads out of the folder, also by a link
+        raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.", code) from None
+    if not is_file(path) or sha256_file(path) != reference["sha256"]:
+        raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.", code)
+    return inner
+
+
+def closure(folder: Path, starts: list[str], code: str = "walk_mismatch", procedure: str = "walk",
+            whole: bool = False) -> list[str]:
+    """The files ``starts`` name and every file their documents reference outside the release references of a
+    release identity or of a remainder, directly or through a referenced document, each referenced one existing
+    below ``folder`` with its hash. By relative path, as its reference names it, so that a copy holds it where the
+    reference leads, also when it is a link in ``folder`` (:func:`_referenced`). The files of ``starts`` are taken by
+    their name: none of these documents states the hash of the run record of a walk, a search, or a state, and such a
+    record may be a link that leads out of ``folder``. A file that is missing, a referenced one outside the folder,
+    as every path that names a drive, or of another hash, and a ``.json`` file that is not readable as a document,
+    are refused with ``code``; ``procedure`` names the folder in the message.
+
+    The manifest of a change set that enables no change is not asked for (:func:`_artifact_nodes`). Where ``folder``
+    holds it and every file it references in turn, each with its hash, they are among the files, and so in every copy
+    of the folder; else that reference is passed over. ``whole`` is for this second case alone, the files of such a
+    manifest: a further one that they name is asked for, and a file that is no document has no references."""
     seen: dict[str, None] = {}
+    manifests: list[tuple[str, dict]] = []  # those not asked for, each with the file that references it
     pending = list(starts)
     while pending:
         relative = pending.pop(0)
         if relative in seen:
             continue
         path = folder / relative
-        if not path.is_file():
+        if not is_file(path):
             raise _mismatch(f"The {procedure} folder holds no file {relative}.", code)
         seen[relative] = None
         try:
             document = parse_document(path.read_bytes())
         except Rejection as rejection:
-            if path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
+            if whole or path.suffix != ".json":  # an export or a deviation file; a document may have another suffix
                 continue
             raise _mismatch(f"The file {relative} of the {procedure} folder is not readable: {rejection.message}",
                             code) from None
-        for reference in _artifact_nodes(document, []):
-            target = (path.parent / reference["path"]).resolve()
-            try:
-                inner = target.relative_to(folder).as_posix()
-            except ValueError:
-                raise _mismatch(f"The file {relative} references a file outside the {procedure} folder.",
-                                code) from None
-            if not target.is_file() or sha256_file(target) != reference["sha256"]:
-                raise _mismatch(f"The file {inner}, which {relative} references, is missing or has another hash.",
-                                code)
-            pending.append(inner)
+        for reference, needed in _artifact_nodes(document):
+            if needed or whole:
+                pending.append(_referenced(folder, relative, reference, code, procedure))
+            else:
+                manifests.append((relative, reference))
+    for relative, reference in manifests:
+        # Passed over: a file is missing, altered, not readable, or nested too deeply, or a path is no text.
+        with suppress(Rejection, UsageError, RecursionError, TypeError):
+            manifest = _referenced(folder, relative, reference, code, procedure)
+            seen |= dict.fromkeys(closure(folder, [manifest], code, procedure, whole=True))
     return sorted(seen)
 
 
@@ -752,7 +792,7 @@ def same_manifest(path: Path, manifest: dict) -> bool:
     """Whether the stored manifest at ``path`` is ``manifest`` byte for byte, apart from its contract
     version: a walk folder written under an earlier version the tool reads holds the same manifest
     with that version."""
-    data = path.read_bytes()
+    data = read_bytes(path)
     try:
         version = parse_document(data).get("contract_version")
     except Rejection:
@@ -766,11 +806,12 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
     search of ``prepared``: the same records, manifest, tolerance profile, and held kinds
     (:func:`held_mismatch`), and for every state the request the search would send on the present engine.
 
-    Raises a :class:`Rejection` with ``walk_not_attributed`` or ``walk_mismatch``.
+    Raises a :class:`Rejection` with ``walk_not_attributed`` or ``walk_mismatch``, and a :class:`UsageError`
+    for a file that cannot be read.
     """
     folder = Path(folder).resolve()
     record_path, result_path = folder / RECORD_NAME, folder / RESULT_NAME
-    if not record_path.is_file() or not result_path.is_file():
+    if not is_file(record_path) or not is_file(result_path):
         raise _mismatch(f"The folder holds no {RECORD_NAME} or no {RESULT_NAME}.")
     try:
         record = read_document(record_path, RECORD_SCHEMA, "run_record")
@@ -800,8 +841,8 @@ def read_walk_folder(folder: Path | str, prepared: Prepared) -> WalkFolder:
         copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
             raise _mismatch(f"The walk was not started from the {role.split('_')[0]} record given.")
-    manifest_path = folder / result["manifest"]["path"]
-    if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
+    manifest_path = artifact_file(folder, result["manifest"])
+    if (manifest_path is None or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
         raise _mismatch("The manifest of the walk is not the one derived again.")
     if result["tolerance"] != prepared.profile:
@@ -842,13 +883,20 @@ def same_environment(folder: Path, states: list[dict], prepared: Prepared, code:
     names = []
     for state in states:
         k = state["state"]
-        state_folder = Path(state["response"]["path"]).parent.as_posix()
-        request_name, record_name = f"{state_folder}/{REQUEST_NAME}", f"{state_folder}/run-record.json"
-        names += [request_name, record_name]
         try:
-            request = read_document(folder / request_name, RUN_SCHEMA, "run_request")
-            state_record = read_document(folder / record_name, RECORD_SCHEMA, "run_record")
-        except (OSError, Rejection):
+            response_path = artifact_path(folder, state["response"])
+        except Rejection as rejection:
+            raise _mismatch(f"The {procedure} folder holds no response of state {k}: {rejection.message}",
+                            code) from None
+        request_path, record_path = response_path.parent / REQUEST_NAME, response_path.parent / "run-record.json"
+        for path in (request_path, record_path, response_path):
+            if not is_file(path):
+                raise _mismatch(f"The {procedure} folder holds no file {path.relative_to(folder).as_posix()}.", code)
+        names += [path.relative_to(folder).as_posix() for path in (request_path, record_path)]
+        try:
+            request = read_document(request_path, RUN_SCHEMA, "run_request")
+            state_record = read_document(record_path, RECORD_SCHEMA, "run_record")
+        except Rejection:
             raise _mismatch(f"The folder of state {k} holds no readable request or run record.", code) from None
         if request.get("target") != target(k):
             if target(k) is None and procedure == "walk":  # a walk runs every state in full
@@ -858,8 +906,8 @@ def same_environment(folder: Path, states: list[dict], prepared: Prepared, code:
                             f"{procedure} runs it on.", code)
         if state["outcome"] == "succeeded":  # its response names the domain reference of the two records
             try:
-                response = read_document(folder / state["response"]["path"], RUN_SCHEMA, "run_response")
-            except (OSError, Rejection):
+                response = read_document(response_path, RUN_SCHEMA, "run_response")
+            except Rejection:
                 raise _mismatch(f"The folder of state {k} holds no readable response.", code) from None
             if domain_reference(response) != domain_reference(prepared.older.response):
                 raise _mismatch(f"The response of state {k} of the {procedure} names another domain reference than "
@@ -871,9 +919,9 @@ def same_environment(folder: Path, states: list[dict], prepared: Prepared, code:
                 or state_record.get("releases") != [release]):
             raise _mismatch(f"State {k} of the {procedure} ran on another request or another engine than the "
                             "present engine would run.", code)
-        if "manifest" in changes:  # the enabled revisions are those of the manifest derived again
-            state_manifest = (folder / state_folder / changes["manifest"]["path"]).resolve()
-            if not state_manifest.is_file() or not same_manifest(state_manifest, prepared.manifest):
+        if enabled:  # they are revisions of the manifest derived again
+            state_manifest = artifact_file(response_path.parent, changes["manifest"])
+            if state_manifest is None or not same_manifest(state_manifest, prepared.manifest):
                 raise _mismatch(f"State {k} of the {procedure} ran on another manifest than the one derived again.",
                                 code)
     return names

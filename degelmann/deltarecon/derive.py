@@ -1,4 +1,4 @@
-"""The manifests the tool writes itself: of a history, and of the elements of one revision.
+"""The manifests the tool writes itself: of a history, and of the elements of one revision or of several.
 
 The derived change manifest of ``contracts/v3/changes.md``
 ----------------------------------------------------------
@@ -38,16 +38,30 @@ enables any subset of it whose prerequisites are enabled.
 
 :func:`element_manifest` builds the manifest without writing it; ``elements`` writes it, and an isolation
 (``degelmann/deltarecon/isolate.py``) searches it.
+
+The element manifest of several revisions
+-----------------------------------------
+:func:`derive_span` asks the engine for the history between an older and a newer revision and for the files each
+revision after the older one changes, and writes the elements of all of them into one manifest, in the order of the
+history. Each element is the one its revision alone gives, and names in ``span`` the source of the history and the
+two revisions, so that a run knows the state the elements apply to and every revision between.
+
+- ``base_release`` is the label the caller gives the older state, and ``manifest_id`` is
+  ``elements-<older revision>-<newer revision>``.
+- A revision that yields no element is no fault; a span without any element is one.
+- Before the manifest is written, all elements together must give the files of the newer state on every path they
+  touch, byte for byte. A change that the engine leaves out can stand in the way of that; the span is then refused.
 """
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import changes as changes_contract
 from .documents import CHANGES_SCHEMA, CONTRACT_VERSION, Rejection, schema_errors, write_document
-from .elements import REVISION_ELEMENT, split, subset_contents
+from .elements import REVISION_ELEMENT, split, split_span, subset_contents
 from .protocol import Engine, History, RevisionFiles, UsageError
 from .replay import RecordedRun, read_recorded_run, refuse_target_only
 from .run import request_stage
@@ -130,6 +144,13 @@ def new_file(output: Path | str, what: str) -> Path:
     return output
 
 
+def _check_history(history: History) -> None:
+    _check_source(history.source)
+    ids = [revision.id for revision in history.revisions]
+    if ids and (ids[-1] != history.newer or history.older in ids) or (not ids and history.older != history.newer):
+        raise RuntimeError("the engine returns a history that does not lead from the older to the newer revision")
+
+
 def _new_manifest(output: Path | str) -> Path:
     """The path of a manifest to write: a file that does not exist, in a folder that does."""
     return new_file(output, "the manifest")
@@ -137,10 +158,8 @@ def _new_manifest(output: Path | str) -> Path:
 
 def build_manifest(history: History, stage: str, base_release: str, determines, rest: list[dict]) -> dict:
     """The manifest of a history: one change per revision, chained by one prerequisite each."""
-    _check_source(history.source)
+    _check_history(history)
     ids = [revision.id for revision in history.revisions]
-    if ids and (ids[-1] != history.newer or history.older in ids) or (not ids and history.older != history.newer):
-        raise RuntimeError("the engine returns a history that does not lead from the older to the newer revision")
     changes = []
     for index, revision in enumerate(history.revisions):
         _check_classes(revision.classes)
@@ -191,16 +210,38 @@ class ElementsResult:
     files: RevisionFiles = field(repr=False)  # the two revisions, the files, and the paths left out
 
 
-def build_element_manifest(files: RevisionFiles, stage: str, base_release: str) -> dict:
-    """The manifest of the elements of one revision, once all of them together give its files.
-
-    Raises :class:`UsageError` when the revision yields no element or one that no manifest can hold.
-    """
+def _check_files(files: RevisionFiles) -> None:
     _check_source(files.source)
     _check_classes(file.change_class for file in files.files)
     paths = [file.path for file in files.files]
     if len(set(paths)) != len(paths) or set(paths) & set(files.left_out):
         raise RuntimeError(f"the engine returns a path of the revision {files.revision} more than once")
+
+
+def _element_document(changes: list[dict], stage: str, base_release: str, older: str, newer: str) -> dict:
+    """The manifest of the elements ``changes`` on the state after the revision ``older``."""
+    return {
+        "document": "change_manifest", "contract_version": CONTRACT_VERSION, "stage": stage,
+        "manifest_id": f"elements-{older}-{newer}", "base_release": base_release,
+        "changes": changes,
+    }
+
+
+def _checked(manifest: dict) -> dict:
+    """``manifest`` once it keeps its schema and the manifest rules; a broken schema is a usage error."""
+    errors = schema_errors(manifest, CHANGES_SCHEMA)
+    if errors:
+        raise UsageError(f"the manifest would violate its schema at {errors[0]}")
+    changes_contract.check_manifest_rules(manifest)
+    return manifest
+
+
+def build_element_manifest(files: RevisionFiles, stage: str, base_release: str) -> dict:
+    """The manifest of the elements of one revision, once all of them together give its files.
+
+    Raises :class:`UsageError` when the revision yields no element or one that no manifest can hold.
+    """
+    _check_files(files)
     changes = split(files)
     if not changes:
         raise UsageError(f"the revision {files.revision} yields no element: it changes the content of no file that "
@@ -209,11 +250,7 @@ def build_element_manifest(files: RevisionFiles, stage: str, base_release: str) 
                                {file.path: file.before for file in files.files}.get)
     if contents != {file.path: file.after for file in files.files if file.before != file.after}:
         raise RuntimeError(f"the elements of the revision {files.revision} together do not give its files")
-    return {
-        "document": "change_manifest", "contract_version": CONTRACT_VERSION, "stage": stage,
-        "manifest_id": f"elements-{files.before}-{files.revision}", "base_release": base_release,
-        "changes": changes,
-    }
+    return _element_document(changes, stage, base_release, files.before, files.revision)
 
 
 def splitter(engine: Engine):
@@ -235,12 +272,7 @@ def element_manifest(engine: Engine, stage: str, label: str, revision: str,
     or one no manifest can hold, and when the manifest would violate its schema.
     """
     files = splitter(engine)(stage, revision, repositories)
-    manifest = build_element_manifest(files, stage, label)
-    errors = schema_errors(manifest, CHANGES_SCHEMA)
-    if errors:
-        raise UsageError(f"the manifest would violate its schema at {errors[0]}")
-    changes_contract.check_manifest_rules(manifest)
-    return manifest, files
+    return _checked(build_element_manifest(files, stage, label)), files
 
 
 def derive_elements(engine: Engine, output: Path | str, *, stage: str | None, label: str, revision: str,
@@ -256,3 +288,84 @@ def derive_elements(engine: Engine, output: Path | str, *, stage: str | None, la
     manifest, files = element_manifest(engine, stage, label, revision, engine.repositories_folder(repositories))
     write_document(output, manifest, CHANGES_SCHEMA)
     return ElementsResult(output, manifest, files)
+
+
+# --- the elements of several revisions ---------------------------------------------------
+
+
+@dataclass
+class SpanResult:
+    manifest_path: Path
+    manifest: dict = field(repr=False)
+    span: dict  # the source of the history and the older and the newer revision, as each element names them
+    revisions: list[RevisionFiles] = field(repr=False)  # the oldest first, those without an element included
+
+
+def build_span_manifest(span: dict, revisions: list[RevisionFiles], stage: str, base_release: str) -> dict:
+    """The manifest of the elements of every revision of a span, once all of them together give the files of the
+    newer state on every path they touch.
+
+    ``revisions`` is what each revision after ``span["from"]`` up to ``span["to"]`` changes, the oldest first. Raises
+    :class:`UsageError` when none of them yields an element, when one of them has a change that no manifest can hold,
+    and, with the path, when all elements together do not give a file of the newer state.
+    """
+    last = span["from"]
+    for files in revisions:
+        _check_files(files)
+        if files.source != span["source"] or files.before != last:
+            raise RuntimeError(f"the engine returns for the revision {files.revision} another source or another "
+                               "revision before it than its history names")
+        last = files.revision
+    changes = split_span(span, revisions)
+    if not changes:
+        raise UsageError(f"no revision after {span['from']} up to {span['to']} yields an element: none changes the "
+                         "content of a file that has a class and that the engine uses for the stage")
+    older: dict[str, bytes | None] = {}
+    newer: dict[str, bytes | None] = {}
+    for files in revisions:
+        for file in files.files:
+            older.setdefault(file.path, file.before)
+            newer[file.path] = file.after
+    paths = {change["id"]: change["realisation"]["path"] for change in changes}
+    try:
+        contents = subset_contents(changes, span["source"], {files.revision: files for files in revisions}.__getitem__,
+                                   older.get)
+        wrong = [path for path in paths.values() if contents.get(path) != newer[path]]
+    except Rejection as rejection:  # an element does not fit: the engine leaves out a change before it
+        wrong = [paths[rejection.change_ids[0]]]
+    if wrong:
+        raise UsageError(f"all elements together do not give the file {wrong[0]!r} of the revision {span['to']}: the "
+                         "split leaves out a change of the file between two of them")
+    return _element_document(changes, stage, base_release, span["from"], span["to"])
+
+
+def derive_span(engine: Engine, output: Path | str, *, stage: str | None, label: str, older: str, newer: str,
+                repositories: Path | str | None = None) -> SpanResult:
+    """Split every revision after ``older`` up to ``newer`` into its elements and write one manifest of all of them to
+    ``output``.
+
+    The base release of the manifest is the state after the revision ``older``, under the label ``label``. The engine
+    reads the two names as it reads the one of a request, and a :class:`Rejection` with ``unrelated_revisions`` says
+    that the older revision does not lie on the main line of the newer one. Without ``stage`` the manifest is of the
+    engine's only stage. A history that is cut off is a :class:`UsageError`, also where it lacks one of the two.
+    """
+    output = _new_manifest(output)
+    revision_files = splitter(engine)
+    stage = request_stage(stage, engine.stages)
+    repositories = engine.repositories_folder(repositories)
+
+    def release(name: str) -> dict:
+        try:
+            return engine.describe(stage, label, name, {}, repositories)
+        except Rejection:
+            with suppress(Rejection):  # the split of the name says so when the history is cut off before it
+                revision_files(stage, name, repositories)
+            raise
+
+    history = engine.history(release(older), release(newer), repositories)
+    _check_history(history)
+    span = {"source": history.source, "from": history.older, "to": history.newer}
+    revisions = [revision_files(stage, revision.id, repositories) for revision in history.revisions]
+    manifest = _checked(build_span_manifest(span, revisions, stage, label))
+    write_document(output, manifest, CHANGES_SCHEMA)
+    return SpanResult(output, manifest, span, revisions)

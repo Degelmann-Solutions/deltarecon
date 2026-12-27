@@ -16,6 +16,8 @@
         --walk runs/walk --output runs/search
     uv run python -m degelmann.deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd \\
         --label before --output runs/elements.json
+    uv run python -m degelmann.deltarecon elements --older fa368575a66d97c94e96dffc62b273ec95511b12 \\
+        --newer 887b7181d22550eda2fb52fa1a6bd77376d4eb2e --label N --output runs/elements-of-the-history.json
     uv run python -m degelmann.deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate
     uv run python -m degelmann.deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points
     uv run python -m degelmann.deltarecon breakdown runs/regression-n/compare.run-record.json \\
@@ -33,11 +35,19 @@ version names, export by default. Another key or value, or a key given twice, is
 ``--stage`` names the stage of the request; without it the request is of the engine's only
 stage, and an engine that declares several needs it. A stage the engine does not declare is
 rejected with ``unsupported_stage``, and nothing is written.
+``--input-data-from RUN_RECORD`` takes the input data from a recorded run and everything else from
+``--revision`` and the other options, so a revision without input data of its own can be requested
+too. The record is that of a succeeded run of the same stage without enabled changes, also of a run
+of some model points or of a target alone; that of state 0 of a walk folder serves. With ``--enable``
+the option makes ``request`` read the manifest: an enabled change of the type ``revision`` is a usage
+error, since the run would take its input data from that revision, and a manifest that breaks the JSON
+profile, its version, or its schema is rejected.
 ``run`` writes
 ``response.json``, ``results.csv``, and ``run-record.json`` beside the request.
 
 ``run`` ends with the outcome ``error`` when the engine cannot restore or read the state
-the request names; the response and the run record are written as for every outcome.
+the request names, or when the projection of its model points breaks off with an error; the
+response and the run record are written as for every outcome.
 
 ``replay`` repeats a recorded run in ``replay/`` beside the record, compares the recorded
 and the repeated run, and writes ``replay-compare.request.json``,
@@ -45,9 +55,9 @@ and the repeated run, and writes ``replay-compare.request.json``,
 compared, and ``replay-record.json``. A recorded run with the outcome ``error`` is
 repeated and its response compared byte for byte, apart from ``contract_version`` and
 ``domain_reference`` for a run recorded under 2.0, 3.0, or 3.1 and apart from ``contract_version`` for
-one recorded under 3.2, 3.3, 3.4, or 3.5; nothing else is compared. The record must name one of the present
+one recorded under 3.2, 3.3, 3.4, 3.5, or 3.6; nothing else is compared. The record must name one of the present
 engine versions, and the replay repeats the run on the computation path it names. A run record written under
-contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6 is replayed; one written
+contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, or 3.7 is replayed; one written
 under 1.0 is rejected with ``unsupported_version``.
 
 ``compare`` compares the two runs a compare request names and writes
@@ -111,7 +121,10 @@ or read on an engine that does not offer ``stage_classes``, fits when the held k
 other members, and the search result names the member as the present engine gives it;
 an unknown quantity or an empty period range is a usage error. ``--reuse-walk`` (with ``--walk``
 only) takes every state the search needs from the copied walk instead of running it, with the
-same findings; a reused state is no run, and the result and the run record name the switch.
+same findings, unless a run of the walk would not give the same response again, such as one that
+ended with an error that passes, or, with ``--target-only``, a state of the walk did not succeed for
+a reason outside the target; a reused state is no run, and the result and the run record name the
+switch.
 Together with ``--target-only`` it refuses a walk folder with a state that succeeded under contract
 version 1.0 or 2.0 with ``unsupported_version``, since no target view of such a state is a document.
 ``--target-only`` (only with a narrowed target: ``--quantity`` for a proper subset of the
@@ -134,8 +147,23 @@ state is the one before the revision, with every element the one after it on the
 element whose file in the release is not the file before the revision is rejected with
 ``invalid_manifest``. A revision without a state before it, or one the history does not hold, is
 rejected with ``unknown_reference``; a revision that yields no element, a path with a control
-character, an added file that takes the place of a path left out, and an engine that does not
-offer the split are usage errors; nothing is written then.
+character, an element that would add a file whose path is blocked by one left out, as ``x/y`` is by a
+file ``x``, and an engine that does not offer the split are usage errors; nothing is written then.
+
+With ``--older`` and ``--newer`` in the place of ``--revision``, ``elements`` splits every revision after the older
+one up to the newer one, each as it is split alone, and writes all elements into one manifest on the older state, in
+the order of the history; each element names both ends in its member ``span``. It prints the same, and besides the
+number of the revisions, those that yield no element, and the revision of each path left out. Any selection of the
+elements runs on the older revision in the same way, and with every element the state is the newer one on the paths
+split. An element may need an earlier one that it does not name as a prerequisite: where the state does not hold the
+lines a hunk was made on side by side, or equal lines leave open whether it does, the run is rejected with
+``elements_not_applicable``, and the hunk is put in no other place. An older revision that does not lie on the main
+line of the newer one is rejected with ``unrelated_revisions``. Usage errors are a span in which no revision yields an
+element, one with a revision in which a path to split holds a control character or an element would add a file whose
+path is blocked by one that the revision leaves out, and one whose elements together do not give a file of the newer
+state, or are not sure to, because the engine leaves out a change of its path or an element adds a file whose path is
+blocked by one that an earlier revision leaves out; the engine names such a path only, so a change of the file mode
+alone counts as well.
 
 ``isolate`` reads a walk folder, as ``search --walk`` reads it, or a search folder, and searches the revision
 ``--revision`` names, by its full identifier or a prefix that names one revision of the folder's manifest, for a
@@ -186,9 +214,13 @@ breaks, and the model point id of a row of the first table that has one; it has 
 row is left out. The command prints per table the number of rows written and, when rows of it are left
 out, their number.
 A response named ``model-points.json`` or as the file of a table is a usage error.
-A value is text as it stands in the source, and an empty field is a missing value. The tables come
-from the optional engine operation ``model_point_tables``; no model point is projected, and the
-release of any engine version is read. The same record gives the same bytes.
+A value is text as it stands in the source, but an engine may give a number in the reader grammar of
+the number format when its decimal value stays the same, such as ``0.50`` for ``.50``. The model point
+id is the one under which the run names the model point; an engine may build it from several values of
+its source, under every contract version since 3.4. The command writes what the engine gives and does
+not compare it with the source. An empty field is a missing value. The tables come from the optional
+engine operation ``model_point_tables``; no model point is projected, and the release of any engine
+version is read. The same record gives the same bytes.
 
 ``breakdown`` reads the record of a comparison with the outcome ``compared``, its result and its
 deviation file, asks the engine for the model point tables of the states of both compared
@@ -202,27 +234,32 @@ sides counts as an attribute that each side has alone and so gives two entries, 
 a key column on one side only is an attribute of the other side alone and gives one entry; and it
 breaks the added and the removed model points down over the points of the newer and the older side.
 ``--attribute NAME`` adds, per group and per value of that attribute, the compared points, the
-deviating ones, and per quantity the sum of right minus left over the deviation file. It prints the
-breakdown and states counts, values, and ranges only. From the tables of each side it leaves out the
-rows that ``model-points`` leaves out for the run of that side, and it prints after the breakdown one
-line with their number per side that has such rows; the breakdown result does not name them. The same
-comparison gives the same bytes.
+deviating ones, and per quantity the sum of right minus left over the deviation file. ``NAME`` is the
+column name of an attribute, or its ``<table>.<column>``, which is needed when attributes of two
+tables have the same column name; a key column is no attribute, named in either way. A name that is
+the column name of an attribute and also the ``<table>.<column>`` of another one is read as the column
+name, and a line after the breakdown names the column taken and the other reading. The command prints
+the breakdown and states counts, values, and ranges only. From the tables of each side it leaves out
+the rows that ``model-points`` leaves out for the run of that side, and it prints after the breakdown
+one line with their number per side that has such rows; the breakdown result does not name them. The
+same comparison gives the same bytes.
 
 An engine that does not offer ``model_point_tables``, tables that break a rule (such as a table name
 that is no lower-case identifier, columns, rows, or links that are not a tuple or a list, a link
 that is no text, a column without a declared kind, a first column that is not a key, a model point
 id of the run missing from the first table or held twice, a link column the first table lacks, a
 number or date that is not one in a row of a model point of the run), the record of another
-procedure or a compare record whose own outcome is not ``compared``, a request or a compare result
-that does not sit beside the record of the comparison, and an attribute that the older side does not
-have, that is a key column, or that two tables have and that is given without its table are usage
-errors; a record or a document that breaks a reader rule is rejected with its diagnostic, among them
-a response the request names that is missing or altered (``artifact_missing``,
-``artifact_hash_mismatch``), a compare record whose release identities are not those of the two
-compared responses, left and right in this order (``request_mismatch``), a listed document or a
-response of another stage, the signature table included (``stage_mismatch``), a compare result
-without the outcome ``compared`` or with another compare id than the request, or a deviation file
-other than the result names (``result_mismatch``), a response that is not the succeeded run the
+procedure, of a run that did not succeed, or of a comparison whose own outcome is not ``compared``, a
+request, the response of a run, or a compare result that does not sit beside the record, and an
+attribute that the older side does not have, such as a key column, or that two tables have and that is
+given without its table are usage errors; a record or a document that breaks a reader rule is rejected
+with its diagnostic, and so is a release that the engine does not find (``unknown_reference``).
+``breakdown`` rejects among others a response the request names that is missing or altered
+(``artifact_missing``, ``artifact_hash_mismatch``), a compare record whose release identities are not
+those of the two compared responses, left and right in this order (``request_mismatch``), a listed
+document or a response of another stage, the signature table included (``stage_mismatch``), a compare
+result without the outcome ``compared`` or with another compare id than the request, or a deviation
+file other than the result names (``result_mismatch``), a response that is not the succeeded run the
 result names for its side (``response_mismatch``), and a deviating model point that not both
 responses name (``uncompared_model_point``), found before the engine is asked for a table. Nothing
 is written then.
@@ -230,23 +267,23 @@ is written then.
 ``run``, ``replay``, ``regression``, ``walk``, ``search``, and ``isolate`` project the model points of each
 state in ``--workers N`` worker processes, else as many as ``DELTARECON_WORKERS`` names, else
 one per processor; ``N`` and the variable must be whole numbers of at least 1. Each worker
-computes with single-threaded BLAS. The count changes no byte of any document and is not
-recorded. ``request``, ``derive``, ``elements``, ``model-points``, and ``breakdown`` project no
-point and do not read the variable.
+computes with single-threaded BLAS. The count is not recorded, and changes no byte of any
+document as long as no worker process dies. ``request``, ``derive``, ``elements``, ``model-points``,
+and ``breakdown`` project no point and do not read the variable.
 
 ``quickstart`` is the guided quick start: it runs ``request``, ``run``, ``regression``, ``derive``
 and ``search`` of the quick start, without ``replay``, on the same two revisions in the new folder
 ``runs/quickstart-<UTC timestamp>/`` below the working directory: it changes into that folder and
 back when it ends, and writes ``release-n/``, ``regression/`` (the run of N+1 in ``regression/run/``),
 ``changes.json`` and ``search/`` there. In four steps, the first ``request`` and ``run``, it explains
-each step, shows its commands as they run from that folder, with every path relative to it, waits for
-Enter (not with ``--no-pause``), and summarises the outcome from the files the step wrote. A
-command gets ``--repositories``, with the clone folder relative to the demo folder, only when the
-demo is given ``--repositories`` or ``DELTARECON_REPOSITORIES`` names a relative folder; otherwise
-the reference model of each command finds the clone itself. The search uses the tolerance profile
-``tolerance-bruttobeitrag.json``: the nearest ``profiles/tolerance-bruttobeitrag.json`` in the
-working directory or one of its parents, else the wheel's copy when installed, else ``profiles/`` of
-the checkout; the regression compares exactly.
+each step, shows its commands as they run from that folder, with every path relative to it, or
+absolute where no relative path leads from it to the file, waits for Enter (not with ``--no-pause``),
+and summarises the outcome from the files the step wrote. A command gets ``--repositories``, with the
+clone folder, only when the demo is given ``--repositories`` or ``DELTARECON_REPOSITORIES`` names a
+relative folder; otherwise the reference model of each command finds the clone itself. The search uses
+the tolerance profile ``tolerance-bruttobeitrag.json``: the nearest
+``profiles/tolerance-bruttobeitrag.json`` in the working directory or one of its parents, else the
+wheel's copy when installed, else ``profiles/`` of the checkout; the regression compares exactly.
 ``--lang de|en`` chooses the language; without it the first non-empty one of ``LC_ALL``,
 ``LC_MESSAGES`` and ``LANG`` decides, else the locale of the system: German for a value that starts
 with ``de`` or ``German``, else English. It exits with 0 when every step has its expected status,
@@ -265,7 +302,7 @@ the command is given no ``--workers``, so the engine takes its count from the en
 with ``N`` for ``--workers N``, and with 1 for ``request``, ``derive``, ``elements``,
 ``model-points``, and ``breakdown``. A
 selection that is not of the form ``MODULE:CLASS`` with an absolute module name, a module that is not found or whose
-import raises ``ImportError``, an attribute the module does not hold or that is not a class, a
+import raises ``ImportError`` or ``OSError``, an attribute the module does not hold or that is not a class, a
 protocol or abstract class, a class that cannot be called with the worker count, and an engine path
 that is not a folder are usage errors. ``compare`` and ``quickstart`` take no such option, and
 ``compare`` loads no engine. ``quickstart`` always computes with the reference model: it runs each
@@ -276,8 +313,9 @@ another domain reference than the engine declares for its stage with ``domain_re
 and a record written before contract version 3.2, whose response names no domain reference, of a
 stage other than ``liability_cashflow`` with ``unsupported_stage``. ``compare`` takes the stage, the
 domain reference, and the quantities from the two responses and checks that they agree.
-``regression`` asks the engine for the input revision of the recorded release identity, then
-describes the release of ``--revision`` with its engine options and that input revision.
+``regression``, and ``request`` with ``--input-data-from``, ask the engine for the input revision of
+the recorded release identity, then describe the release of ``--revision`` with their engine options
+and that input revision.
 
 ``compare`` takes its tolerance profile from the request. ``replay``, ``regression``,
 ``walk``, and ``search`` compare exactly unless ``--tolerance FILE`` names a tolerance profile: a JSON file in the
@@ -292,7 +330,9 @@ folder the environment variable ``DELTARECON_REPOSITORIES`` names, else in the n
 in ``repositories/`` in the working directory, where a missing clone is reported. A relative folder
 is taken from the working directory. The run folders are
 where ``--output`` or the path of a request or record names them, relative to the working
-directory; neither the option nor the variable moves them.
+directory; neither the option nor the variable moves them. A command prints the path of a file it wrote
+relative to the working directory, or absolute where no relative path leads to the file: on Windows from one
+drive or share to another, and out of the folder a drive stands for (made with ``subst``, or mapped to a share).
 
 Exit status: 0 for a succeeded run, a reproduced replay, a comparison or a regression run
 without deviation, a written request, a written manifest, written model point tables, a written
@@ -302,19 +342,26 @@ reproduced, also with missed contributions, or an isolation that selects a set; 
 run or one that ends with an error, a replay that is not reproduced or is rejected, a
 comparison or a regression run that
 shows a deviation or a coverage difference, is incompatible, or is rejected, a
-manifest that cannot be derived, a revision without a state before it, a walk that is refused,
+manifest that cannot be derived, a revision without a state before it, a split between two revisions that do not
+lie on one line, a walk that is refused,
 stops, or leaves a revision unattributed because state 0 or the last state does not run or is not reproduced, a
 search that is refused or stops, an isolation that is refused (also for a folder whose copy of a record is
 that of a target-only run, ``target_only_record``), a request or a split of a stage the engine does not declare,
 a request, regression, or split whose revision, release, or clone the repositories do not
-hold, and ``model-points`` or ``breakdown`` given a record that is rejected; 2 when the command
-cannot start, for example because an output exists already, an engine option is not taken, a
-request or a split names no ``--stage`` and the engine declares several stages, a revision yields
-no element, the folder of an isolation is neither a walk nor a search folder, its revision is empty or a prefix
-of several revisions, every element of the revision is of the classes of held kinds, or its order file does not
-exist, the engine does not split a revision, the history of the clone is cut off, the engine does not give
-model point tables or gives faulty ones, or the engine gives a faulty answer of ``stage_classes`` to a walk or a
-search that holds a kind.
+hold, ``model-points`` or ``breakdown`` given a record that is rejected, and ``request`` with
+``--input-data-from`` given such a record or, with ``--enable``, such a manifest; 2 when the command cannot
+start, for example because an output exists already, a file given to the command, a file it names, or a file of a
+walk or search folder cannot be read (only the run record of the folder of an isolation gives the status 1: the
+folder is refused with ``walk_mismatch`` or ``search_mismatch``), an engine option is not taken, a
+request or a split names no ``--stage`` and the engine declares several stages, a request takes its input data
+from a run that enabled a change or beside an enabled change of the type ``revision``, the revision to split, or every
+revision of a span, yields no element, the elements of several revisions do not give the newer state, ``elements`` is
+given neither one revision nor two ends, or both, the folder of an isolation is neither a walk nor a search folder, its
+revision is empty or a prefix of several revisions, every element of the revision is of the classes of held kinds, or
+its order file does not exist, the engine does not split a revision, the history of the clone is cut off, the engine
+does not give model point tables or gives faulty ones, ``breakdown`` is given an attribute that the older side does not
+have, such as a key column, or the engine gives a faulty answer of ``stage_classes`` to a walk or a search that holds a
+kind.
 """
 from __future__ import annotations
 
@@ -325,18 +372,18 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import quickstart
-from .attributes import breakdown, model_points, render
+from . import interruption, quickstart
+from .attributes import breakdown, model_points, printable, render
 from .documents import Rejection
 from .compare import CompareResult, compare
-from .derive import derive, derive_elements
+from .derive import derive, derive_elements, derive_span
 from .engine_selection import DEFAULT_ENGINE, ENGINE_PATH_VARIABLE, ENGINE_VARIABLE, engine_class
 from .isolate import isolate
 from .search import TARGET_ONLY, search
 from .walk import NOT_SHOWN_FOR_STAGE, walk
 from .regression import read_regression_input, regression
 from .protocol import UsageError
-from .replay import replay
+from .replay import read_recorded_run, replay
 from .run import run_request, write_request
 from .signature import render_coverage, render_model_points, render_table
 from .workers import WORKERS_VARIABLE, whole_number
@@ -376,11 +423,27 @@ def worker_option(text: str) -> int:
     return value
 
 
+def encodable(text: str) -> str:
+    """``text`` with a replacement for each character stdout cannot encode."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "replace").decode(encoding, "replace")
+
+
 def say(line: str) -> None:
     """Print a line whose text comes from a document or a history: what the command wrote stays
     written, so a character stdout cannot encode must not end it."""
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    print(line.encode(encoding, "replace").decode(encoding, "replace"))
+    print(encodable(line))
+
+
+def shown_path(path: Path) -> str:
+    """The path a command prints for a file it wrote: relative to the working directory, or absolute where no
+    relative path leads from there to the file. Every line that names such a file takes its path from here. An
+    absolute path can hold names of folders that the relative one does not, so a character stdout cannot encode is
+    replaced in it, as :func:`say` does."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # Windows: the working directory is named on another drive or share than the file
+        return encodable(quickstart.relative_to(path, os.curdir))
 
 
 def print_diagnostic(diagnostic: dict) -> None:
@@ -410,21 +473,27 @@ def engine_options(pairs) -> dict[str, str]:
 
 
 def command_request(args) -> int:
+    output = Path(args.output).resolve()
+    if output.exists():  # before a record is read, which reads the results of the run as well
+        raise UsageError(f"{output} exists already; no file is overwritten")
     options = engine_options(args.engine_option)
     # One worker: a request projects no point, so DELTARECON_WORKERS does not concern it.
     selected = engine(1)
     repositories = selected.repositories_folder(args.repositories)
     try:  # the request names a release only if a run would accept it; nothing is written otherwise
-        output = write_request(selected, Path(args.output), stage=args.stage, label=args.label,
+        # An empty value names no record either: it must not count as the absent option.
+        recorded = (None if args.input_data_from is None
+                    else read_recorded_run(Path(args.input_data_from), selected.stages))
+        output = write_request(selected, output, stage=args.stage, label=args.label,
                                revision=args.revision, options=options, run_id=args.run_id,
                                subset=args.subset, enable=args.enable,
                                manifest=Path(args.manifest) if args.manifest else None,
-                               repositories=repositories)
+                               repositories=repositories, recorded=recorded)
     except Rejection as rejection:
         print("request: rejected")
         print_diagnostic(rejection.diagnostic())
         return 1
-    print(f"request: {os.path.relpath(output)}")
+    print(f"request: {shown_path(output)}")
     return 0
 
 
@@ -442,7 +511,7 @@ def command_run(args) -> int:
     for label, path in (("response", result.response_path), ("export", result.export_path),
                         ("run record", result.record_path)):
         if path is not None:
-            print(f"{label}: {os.path.relpath(path)}")
+            print(f"{label}: {shown_path(path)}")
     return 0 if result.outcome == "succeeded" else 1
 
 
@@ -458,8 +527,8 @@ def command_replay(args) -> int:
     if compared is None:  # a recorded run with the outcome error: its response is compared byte for byte
         same = "the same" if result.outcome == "reproduced_exactly" else "another"
         print(f"the recorded run has ended with an error; the repeated run writes {same} response")
-        print(f"response: {os.path.relpath(result.response_path)}")
-        print(f"replay record: {os.path.relpath(result.record_path)}")
+        print(f"response: {shown_path(result.response_path)}")
+        print(f"replay record: {shown_path(result.record_path)}")
         return 0 if result.outcome.startswith("reproduced_") else 1
     if compared["outcome"] == "compared":
         print(f"deviating coordinates: {len(result.comparison.deviations)}")
@@ -470,11 +539,11 @@ def command_replay(args) -> int:
         print(f"comparison: {compared['outcome']}")
         for diagnostic in compared["diagnostics"]:
             print_diagnostic(diagnostic)
-    print(f"compare request: {os.path.relpath(result.compare_request_path)}")
-    print(f"compare result: {os.path.relpath(result.compare_result_path)}")
+    print(f"compare request: {shown_path(result.compare_request_path)}")
+    print(f"compare result: {shown_path(result.compare_result_path)}")
     if result.comparison.deviations_path is not None:
-        print(f"deviation file: {os.path.relpath(result.comparison.deviations_path)}")
-    print(f"replay record: {os.path.relpath(result.record_path)}")
+        print(f"deviation file: {shown_path(result.comparison.deviations_path)}")
+    print(f"replay record: {shown_path(result.record_path)}")
     return 0 if result.outcome.startswith("reproduced_") else 1
 
 
@@ -509,7 +578,7 @@ def print_comparison(command: str, compared: CompareResult) -> int:
     for label, path in (("compare result", compared.result_path), ("deviation file", compared.deviations_path),
                         ("signature table", compared.signature_path), ("compare record", compared.record_path)):
         if path is not None:
-            print(f"{label}: {os.path.relpath(path)}")
+            print(f"{label}: {shown_path(path)}")
     return 0 if compared.no_deviation else 1
 
 
@@ -556,7 +625,7 @@ def command_regression(args) -> int:
             print_diagnostic(diagnostic)
         for failure in result.run.response.get("failed_model_points", []):
             print(f"failed: model point {failure['model_point_id']}: {failure['message']}")
-        print(f"response: {os.path.relpath(result.run.response_path)}")
+        print(f"response: {shown_path(result.run.response_path)}")
         return 1
     return print_comparison("regression", result.comparison)
 
@@ -577,29 +646,51 @@ def command_derive(args) -> int:
             f"{change['description'].splitlines()[0]}")
     kinds = [entry["kind"] for entry in history["remainder"]]
     print(f"remainder: {', '.join(kinds) if kinds else 'none'}")
-    print(f"manifest: {os.path.relpath(result.manifest_path)}")
+    print(f"manifest: {shown_path(result.manifest_path)}")
     return 0
 
 
 def command_elements(args) -> int:
+    several = args.older is not None
+    if several != (args.newer is not None) or several == (args.revision is not None):
+        raise UsageError("elements splits one revision, named by --revision, or every revision after one up to "
+                         "another, named by --older and --newer together")
     try:
         # One worker: the split projects no point, so DELTARECON_WORKERS does not concern it.
-        result = derive_elements(engine(1), Path(args.output), stage=args.stage, label=args.label,
-                                 revision=args.revision, repositories=args.repositories)
+        if several:
+            result = derive_span(engine(1), Path(args.output), stage=args.stage, label=args.label,
+                                 older=args.older, newer=args.newer, repositories=args.repositories)
+        else:
+            result = derive_elements(engine(1), Path(args.output), stage=args.stage, label=args.label,
+                                     revision=args.revision, repositories=args.repositories)
     except Rejection as rejection:  # nothing is written
         print("elements: rejected")
         print_diagnostic(rejection.diagnostic())
         return 1
-    files, changes = result.files, result.manifest["changes"]
-    say(f"elements: {len(changes)} of {files.revision}")
-    say(f"state before: {files.before}")
+    changes = result.manifest["changes"]
+    # No id holds a path left out, so such a path may hold a control character, which would start another line.
+    if several:
+        older, newer, revisions = result.span["from"], result.span["to"], result.revisions
+        say(f"elements: {len(changes)} from {len(revisions)} revision{'' if len(revisions) == 1 else 's'} after "
+            f"{older} up to {newer}")
+        named = {change["realisation"]["revision"] for change in changes}
+        without = [files.revision for files in revisions if files.revision not in named]
+        left_out = [f"{files.revision}: {printable(path)}" for files in revisions for path in files.left_out]
+    else:
+        older, without = result.files.before, None
+        say(f"elements: {len(changes)} of {result.files.revision}")
+        left_out = [printable(path) for path in result.files.left_out]
+    say(f"state before: {older}")
     for change in changes:
         say(f"  {change['id']} [{change['class']}] {change['description']}")
-    say(f"left out: {len(files.left_out) or 'none'}")
-    for path in files.left_out:
-        # No id holds such a path, so it may hold a control character, which would start another line.
-        say(f"  {path if path.isprintable() else ascii(path)}")
-    print(f"manifest: {os.path.relpath(result.manifest_path)}")
+    if without is not None:
+        say(f"without an element: {len(without) or 'none'}")
+        for revision in without:
+            say(f"  {revision}")
+    say(f"left out: {len(left_out) or 'none'}")
+    for line in left_out:
+        say(f"  {line}")
+    print(f"manifest: {shown_path(result.manifest_path)}")
     return 0
 
 
@@ -620,7 +711,7 @@ def command_model_points(args) -> int:
         left = f", {left_out[name]} left out" if left_out[name] else ""
         links = f", linked by {', '.join(table['links'])}" if table["links"] else ""
         say(f"  {name}: {result.rows[name]} rows{left}, {len(table['columns'])} columns{links}")
-    print(f"model point tables: {os.path.relpath(result.document_path)}")
+    print(f"model point tables: {shown_path(result.document_path)}")
     return 0
 
 
@@ -633,12 +724,12 @@ def command_breakdown(args) -> int:
         print("breakdown: rejected")
         print_diagnostic(rejection.diagnostic())
         return 1
-    for line in render(result.document, result.name):
+    for line in render(result.document, result.name, result.other_reading):
         say(line)
     for side, count in result.left_out.items():
         if count:
             say(f"model point tables of the {side} side: {count} row{'' if count == 1 else 's'} left out")
-    print(f"breakdown: {os.path.relpath(result.path)}")
+    print(f"breakdown: {shown_path(result.path)}")
     return 0
 
 
@@ -691,7 +782,7 @@ def command_walk(args) -> int:
             say(f"  diagnostic: {finding['diagnostic']['code']}: {finding['diagnostic']['message']}")
     if result["unattributed"]:
         say(f"unattributed: {', '.join(result['unattributed'])}")
-    say(f"walk result: {os.path.relpath(done.result_path)}")
+    say(f"walk result: {shown_path(done.result_path)}")
     return 0 if done.attributed else 1
 
 
@@ -751,7 +842,7 @@ def command_search(args) -> int:
         say(f"checked against the walk {result['walk']['walk_id']}: {len(result['missed'])} missed")
         for entry in result["missed"]:
             say(f"  missed: {entry['revision']} {entry['quantity']}")
-    say(f"search result: {os.path.relpath(done.result_path)}")
+    say(f"search result: {shown_path(done.result_path)}")
     return 0 if done.searched else 1
 
 
@@ -770,15 +861,17 @@ def command_isolate(args) -> int:
     result = done.result
     step = result["step"]
     # Ids only: an element id names its revision, its path, and its number, and no line of a file.
-    say(f"isolate: {len(result['selected'])} of {len(result['elements'])} elements selected; "
-        f"{len(result['runs'])} subsets run")
+    elements, subsets = len(result["elements"]), len(result["runs"])
+    say(f"isolate: {len(result['selected'])} of {elements} element{'' if elements == 1 else 's'} selected; "
+        f"{subsets} subset{'' if subsets == 1 else 's'} run")
     procedure, part = ("walk", "step") if "walk" in result else ("search", "contribution")
     say(f"{procedure} {result[procedure][f'{procedure}_id']}, {part} from state {step['from_state']} to state "
         f"{step['to_state']}: {step['revision']}")
     left_out = sum(len(entry["elements"]) for entry in result["held"])
-    say(f"elements: {len(result['elements']) - left_out} searched")
+    say(f"elements: {elements - left_out} searched")
     for entry in result["held"]:
-        say(f"held: {entry['kind']}; {len(entry['elements'])} elements left out")
+        count = len(entry["elements"])
+        say(f"held: {entry['kind']}; {count} element{'' if count == 1 else 's'} left out")
         for element in entry["elements"]:
             say(f"  {element}")
     for number, level in enumerate(result["levels"], start=1):
@@ -791,10 +884,10 @@ def command_isolate(args) -> int:
     say("selected:")
     for element in result["selected"]:
         say(f"  {element}")
-    counts = result["counts"]
-    say(f"runs: {counts['succeeded']} succeeded, {counts['does_not_apply']} do not apply, "
-        f"{counts['fails_in_core']} fail in the core")
-    say(f"isolation result: {os.path.relpath(done.result_path)}")
+    succeeded, unfit, failing = (result["counts"][name] for name in ("succeeded", "does_not_apply", "fails_in_core"))
+    say(f"runs: {succeeded} succeeded, {unfit} do{'es' if unfit == 1 else ''} not apply, "
+        f"{failing} fail{'s' if failing == 1 else ''} in the core")
+    say(f"isolation result: {shown_path(done.result_path)}")
     return 0
 
 
@@ -813,6 +906,11 @@ def main(argv: list[str] | None = None) -> int:
                          help="the release, a name the engine reads; for the reference model a commit of the "
                               "clone of its repository, named by a full or abbreviated hash, a branch, a tag, "
                               "or HEAD (no suffix such as HEAD~1)")
+    request.add_argument("--input-data-from", metavar="RUN_RECORD",
+                         help="take the input data from this recorded run and everything else from --revision: the "
+                              "record of a succeeded run of the same stage without enabled changes, also of a run of "
+                              "some model points or of a target alone; not together with an enabled change of the "
+                              "type revision")
     request.add_argument("--stage", help="the stage of the request, one the engine declares "
                                          "(default: the engine's only stage)")
     request.add_argument("--label", required=True, help="label of the release, for example N")
@@ -856,22 +954,49 @@ def main(argv: list[str] | None = None) -> int:
                          help="path of the manifest to write; its folder must exist")
     history.set_defaults(handler=command_derive)
 
-    splitter = commands.add_parser("elements", help="split one revision into its elements and write them as a "
-                                                    "change manifest on the state before it")
-    splitter.add_argument("--revision", required=True, metavar="REVISION",
+    splitter = commands.add_parser("elements", help="split one revision, or every revision between two states, into "
+                                                    "elements and write them as one change manifest on the older state",
+                                   description="Split one revision into its elements, each a hunk of a file or a whole "
+                                   "file, and write them as a change manifest on the state before it; a run enables any "
+                                   "set of them. With --older and --newer one manifest holds the elements of every "
+                                   "revision after the older one up to the newer one, in the order of the history, on "
+                                   "the older state. An element of such a manifest may need an earlier one that it does "
+                                   "not name as a prerequisite: when the state of a selection does not hold the lines "
+                                   "the element was made on side by side, or leaves open which lines they are, the run "
+                                   "is rejected with elements_not_applicable. A moved file is one deleted and one added "
+                                   "file, and the added one brings the earlier changes of the old path with it. Two "
+                                   "revisions are refused when all elements together are not sure to give the files of "
+                                   "the newer one: the engine leaves out a path before the first or after the last "
+                                   "element of that path, or a path that blocks the path of a file which an element of "
+                                   "a later revision adds, also where only the mode of the file changed.")
+    splitter.add_argument("--revision", metavar="REVISION",
                           help="the revision to split, a name the engine reads; for the reference model a commit "
                                "of the clone of its repository, named by a full or abbreviated hash, a branch, "
-                               "a tag, or HEAD (no suffix such as HEAD~1)")
+                               "a tag, or HEAD (no suffix such as HEAD~1); either this option or --older and --newer")
+    splitter.add_argument("--older", metavar="REVISION",
+                          help="the state to start from, named like --revision: every revision after it is split, up "
+                               "to that of --newer; the older one itself is not; only together with --newer")
+    splitter.add_argument("--newer", metavar="REVISION",
+                          help="the last revision to split, named like --revision; the older one must lie on its main "
+                               "line; only together with --older")
     splitter.add_argument("--label", required=True,
-                          help="label of the state before the revision, the base release of the manifest; a request "
-                               "that enables elements names that state with the same label")
+                          help="label of the state before the revision, or of the older state, the base release of the "
+                               "manifest; a request that enables elements names that state with the same label")
     splitter.add_argument("--stage", help="the stage of the manifest, one the engine declares "
                                           "(default: the engine's only stage)")
     splitter.add_argument("--output", required=True,
                           help="path of the manifest to write; its folder must exist")
     splitter.set_defaults(handler=command_elements)
 
-    tabler = commands.add_parser("model-points", help="write the model point tables of the state of a recorded run")
+    tabler = commands.add_parser("model-points", help="write the model point tables of the state of a recorded run",
+                                 description="Write the model point tables of the state of a recorded run, as the "
+                                 "engine gives them: one CSV file per table, a copy of the response of the run, and "
+                                 "model-points.json, which names them. A value is text as it stands in the source, but "
+                                 "an engine may give a number in the reader grammar of the contract when its decimal "
+                                 "value stays the same, such as 0.50 for .50. The model point id is the one under "
+                                 "which the run names the model point; an engine may build it from several values of "
+                                 "its source, under every contract version since 3.4. An empty field is a missing "
+                                 "value. The command does not compare what the engine gives with the source.")
     tabler.add_argument("run_record", help="the record of a succeeded run")
     tabler.add_argument("--output", required=True, help="the folder to write; it must not exist")
     tabler.set_defaults(handler=command_model_points)
@@ -881,8 +1006,10 @@ def main(argv: list[str] | None = None) -> int:
     breaker.add_argument("--output", required=True,
                          help="path of the breakdown result to write; its folder must exist")
     breaker.add_argument("--attribute", metavar="NAME",
-                         help="an attribute of the older side, a column name or TABLE.COLUMN: per value of it the "
-                              "model points, the deviating ones, and per quantity the sum of right minus left")
+                         help="an attribute of the older side, by its column name or as TABLE.COLUMN, but no key "
+                              "column: per value of it the model points, the deviating ones, and per quantity the sum "
+                              "of right minus left; a name that is the column name of one attribute and TABLE.COLUMN "
+                              "of another is taken as the column name, and a line says so")
     breaker.set_defaults(handler=command_breakdown)
 
     stepper = commands.add_parser("walk", help="run every state between two recorded runs and attribute "
@@ -973,7 +1100,8 @@ def main(argv: list[str] | None = None) -> int:
     global selection
     previous, selection = selection, (getattr(args, "engine", None), getattr(args, "engine_path", None))
     try:
-        return args.handler(args)
+        with interruption.noted():
+            return args.handler(args)
     except (UsageError, FileExistsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

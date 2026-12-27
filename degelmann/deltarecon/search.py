@@ -44,7 +44,8 @@ stays as the walk ran it. The kept comparison of a contribution is then on the t
 side that is a target-only run is referenced as it is, and a full state is replaced by its
 target view, ``<state>.target/``: the response and the export of the state restricted to the
 target, as a target-only run of it would return them, with no run record. It is derived and is
-no run. The compare request carries the tolerance profile restricted to the target quantities. The writer of a
+no run. The manifest beside it is the one of the state, in the version of the walk for a reused state.
+The compare request carries the tolerance profile restricted to the target quantities. The writer of a
 target view (:func:`write_target_view`) also serves an isolation.
 
 Under both switches a kept side is the view of a state of the walk. A run response of 1.0 or 2.0 has no member
@@ -65,8 +66,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compare import CheckedRun, align, target_window
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference, check_artifact,
-                        copy_files, read_document, sha256_file, write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_file, artifact_path,
+                        artifact_reference, check_artifact, copy_files, is_file, read_bytes, read_document, sha256_file,
+                        write_document, write_new)
 from .export import write_export
 from .protocol import Engine, UsageError
 from .replay import check_response
@@ -278,8 +280,8 @@ class _Search(States):
         if k in self.views:
             return self.views[k]
         run, _ = self.ran[k]
-        self.views[k] = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", run.response,
-                                          self.state(k).values, self.target, self.manifest_bytes)
+        self.views[k] = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", run.response_path,
+                                          self.state(k), self.target)
         return self.views[k]
 
     def kept_side(self, k: int) -> tuple[tuple[Path, Path | None], CheckedRun]:
@@ -335,13 +337,14 @@ class _Search(States):
         return zero, last
 
 
-def write_target_view(folder: Path, response: dict, values: dict, target: Target,
-                      manifest: bytes | None) -> tuple[Path, CheckedRun]:
+def write_target_view(folder: Path, response_path: Path, run: CheckedRun, target: Target) -> tuple[Path, CheckedRun]:
     """The target view of a full run, written into the new folder ``folder``: its response and export restricted
     to the target, as a target-only run of the same state returns them, in the periods of the time basis, and
-    beside them ``manifest``, the bytes of the manifest its change set names, under the path it names. A point
-    without a period in its target window is left out. ``values`` are the checked values of the run, by model
-    point and period. The view has no run record. Return the path of its response and its checked values."""
+    beside them a copy of the manifest its change set names, the one that stands beside ``response_path``, the
+    response of the run (:func:`_copy_manifest`): the view repeats the change set, and so the hash of that manifest.
+    A point without a period in its target window is left out. The view has no run record. Return the path of its
+    response and its checked values."""
+    response, values = run.response, run.values
     quantities = response["quantities"]
     keep = [i for i, quantity in enumerate(quantities) if quantity["name"] in target.quantities]
     # The window of a point: its periods whose projection period lies in the target periods.
@@ -355,8 +358,6 @@ def write_target_view(folder: Path, response: dict, values: dict, target: Target
         ranges.append({"model_point_id": identifier, "first_period": first, "last_period": last})
         rows.extend((identifier, t, [values[(identifier, t)][i] for i in keep]) for t in range(first, last + 1))
     folder.mkdir()
-    if "manifest" in response["changes"]:  # the manifest the repeated change set names, beside the view
-        write_new(folder / response["changes"]["manifest"]["path"], manifest)
     write_export(folder / EXPORT_NAME, [quantities[i]["name"] for i in keep], rows)
     view = {}
     for member, value in response.items():
@@ -370,7 +371,23 @@ def write_target_view(folder: Path, response: dict, values: dict, target: Target
         if member == "selection":
             view["target"] = target.document()
     write_document(folder / RESPONSE_NAME, view, RUN_SCHEMA)
+    _copy_manifest(response_path.parent, folder, response["changes"])
     return folder / RESPONSE_NAME, CheckedRun(view, written_values(rows))
+
+
+def _copy_manifest(source: Path, folder: Path, changes: dict) -> None:
+    """Copy the manifest that the change set ``changes`` names from the folder ``source`` into ``folder``. A set that
+    enables no change needs none: nothing is copied when it names none, when the one it names does not stand in
+    ``source`` with its hash, or when its path begins with the name of a file that ``folder`` holds."""
+    manifest = changes.get("manifest")
+    if not changes["enabled"]:
+        stored = None if manifest is None else artifact_file(source, manifest)
+        if (stored is None or sha256_file(stored) != manifest["sha256"]
+                or (folder / stored.relative_to(source).parts[0]).exists()):
+            return
+    stored, copy = (artifact_path(base, manifest) for base in (source, folder))
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    write_new(copy, read_bytes(stored))
 
 
 def read_walk_state(folder: Path, state: dict, values: bool = False,
@@ -378,17 +395,18 @@ def read_walk_state(folder: Path, state: dict, values: bool = False,
     """A state of a walk result or of a search result, read from its folder ``folder``: its run, with the paths of
     its response, run record, and export in the folder, and its request. A state that succeeded has the
     export the result names; with ``values`` its export is read and checked into ``run.values``.
-    A state that is not readable raises ``code``, ``walk_mismatch`` unless named."""
+    A state that breaks a rule raises ``code``, ``walk_mismatch`` unless named; a file that cannot be read is a
+    usage error."""
     k = state["state"]
-    response_path = folder / state["response"]["path"]
     try:
+        response_path = artifact_path(folder, state["response"])
         request = read_document(response_path.parent / REQUEST_NAME, RUN_SCHEMA, "run_request")
         response = read_document(response_path, RUN_SCHEMA, "run_response")
         run = RunResult(state["outcome"], response, response_path, response_path.parent / STATE_RECORD_NAME)
         if state["outcome"] == "succeeded":
             if response["export"]["artifact"]["sha256"] != state["export"]["sha256"]:
                 raise Rejection("artifact_hash_mismatch", f"The export of state {k} is not the one of the walk result.")
-            run.export_path = response_path.parent / response["export"]["artifact"]["path"]
+            run.export_path = artifact_path(response_path.parent, response["export"]["artifact"])
             if values:
                 run.values = check_response(request, response, response_path.parent)
     except Rejection as rejection:
@@ -407,7 +425,7 @@ def check_reused_views(walk: WalkFolder) -> None:
     for state in walk.result["states"]:
         if state["outcome"] != "succeeded":
             continue
-        response = read_document(walk.folder / state["response"]["path"], RUN_SCHEMA, "run_response")
+        response = read_document(artifact_path(walk.folder, state["response"]), RUN_SCHEMA, "run_response")
         if response["contract_version"] in VIEWLESS_VERSIONS:
             raise Rejection(
                 "unsupported_version",
@@ -470,7 +488,8 @@ def search(older_record: Path | str, newer_record: Path | str, output: Path | st
                          "that narrows the quantities or the periods")
     reference = changes = None
     if walk is not None:
-        if not Path(walk).is_dir():
+        # The file is asked for first: of a folder the system does not show, ``is_dir`` says that there is none.
+        if not is_file(Path(walk) / WALK_RESULT_NAME) and not Path(walk).is_dir():
             raise UsageError(f"no walk folder at {walk}")
         reference = read_walk_folder(walk, prepared)
         changes = walk_changes(reference, prepared, target)
@@ -534,7 +553,7 @@ class SearchFolder:
     folder: Path
     result: dict = field(repr=False)
     record: dict = field(repr=False)
-    files: list[str] = field(repr=False)  # every file the search documents reference, transitively, by relative path
+    files: list[str] = field(repr=False)  # the search documents and what they reference, see :func:`closure`
     target: Target
 
     @property
@@ -548,14 +567,15 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
     search of ``prepared`` would send on the present engine, with the target of the search for an inner state it
     ran under the switch ``target_only``.
 
-    Raises a :class:`Rejection` with ``search_mismatch``.
+    Raises a :class:`Rejection` with ``search_mismatch``, and a :class:`UsageError` for a file that cannot be
+    read.
     """
     def mismatch(message: str) -> Rejection:
         return Rejection("search_mismatch", message)
 
     folder = Path(folder).resolve()
     record_path, result_path = folder / RECORD_NAME, folder / RESULT_NAME
-    if not record_path.is_file() or not result_path.is_file():
+    if not is_file(record_path) or not is_file(result_path):
         raise mismatch(f"The folder holds no {RECORD_NAME} or no {RESULT_NAME}.")
     try:
         record = read_document(record_path, RECORD_SCHEMA, "run_record")
@@ -582,8 +602,8 @@ def read_search_folder(folder: Path | str, prepared: Prepared) -> SearchFolder:
         copies = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
         if len(copies) != 1 or copies[0]["sha256"] != sha256_file(recorded.record_path):
             raise mismatch(f"The search was not started from the {role.split('_')[0]} record given.")
-    manifest_path = folder / result["manifest"]["path"]
-    if (not manifest_path.is_file() or sha256_file(manifest_path) != result["manifest"]["sha256"]
+    manifest_path = artifact_file(folder, result["manifest"])
+    if (manifest_path is None or sha256_file(manifest_path) != result["manifest"]["sha256"]
             or not same_manifest(manifest_path, prepared.manifest)):
         raise mismatch("The manifest of the search is not the one derived again.")
     if result["tolerance"] != prepared.profile:

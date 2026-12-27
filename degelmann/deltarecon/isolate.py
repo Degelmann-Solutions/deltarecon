@@ -65,12 +65,15 @@ contributes to a quantity (``no_deviation``); an order file passes the JSON prof
 ``elements``); not every element of the revision is of the classes of held kinds (a usage error); the order file
 names only elements of the revision, each once (``invalid_order``); and the engine resolves the release of the
 subset runs. A refusal raises a
-:class:`~degelmann.deltarecon.documents.Rejection` and writes nothing.
+:class:`~degelmann.deltarecon.documents.Rejection` and writes nothing. A file that cannot be read is a usage error,
+except the run record of the folder: by the contract such a folder is refused (``walk_mismatch``,
+``search_mismatch``).
 
 The output folder receives:
 
 - ``walk/`` or ``search/``: byte copies of the folder as a search copies a walk, so that every reference
-  resolves inside;
+  resolves inside, with two exceptions: the artifact of a release reference in a release identity or in a
+  remainder, and the manifest of a change set that enables no change, which the folder need not hold;
 - ``elements.json``, the manifest of the elements, and ``order.json``, the byte copy of an order file;
 - ``run-<n>/`` per subset run, ``n`` of three digits at least: its request, a copy of the manifest, its
   response, its export when it succeeded, and its run record;
@@ -81,7 +84,7 @@ The output folder receives:
 
 The isolation result names every element by its id and holds no line of a file and no token the grouping
 read. It holds no time and references no run record, so the same folder, the same order file or none, the same
-revision, and the same history give the same bytes.
+revision, and the same history give the same bytes when every run gives the same response again.
 """
 from __future__ import annotations
 
@@ -91,8 +94,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .derive import element_manifest
-from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_reference, check_schema, check_version,
-                        copy_files, document_bytes, parse_document, read_document, write_document, write_new)
+from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, Rejection, artifact_file, artifact_reference, check_schema,
+                        check_version, copy_files, document_bytes, is_file, parse_document, read_bytes, read_document,
+                        write_document, write_new)
 from .elements import changed_lines
 from .export import csv_field, format_number
 from .protocol import Engine, UsageError
@@ -182,11 +186,12 @@ def identifier_groups(elements: list[str], changed: dict[str, set[str]]) -> list
 
 def read_order(path: Path | str) -> tuple[dict, bytes]:
     """An order file: its document and its bytes, once it passes the JSON profile, its contract version, and its
-    schema. A file that is missing is a usage error; one that breaks a rule raises its :class:`Rejection`."""
+    schema. A file that is missing or cannot be read is a usage error; one that breaks a rule raises its
+    :class:`Rejection`."""
     path = Path(path)
-    if not path.is_file():
+    if not is_file(path):
         raise UsageError(f"no order file at {path}")
-    data = path.read_bytes()
+    data = read_bytes(path)
     document = parse_document(data)
     check_version(document)
     check_schema(document, LOCALISE_SCHEMA, "element_order")
@@ -229,16 +234,16 @@ def _recorded(folder: Path, record_name: str, code: str) -> tuple[Path, Path, Pa
     its inputs. A record that is not readable, or that does not list each copy once, is refused with ``code``."""
     try:
         record = read_document(folder / record_name, RECORD_SCHEMA, "run_record")
-    except (OSError, Rejection) as error:
-        message = error.message if isinstance(error, Rejection) else "it cannot be read"
+    except (Rejection, UsageError) as error:  # by the contract also a record that cannot be read is refused
+        message = error.message if isinstance(error, Rejection) else error
         raise Rejection(code, f"The run record {record_name} of the folder is not readable: {message}") from None
     found = {}
     for role in ("older_record", "newer_record", "tolerance"):
-        paths = [folder / entry["artifact"]["path"] for entry in record["inputs"] if entry["role"] == role]
-        if len(paths) > 1 or (role != "tolerance" and not paths) or not all(path.is_file() for path in paths):
+        listed = [entry["artifact"] for entry in record["inputs"] if entry["role"] == role]
+        found[role] = artifact_file(folder, listed[0]) if len(listed) == 1 else None
+        if found[role] is None and (listed or role != "tolerance"):  # a folder may hold no tolerance file
             raise Rejection(code, f"The run record {record_name} of the folder does not list one "
                             f"{role.replace('_', ' ')} that the folder holds.")
-        found[role] = paths[0] if paths else None
     return found["older_record"], found["newer_record"], found["tolerance"]
 
 
@@ -361,8 +366,8 @@ class _Isolation(States):
                                self.target.quantities)
         left, right, profile = ((run.response_path, run.record_path), checked), (after_paths, after), None
         if self.target_only:
-            view, values = write_target_view(self.output / f"run-{n:03d}{VIEW_SUFFIX}", run.response, checked.values,
-                                             self.target, self.elements_bytes)
+            view, values = write_target_view(self.output / f"run-{n:03d}{VIEW_SUFFIX}", run.response_path, checked,
+                                             self.target)
             left, right, profile = ((view, None), values), self.target_side(), restrict_profile(self.profile,
                                                                                                  self.target)
         compared = self.write_compare(f"run-{n:03d}.compare", compare_id, left[0], right[0], (left[1], right[1]),
@@ -377,11 +382,8 @@ class _Isolation(States):
             if "target" in after.response:
                 self.after_side = (paths, after)
             else:
-                changes = after.response["changes"]
-                manifest = (paths[0].parent / changes["manifest"]["path"]).read_bytes() if "manifest" in changes \
-                    else None
-                view, values = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", after.response,
-                                                 after.values, self.target, manifest)
+                view, values = write_target_view(self.output / f"{self.name(k)}{VIEW_SUFFIX}", paths[0], after,
+                                                 self.target)
                 self.after_side = ((view, None), values)
         return self.after_side
 
@@ -468,13 +470,13 @@ class _Isolation(States):
 def _source(folder: Path, engine: Engine, repositories: Path) -> tuple[_Source, Prepared]:
     """The walk or search folder ``folder`` once it passed the checks of a walk before the first run, on the copies
     of its two records, and its reader rules."""
-    if (folder / WALK_RESULT_NAME).is_file():
+    if is_file(folder / WALK_RESULT_NAME):
         older, newer, tolerance = _recorded(folder, WALK_RECORD_NAME, "walk_mismatch")
         prepared = prepare(older, newer, engine, repositories, tolerance)
         walked = read_walk_folder(folder, prepared)
         target = Target(tuple(quantity["name"] for quantity in prepared.older.response["quantities"]))
         return _Source("walk", folder, walked.result, walked.files, target, walked.result["steps"]), prepared
-    if (folder / SEARCH_RESULT_NAME).is_file():
+    if is_file(folder / SEARCH_RESULT_NAME):
         older, newer, tolerance = _recorded(folder, SEARCH_RECORD_NAME, "search_mismatch")
         prepared = prepare(older, newer, engine, repositories, tolerance, procedure="search")
         searched = read_search_folder(folder, prepared)

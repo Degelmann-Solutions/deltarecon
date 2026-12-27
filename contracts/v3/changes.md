@@ -13,7 +13,7 @@ A change manifest lists the changes that can be applied on top of one base relea
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "manifest_id": "changes-n-to-n1",
   "base_release": "N",
@@ -33,8 +33,11 @@ member `history`.
 
 The base release with no change enabled is the old release. Every combination
 of changes that the combination rules allow is a release state a run can be
-asked for. The manifest does not single out one of them: the caller names the
-combination that is the new release by enabling it in the run request.
+asked for. The elements of several revisions are the exception: a combination of
+them may not fit and is then refused, see
+[Elements of several revisions](#elements-of-several-revisions). The manifest
+does not single out one of the states: the caller names the combination that is
+the new release by enabling it in the run request.
 
 ## Change entry
 
@@ -119,7 +122,10 @@ Two changes that the manifest declares neither prerequisite nor conflicting are
 independent: each must be applicable with and without the other, and the result
 must not depend on which was applied first. The author of the manifest is
 responsible for this. Where it does not hold, the author declares a prerequisite
-or a conflict.
+or a conflict. The elements of several revisions are the exception: an element
+may need an earlier one that it does not name, and the engine refuses a
+selection that does not fit, see
+[Elements of several revisions](#elements-of-several-revisions).
 
 If an engine can switch changes only in bundles, a bundle is one change entry.
 The analysis then cannot separate the changes inside a bundle.
@@ -144,9 +150,9 @@ member: `type` names the realisation type, and the other members depend on it.
 
   The schema accepts any type name that matches `^[a-z][a-z0-9_]*$`, with any
   further members. Only the types `text_patch` and `revision`, and in a
-  document of 3.4, 3.5, or 3.6 the type `revision_element`, have a closed shape. A
-  document of 3.0 to 3.3 keeps `revision_element` open, as a type an engine
-  declares.
+  document of 3.4, 3.5, 3.6, or 3.7 the type `revision_element`, have a closed
+  shape. A document of 3.0 to 3.3 keeps `revision_element` open, as a type an
+  engine declares.
 - A realisation member that points to a stored file uses an artifact reference
   with a byte hash, see [README.md](README.md#artifact-references-and-byte-hashes).
 - Everything outside `realisation` is engine-neutral. A reader that cannot apply
@@ -257,7 +263,7 @@ a record is refused with `target_only_record`, and no manifest is derived.
 ```json
 {
   "document": "change_manifest",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "manifest_id": "history-41ab…-9f2c…",
   "base_release": "N",
@@ -384,6 +390,10 @@ its members and its behaviour as described here.
   line ends at a line feed only; a carriage return belongs to its line.
 - An element without `old` and `new` stands for the whole file: the file after
   the revision, or its absence when the revision deletes it.
+- `span`, since 3.7, stands in every element of a manifest that holds the
+  elements of several revisions, see
+  [Elements of several revisions](#elements-of-several-revisions). What follows
+  here is a manifest of one revision, whose elements have no `span`.
 - An element points into the revision and holds no line of it. The engine reads
   the lines from the history.
 
@@ -432,16 +442,224 @@ Reader rule for the engine, after the combination rules:
     another type, or unknown; a revision the history does not hold by its full
     identifier; a path the revision does not touch or that has no element; an
     element that names lines of a file that is one element, or none of a file
-    cut into hunks; a range outside its file, or two ranges of one file that
-    overlap or stand in another order before the revision than after it;
-    enabled elements that would put a line without a line end inside a file,
-    not at its end; an added file whose blocking deletion is not enabled; and a
-    file that is not, in the release of the request, the file before the
-    revision. Nothing runs.
+    cut into hunks; two enabled elements of a file that is one element; a range
+    outside its file, or two ranges of one file that overlap or stand in another
+    order before the revision than after it; enabled elements that would put a
+    line without a line end inside a file, not at its end; an added file whose
+    blocking deletion is not enabled; and a file that is not, in the release of
+    the request, the file before the revision. Nothing runs. The rule applies
+    when an element is enabled. A run that enables no change is the run of the
+    release itself, and nothing compares that release with the state the
+    manifest was written on. For elements with a `span` three of these
+    conditions differ: that all are of one revision, that a file is the one
+    before it, and which deletion an added file needs. Further ones apply, see
+    [Elements of several revisions](#elements-of-several-revisions).
 
-Schema assertions for a document of 3.4, 3.5, or 3.6: the realisation holds
+Schema assertions for a document of 3.4, 3.5, 3.6, or 3.7: the realisation holds
 `type`, `source`, `revision`, and `path`, and `old` and `new` together or
-neither; each range holds `start`, at least 1, and `count`, at least 0; no other
-member. A document of 3.0 to 3.3 keeps the open form, so a minor version narrows
-nothing: a manifest of elements written under 3.3 is read and run under 3.4,
-3.5, and 3.6 as before.
+neither; each range holds `start`, at least 1, and `count`, at least 0; in a
+document of 3.7 the realisation may hold `span`, with `source`, `from`, and
+`to`; no other member. A document of 3.0 to 3.3 keeps the open form, so a minor
+version narrows nothing: a manifest of elements written under 3.3 is read and
+run under 3.4, 3.5, 3.6, and 3.7 as before. In such a document `span` is an
+unknown member, which rule 13 refuses.
+
+### Elements of several revisions
+
+Since 3.7 a manifest may hold the elements of several revisions, those of a
+span: the revisions on the main line after an older one, up to and including a
+newer one. A run can enable any selection of them on the older state; one that
+holds an element that does not fit is refused. Each element names the span in
+its realisation:
+
+```json
+{ "type": "revision_element", "source": "git", "revision": "9f2c41d07b6e5a3c8d1f0e2b4a6c8e0f1a3b5c7d", "path": "pack/rules.txt", "old": { "start": 10, "count": 7 }, "new": { "start": 10, "count": 8 }, "span": { "source": "git", "from": "41ab…", "to": "c07d…" } }
+```
+
+- `span` names the source of the history, the older revision `from`, and the
+  newer revision `to`, as `history` does in a
+  [derived manifest](#derived-manifest), both revisions by their full
+  identifiers. Every element of the manifest holds the same three values,
+  because an engine is given the enabled elements alone.
+- An element without `span` belongs to a manifest of one revision, and
+  everything above applies to it as before. A span may consist of one revision.
+
+A writer splits each revision of the span as it splits that revision alone and
+writes all elements into one authored manifest on the older state:
+
+- The older revision lies on the main line of the newer one. Otherwise there is
+  no manifest, and the writer reports `unrelated_revisions`.
+- The elements stand in the order of their revisions in the history, those of
+  one revision in the order stated above. An element names only deletions of its
+  own revision as prerequisites. A revision without an element is passed over. A
+  span without any element has no manifest. Nor has one with a revision that
+  cannot be split, because a path to split can stand in no id, as one with a
+  control character, or because an element would add a file whose path is
+  blocked by one that the split leaves out.
+- `base_release` is the label of the older state.
+- All elements together give the file of the newer state on every path they
+  touch, byte for byte. A writer refuses a span where they do not. Known limit:
+  an engine names a path that it leaves out of the split of a revision and does
+  not say what became of the file. So a writer also refuses a span in which a
+  revision leaves out a path before the first or after the last element of that
+  path, and one in which an element adds a file whose path is blocked by one
+  that an earlier revision leaves out, although only the mode of that file may
+  have changed.
+
+The state of a selection is the release of the request with the enabled elements
+applied to its files, in the order of the manifest. On every path that an
+element of the span touches, the release holds the file of the older state. Only
+a file of the input data may be another one, as long as no element of that file
+is enabled: with every element but those of the class `data` enabled, the state
+is the newer one on the paths split, with the input data of the request.
+
+A selection leaves changes out, so a later hunk may have been made on lines that
+the state does not have, or has elsewhere. Its place comes from the history of
+its file, never from a search for its text. In each file that an enabled element
+touches, the engine follows two files through the revisions of the span: the
+**file of the history**, as the revisions leave it, and the **file of the
+state**, which the enabled elements alone change. At the older state they are
+one file, line for line. The terms:
+
+- **Left out** is what a revision of the span changes and no enabled element
+  brings, whether or not the manifest lists it. What one revision leaves out in
+  one file is one change, made after the enabled hunks of that revision. Where
+  the engine leaves the path out of the split of the revisions between two that
+  have an element of the file, all that they did to it is one change as well,
+  made at the last of them.
+- A line is **unchanged** over a change when every shortest comparison of the
+  file before and after the change pairs it with the same line of the other
+  file. A shortest comparison removes and adds the fewest lines; two lines are
+  equal when their bytes are, line end included. Every other line is
+  **changed**. Where equal lines leave open which of them a change added or
+  removed, each of them is therefore changed. The start and the end of a file
+  count as unchanged lines, and a file that is not there counts as one without a
+  line.
+- The state **holds** a line of the file of the history until a change left out
+  changes it. A line that an enabled element puts in is one line in both files.
+  The start and the end of the file are two lines that the state always holds.
+- Changes left out can **give lines back**. The two files are compared for this
+  after every revision, also after one that leaves nothing out. Take two lines
+  of the file of the history that the state holds, with no such line between
+  them. When the lines between the two are the same in both files, the state
+  holds these lines again. When the two files are the same as a whole, whether
+  or not lines came back in this way, they are one file again, line for line:
+  the state holds every line at its place, even if the history has led it to
+  another of several equal blocks. Lines given back only in part stay changed.
+- The **compared lines** of a hunk are the lines of the file of the history from
+  the last unchanged line above the first change of the hunk to the first
+  unchanged line below its last change, both included. The enabled hunks of a
+  revision are applied one after the other, in the order of their lines, and the
+  change of a hunk is the difference that it makes to the file in which those
+  above it are applied. So the compared lines reach from one line before the
+  change to one line after it, equal lines between two changes included, and
+  further only where equal lines leave the change open, then also beyond the
+  lines that the hunk names. For a change at the start or the end of a file that
+  start or end is the outermost compared line. The other lines of context are
+  not compared.
+
+An enabled element **fits** under these conditions:
+
+- A hunk fits when the state has the file and holds the compared lines of the
+  hunk side by side. So it does not fit when a change left out of an earlier
+  revision changed one of them, or when such a change deleted a line between two
+  of them, which the state still has. In both files the lines that the hunk
+  leaves between the first and the last compared line take the place of those
+  that stood there. Every other line of the state stays as it is, also a line of
+  context that a change left out has altered.
+- A hunk does not fit either when the place of one of its compared lines is
+  open. Equal blocks can change places over several changes left out, none of
+  which leaves a doubt by itself, until the history and the two files as a whole
+  name different places. The place of a line is open when every shortest
+  comparison of the two files, as they stand before the revision, pairs the line
+  in the file of the state with another line of the file of the history, or when
+  every one pairs the line in the file of the history with another line of the
+  file of the state. It need not be the same line each time: the comparisons may
+  leave open which of several equal lines it is. A comparison that leaves the
+  line without a partner does not pair it with another line.
+- An element that stands for a whole file fits when the file of the state is the
+  file before the revision, byte for byte, or when there is none on either side.
+  Both files are then the file after the revision, line for line.
+- An added file also needs its place: after the enabled deletions of its own
+  revision no file of the state stands at a folder of its path or below its path.
+  Below its path only the paths that a revision of the span changes count, since
+  the older state holds no other file there.
+
+An enabled element that does not fit is refused with `elements_not_applicable`,
+also when equal lines stand elsewhere in the file. For example, one revision
+copies the block of a product in a parameter file, and a later one changes a rate
+in the copy. Without the copy the later element does not fit, although the
+original holds the same lines. Where the copy stands directly below its original,
+a later change in the original does not fit either, since the file leaves open
+which of the two blocks was added.
+
+In the examples below a letter is a line. The first file is that of the older
+state, each further one is the file after the next revision, and each revision
+is one element. "Enabled" names the enabled elements by the numbers of their
+revisions, and "does not fit" stands for a run that is refused with
+`elements_not_applicable`.
+
+| File after each revision | Enabled | Result | Why |
+|---|---|---|---|
+| `a b c`, `a B c`, `a B x c` | 2 | does not fit | The compared lines of revision 2 are `B` and `c`. Revision 1 wrote `B` and is left out, so the state does not hold it. |
+| the same | 1, 2 | `a B x c` | Revision 1 is enabled, so the state holds `B` and `c` side by side. |
+| none, `a b`, `a B` | 2 | does not fit | Revision 1 adds the file and is left out, so the state has no file. |
+| `p q`, `p q p q`, `P q p q` | 2 | does not fit | Revision 1 is left out. It is open which `p q` it added, so each of the four lines counts as changed, and the state holds none of them. |
+| `a b c`, `a B c`, `a b c`, `a X c` | 3 | `a X c` | Revision 2 takes back revision 1. Both are left out, and the two files are the same again, so the state holds every line. |
+| `a b c d`, `A b c d`, `A b c D` | 2 | `a b c D` | The compared lines of revision 2 are `c`, `d`, and the end of the file. The state holds them; `A` is a line of context and is not compared. |
+
+For elements with a `span` rule 13 is checked in this order, and the first fault
+is reported, with `invalid_manifest` where no other code is named:
+
+- Only elements are enabled, and each has the members of an element, of their
+  types, and no other. Its `source` is that of the engine; otherwise the engine
+  rejects with `unsupported_realisation`.
+- Every enabled element names the same span, with the `source` of the elements.
+- The span leads from `to` back to `from`, each time by the revision before on
+  the main line, and names both by their full identifiers.
+- Every enabled element is of a revision of the span, and the elements stand in
+  the order of these revisions.
+- Every enabled element matches its own revision in all that rule 13 asks of an
+  element of one revision: its path, whether it is a hunk or the only element of
+  a whole file, its ranges, no line without a line end inside a file, and the
+  enabled deletion that makes room for an added file. Without a deletion of the
+  same revision rule 8 has refused the selection before, with
+  `unmet_prerequisite`. Where the split leaves such a deletion out, it has no
+  element, and the last check decides, by the place of the added file.
+- The release of the request holds the file of the older state on every path
+  that an element of the span touches, enabled or not. Where an earlier revision
+  of the span leaves the path out, the file before the first revision that
+  splits it stands for that one, since the engine does not say what became of
+  the file. A path whose elements are all of the class `data` is not compared
+  when none of them is enabled.
+- Every enabled element fits, in the order in which they are applied; otherwise
+  the engine rejects with `elements_not_applicable`.
+
+The diagnostic names in `change_ids` an enabled change that is at fault. That of
+another release names the path in its message, and the enabled elements of that
+path where there are any. No diagnostic quotes a line of a file. Nothing runs.
+
+What a selection says:
+
+- **Dependence.** An element may need an earlier one that it does not name as a
+  prerequisite: one that wrote a line it was made on or beside, one that deleted
+  a line between or beside the lines it was made on, one that changed a file it
+  stands for as a whole, one that added its file, one that freed its path, or one
+  of which equal lines leave open whether it did. Which ones it needs depends on
+  the rest of the selection, since a change and its reversal can be left out
+  together.
+- **Not reproduced.** No command of the tool searches selections of the elements
+  of several revisions: an isolation searches those of one revision. For a
+  program that does, a selection whose run ends `rejected` counts as not
+  reproducing the state it is asked to reproduce. `elements_not_applicable` and
+  `unmet_prerequisite` speak of this selection alone, and another one may run.
+  `invalid_manifest` speaks of the manifest or of the release of the request,
+  which has to be put right before another selection says anything. In two cases
+  both may be right, and another selection may run all the same: an element is
+  enabled together with a change of another type, or an element of a file of the
+  input data is enabled and the release of the request holds another version of
+  that file than the older state.
+- **Moved files.** A file that is moved is one deleted and one added file. The
+  added one is the whole file as the move left it, so it brings every earlier
+  change of the old path with it. A selection can thus name the move where an
+  earlier change is the cause.

@@ -12,22 +12,30 @@ from __future__ import annotations
 
 import csv
 import difflib
+import enum
+import errno
+import faulthandler
 import hashlib
 import io
 import json
 import math
+import multiprocessing
 import os
+import pickle
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+import types
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 
 import pytest
 from dulwich.errors import NotGitRepository
@@ -38,9 +46,11 @@ from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA, Rejection,
                                             document_bytes, parse_document, schema_errors, sha256_bytes, sha256_file)
+from degelmann.deltarecon.interruption import noted
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, DomainReference, StageDeclaration, UsageError
 from degelmann.deltarecon.regression import read_regression_input, regression
-from degelmann.deltarecon.run import History, ModelPointFailure, Revision, from_worker_outcome, run_request, worker_outcome
+from degelmann.deltarecon.run import (History, ModelPointFailure, Revision, from_worker_outcome, run_request,
+                                      run_request_document, worker_outcome)
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORIES = ROOT / "repositories"
@@ -390,11 +400,252 @@ LAPSE_TABLE = f"{PRODUCT_FOLDER}/lapse_table.csv"
 MODEL_CODE = f"{PRODUCT_FOLDER}/RLV_DE_S/Projection/__init__.py"
 
 
+class TwoArguments(Exception):
+    """An error whose class takes more than its text, so pickle cannot rebuild it."""
+
+    def __init__(self, table: str, column: str):
+        super().__init__(f"the table {table} has no column {column}")
+
+
+class Worded(Exception):
+    """An error that words its text from its argument: pickle rebuilds it with the text worded twice."""
+
+    def __init__(self, age):
+        super().__init__(f"there is no rate for the age {age}")
+
+
+class MissingTable(FileNotFoundError):
+    """An error of the system whose class words its text from its argument: its text does not come from ``args``."""
+
+    def __init__(self, table: str, code: int = errno.ENOENT):
+        super().__init__(code, f"the table {table} is missing")
+
+
+class Caused(Exception):
+    """An error whose text names its cause, where it has one. The cause does not travel with it, and the pool gives an
+    error that arrives a cause of its own."""
+
+    def __str__(self):
+        return self.args[0] + (f": {self.__cause__}" if self.__cause__ else "")
+
+
+class CausedByAKind(Exception):
+    """An error whose text names the kind of its cause."""
+
+    def __str__(self):
+        return f"{self.args[0]} ({type(self.__cause__).__name__})"
+
+
+def _caused(error: Exception, cause: Exception) -> Exception:
+    try:
+        raise error from cause  # which a class that refuses every change allows
+    except type(error):
+        return error
+
+
+class Code(str, enum.Enum):
+    """The codes of an engine's rejections, as the members of an enumeration."""
+    INVALID_MANIFEST = "invalid_manifest"
+
+
+class NoChange(Rejection):
+    """A rejection that has its code as a class and names its cause; the base class does not see its arguments."""
+    code, model_point_ids, change_ids = "invalid_manifest", ("MP-A",), ("r7",)
+
+    def __init__(self, message: str):
+        Exception.__init__(self, message)
+        self.message = message
+
+    def __str__(self):
+        return self.message + (f": {self.__cause__}" if self.__cause__ else "")
+
+
+class Refused(Rejection):
+    """A rejection that words its diagnostic itself and names its cause there, where it has one. Of what the base class
+    sets it has a code alone, one of its own."""
+
+    def __init__(self, change: str, **ids):
+        Exception.__init__(self, change)
+        self.code, self.ids = 37, ids
+
+    def diagnostic(self) -> dict:
+        message = f"no change {self.args[0]}" + (f": {self.__cause__}" if self.__cause__ else "")
+        return {"code": "invalid_manifest", "message": message, **self.ids}
+
+
+class SentByItsArguments(Refused):
+    """A rejection whose class says itself how it travels, without the cause that its diagnostic names."""
+
+    def __reduce__(self):
+        return type(self), self.args
+
+
+class ReadInTheCommand(Rejection):
+    """A rejection whose diagnostic takes what the engine holds in the command alone."""
+
+    def diagnostic(self) -> dict:
+        if multiprocessing.parent_process() is not None:
+            raise LookupError("a worker does not know the changes")
+        return super().diagnostic() | {"change_ids": ["r7"]}
+
+
+class InSlots(Rejection):
+    """A rejection that has its members in slots, which its ``vars`` do not hold."""
+    __slots__ = ("code", "message", "model_point_ids", "change_ids")
+
+
+class Renamed(FileNotFoundError):
+    """An error that pickle rebuilds, with its text, as one of another class, as some libraries have it: here as that of
+    the system, whose ``args`` do not hold the name of the file."""
+
+    def __reduce__(self):
+        return FileNotFoundError, (self.errno, self.strerror, self.filename)
+
+
+class NoRate(ModelPointFailure):
+    """A failure of a model point whose class takes more than its text."""
+
+    def __init__(self, table: str, age: int):
+        super().__init__(f"{table} has no rate for the age {age}")
+        self.age = age
+
+
+class SentAsItsBase(ModelPointFailure):
+    """A failure whose class lets it travel as one of the protocol, as an engine may do that its workers raise it."""
+
+    def __reduce__(self):
+        return ModelPointFailure, self.args
+
+
+class NoRateIn(ModelPointFailure):
+    """A failure whose class words its text from its arguments."""
+
+    def __str__(self):
+        return f"{self.args[0]} has no rate for the age {self.args[1]}"
+
+
+class SentAsAnother(NoRateIn):
+    """A failure whose class lets it travel as another one of its engine."""
+
+    def __reduce__(self):
+        return NoRateIn, self.args
+
+
+class NoValue(ModelPointFailure):
+    """A failure whose class words its text from the cell of a model it holds, and which takes no subclass."""
+
+    def __init__(self, cell):
+        super().__init__()
+        self.cell = cell
+
+    def __init_subclass__(cls):
+        raise TypeError(f"{cls.__name__} is a subclass of a class that has none")
+
+    def __str__(self):
+        return f"the cell {self.cell.__name__} has no value"
+
+    def diagnostic(self) -> dict:
+        return {"cell": "lapse_rate"}  # a word of the engine's own: the core reads that of a rejection alone
+
+
+class Blamed(ModelPointFailure):
+    """A failure whose text goes on with that of its cause, where it has one."""
+
+    def __str__(self):
+        return self.args[0] + str(self.__cause__ or "")
+
+
+class Logged(ModelPointFailure):
+    """A failure whose text says whether it has a cause."""
+
+    def __str__(self):
+        return self.args[0] + (", see the log" if self.__cause__ else "")
+
+
+class FromAnError(ModelPointFailure):
+    """A failure of an engine that holds the error it comes from."""
+
+
+@dataclass(frozen=True)
+class NoRow(ModelPointFailure):
+    """A failure that refuses every change, also of its cause."""
+    age: int
+
+    def __str__(self):
+        return f"no row for the age {self.age}"
+
+
+class NoRows(ModelPointFailure, ExceptionGroup):
+    """A failure that is a group of errors: its class takes them when one is made, before ``__init__``."""
+
+
+class NoHistory(UsageError):
+    """A usage error whose class takes more than its text."""
+
+    def __init__(self, clone: str, revision: str):
+        super().__init__(f"the clone {clone} holds no history of {revision}")
+
+
+class SentAsAnError(UsageError):
+    """A usage error whose class lets it travel as an error that is none."""
+
+    def __reduce__(self):
+        return ValueError, self.args
+
+
+def _panic() -> BaseException:
+    """What an extension written in Rust raises when it panics: no ``Exception``, of a module no import finds."""
+    return type("PanicException", (BaseException,), {"__module__": "pyo3_runtime"})("index out of bounds")
+
+
+class Wordless(Exception):
+    """An error that raises another one when it is asked for its text."""
+
+    def __str__(self):
+        raise AttributeError("the table has no name")
+
+
+def _with_a_function(error: Exception) -> Exception:
+    """``error``, which holds a function without a name, as one may hold a cell of a model: pickle refuses it."""
+    error.cell = lambda: None
+    return error
+
+
+# A base of ``points.csv`` that names an error: the projection of the point raises it, in this process as in a worker.
+ERRORS = {
+    "crash": lambda: RuntimeError("the projection breaks off"),
+    "two-arguments": lambda: TwoArguments("lapse", "policy_year"),
+    "worded": lambda: Worded(37),
+    "with-a-function": lambda: _with_a_function(ValueError("the cell lapse_rate is not defined")),
+    "renamed": lambda: Renamed(errno.ENOENT, "no such table", "lapse.csv"),
+    "exhausted": lambda: StopIteration("no further period"),
+    "no-utf-8": lambda: OSError("cannot read caf\udce9.csv"),  # a file name that is not UTF-8, as Python reads it
+    "wordless": Wordless,
+    "several-lines": lambda: Worded("37\nValueError: invalid sex"),
+    "missing-table": lambda: MissingTable("lapse_table.csv"),
+    "caused": lambda: _caused(Caused("no rate for age 37"), ValueError("the table is empty")),
+    "caused-by-a-bare-assert": lambda: _caused(Caused("no rate for age 37"), AssertionError()),
+    "caused-by-a-kind": lambda: _caused(CausedByAKind("no rate for age 37"), RuntimeError()),
+    "without-a-cause": lambda: Caused("no rate for age 37"),
+    "panic": _panic,
+    "exit": lambda: SystemExit("no licence"),  # what ``sys.exit`` raises
+    "reject": lambda: _with_a_function(Rejection("invalid_manifest", "The change does not apply.",
+                                                 model_point_ids=["MP-C"], change_ids=["chg-a"])),
+    "reject-by-enumeration": lambda: Rejection(Code.INVALID_MANIFEST, "The change does not apply."),
+    "reject-by-an-error": lambda: Rejection("invalid_manifest", KeyError("chg-a")),
+    "usage": lambda: UsageError("the history of the clone is cut off"),
+    "usage-two-arguments": lambda: NoHistory("models", "r7"),
+    "usage-sent-as-an-error": lambda: SentAsAnError("the clone is no repository"),
+    "interrupt": KeyboardInterrupt,
+}
+
+
 class StubSession:
     """A release state of two text files: ``points.csv`` and ``params.csv``.
 
     A base that ends with ``!`` names a point whose model check is false: a full run fails it, a
-    target-only run, which evaluates no check, computes it. ``project_target`` restricts the
+    target-only run, which evaluates no check, computes it. The base ``raise`` names a point that cannot be
+    calculated, a base of ``ERRORS`` one whose projection raises that error. ``project_target`` restricts the
     periods of ``project`` to the target window: on ``policy_month`` counted from the first period
     of a point, its valuation month, on another time basis the periods as they are.
     """
@@ -417,6 +668,8 @@ class StubSession:
         _, first, last, base = next(p for p in self.points if p[0] == model_point_id)
         if base == "raise":
             raise ModelPointFailure("The stub cannot calculate this model point.")
+        if base in ERRORS:
+            raise ERRORS[base]()
         if base.endswith("!") and self.checks:
             raise ModelPointFailure("check_stub is false")
         base = base.rstrip("!")
@@ -587,18 +840,360 @@ def _no_start() -> None:
     """A worker start that opens nothing."""
 
 
+def _interrupt_the_sending(signalled=lambda: os.killpg(0, signal.SIGINT)) -> None:
+    """The start of a worker: the user presses Ctrl+C when the worker has sent a part of a large result. The signal
+    reaches the whole process group, as from a terminal."""
+    from multiprocessing.connection import Connection
+    plain = Connection._send
+
+    def send(self, buffer, *arguments):
+        if len(buffer) < 100_000:
+            return plain(self, buffer, *arguments)
+        plain(self, buffer[:50_000], *arguments)
+        signalled()
+        plain(self, buffer[50_000:], *arguments)
+    Connection._send = send
+
+
+_set_up = signal.signal  # as in an engine that writes ``from signal import signal``
+
+
+def _interrupt_the_sending_despite_a_handler() -> None:
+    """The same in a worker whose engine has set up a handler of its own for Ctrl+C."""
+    _set_up(signal.SIGINT, stops)
+    _interrupt_the_sending()
+
+
+def _interrupt_the_start() -> None:
+    """The user presses Ctrl+C while this start of a worker runs, which takes a minute."""
+    os.killpg(0, signal.SIGINT)
+    time.sleep(60)
+
+
+def _lose_an_interruption() -> None:
+    """The user presses Ctrl+C while this start of a worker runs, which catches every exception."""
+    with suppress(BaseException):
+        os.killpg(0, signal.SIGINT)
+        time.sleep(60)
+
+
+def _first_large(item: int) -> bytes:
+    """A large result for the first item, a small one for the others."""
+    print("item", item, flush=True)
+    return bytes(10 if item else 1_000_000)
+
+
+def _interrupt_and_wait(item: int) -> None:
+    """The user presses Ctrl+C while this call runs, which takes a minute."""
+    print("item", item, flush=True)
+    os.killpg(0, signal.SIGINT)
+    time.sleep(60)
+
+
+def _stops_by_a_flag(item: int) -> None:
+    """The user presses Ctrl+C while this call runs, in which the engine has a handler for it that sets a flag."""
+    print("item", item, flush=True)
+    former = signal.signal(signal.SIGINT, goes_on)
+    os.killpg(0, signal.SIGINT)
+    signal.signal(signal.SIGINT, former)
+
+
+def _with_a_handler_for_kill() -> None:
+    """The start of a worker whose engine has set up a handler of its own for what ``kill`` sends."""
+    _set_up(signal.SIGTERM, stops)
+
+
+def _asked_to_end(started: str) -> None:
+    """``kill`` asks the worker of this call alone to end. The call leaves the file ``started``."""
+    Path(started).touch()
+    signal.raise_signal(signal.SIGTERM)
+
+
+def _breaks_off(started: str) -> None:
+    """The same with an error of the call."""
+    Path(started).touch()
+    raise ValueError("no rate for the age 37")
+
+
+def _breaks_off_with_an_open_log(held: tuple[str, str]) -> None:
+    """A start or a call that breaks off. Its log is written out when nobody holds it any more. The frame holds an error
+    as well, as that of an engine that tries again does, and when it gives up its two errors name each other."""
+    log, how = held
+    if how == "it gives up":
+        try:
+            _breaks_off_with_an_open_log((log, "by an error"))
+        except ValueError as error:
+            last = error
+        last.__cause__ = ArithmeticError("no convergence")
+        raise last.__cause__ from last
+    opened = open(log, "w")
+    opened.write("no rate for the age 37")
+    try:
+        if how == "by Ctrl+C":
+            pressed(signal.default_int_handler)
+        raise ValueError("no rate for the age 37")
+    except BaseException as error:
+        last = error
+    if how == "by another error":  # which does not name the one that the frame holds
+        raise ArithmeticError("no convergence")
+    raise last
+
+
+def _has_a_limit(item: int) -> str:
+    """A call that such a signal ends early when it takes too long, as the second one does."""
+    try:
+        if item == 1:
+            signal.raise_signal(signal.SIGTERM)
+        return "whole"
+    except SystemExit:
+        return "in part"
+
+
+def _asks_the_command_to_end(command: int) -> None:
+    """``kill`` asks the ``command`` alone to end, while this call runs and others wait."""
+    if command:
+        os.kill(command, signal.SIGTERM)
+    time.sleep(0.2)
+
+
+def ends_at_once(number, frame) -> None:
+    """A handler that ends the process itself."""
+    os._exit(3)
+
+
+def _asked_to_end_while_sending() -> None:
+    """The same when the worker has sent a part of a large result."""
+    _with_a_handler_for_kill()
+    _interrupt_the_sending(lambda: signal.raise_signal(signal.SIGTERM))
+
+
+def _all_asked_to_end_while_sending() -> None:
+    """The start of a worker that has sent a part of a large result when the whole process group is asked to end, as by
+    ``timeout``. The worker and the fork server have no handler for it and die."""
+    _interrupt_the_sending(lambda: os.killpg(0, signal.SIGTERM))
+
+
+def _deaf(item: int) -> None:
+    """A call that does not see Ctrl+C, as a long one of a native library; it takes a minute."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    print("item", item, flush=True)
+    time.sleep(60)
+
+
+def _leaves_a_thread(item: int) -> None:
+    """The first call leaves a thread behind for which its worker waits before it ends, a minute."""
+    if item == 0:
+        threading.Thread(target=time.sleep, args=(60,)).start()
+        print("item", item, flush=True)
+
+
+def _killed_while_sending(status: int | None = None) -> None:
+    """The start of a worker that the system kills, or that ends itself with ``status``, when it has sent a part of a
+    large result."""
+    from multiprocessing.connection import Connection
+    plain = Connection._send
+
+    def send(self, buffer, *arguments):
+        if len(buffer) < 100_000:
+            return plain(self, buffer, *arguments)
+        plain(self, buffer[:50_000], *arguments)
+        print("killed", flush=True)
+        os.kill(os.getpid(), signal.SIGKILL) if status is None else os._exit(status)
+    Connection._send = send
+
+
+def _ends_itself_while_sending() -> None:
+    """The start of a worker in which a thread or a handler of the engine ends the process, as if all were done."""
+    _killed_while_sending(0)
+
+
+def _killed_while_it_ends() -> None:
+    """The start of a worker that the system kills when it takes the word to end, after every result has arrived. The
+    workers take their messages in turn, and the next one waits for its turn for ever."""
+    from multiprocessing.connection import Connection
+    plain = Connection._recv
+
+    def receive(self, *arguments):
+        message = plain(self, *arguments)
+        if message.getvalue() == pickle.dumps(None):
+            print("killed", flush=True)
+            os.kill(os.getpid(), signal.SIGKILL)
+        return message
+    Connection._recv = receive
+
+
+def _own_group() -> None:
+    """The start of a worker that Ctrl+C at the terminal shall not reach."""
+    os.setpgid(0, 0)
+
+
+def _does_not_end() -> None:
+    """The start of a worker that does not end when it is asked to, as the pool asks the others when one has died."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def _takes_a_minute(item: int) -> None:
+    print(os.getpid(), flush=True)
+    time.sleep(60)
+
+
+def _first_dies(item: int) -> None:
+    """The worker of the first call dies when the others have started; the other calls take a minute."""
+    time.sleep(60 if item else 0.5)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def _has_a_helper() -> None:
+    """The start of a worker that has a process of its own, as a pool of the engine. It holds the files of the worker
+    open, so that the system takes what is sent to the worker for something that may still be read."""
+    if os.fork() == 0:
+        time.sleep(60)
+        os._exit(0)
+
+
+def _fork_server_dies(item: int) -> None:
+    """The first call ends the process that started the workers, which alone tells whether one has ended; it may do so
+    where the system lets it start no further one. Each call takes a minute."""
+    if item == 0:
+        time.sleep(0.5)
+        os.kill(os.getppid(), signal.SIGKILL)
+    time.sleep(60)
+
+
+def _first_fails_second_dies(item: int) -> None:
+    """The first call raises an error, and shortly after it the worker of the second one dies."""
+    if item == 0:
+        time.sleep(0.5)
+        raise ValueError("no rate for the age 37")
+    time.sleep(0.7 if item == 1 else 60)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def wait_in_the_pool(name: str) -> None:
+    """In a command: once its workers have been started, it goes into the code of the pool for the call ``name`` only
+    when the pool has noticed that one of them has died, and holds its lock."""
+    from concurrent import futures
+
+    def called(self, *arguments, **options):
+        until = time.monotonic() + 10
+        while len(self._processes) == self._max_workers and not self._broken and time.monotonic() < until:
+            self._executor_manager_thread_wakeup.wakeup()  # it may not look at the last worker yet
+            time.sleep(0.01)
+        return getattr(super(Late, self), name)(*arguments, **options)
+
+    Late = type("Late", (futures.ProcessPoolExecutor,), {name: called})
+    futures.ProcessPoolExecutor = Late
+
+
+def _interrupt_the_command(item: tuple[int, str]) -> None:
+    """The first call sends Ctrl+C to the command alone, as ``kill`` does; each leaves a file at its end."""
+    command, file = item
+    if file.endswith("0"):
+        os.kill(command, signal.SIGINT)
+    time.sleep(0.3)
+    Path(file).touch()
+
+
+def _of_a_session(**members) -> ModelPointFailure:
+    """The last failure of a session that keeps all of them, as each of them keeps the session."""
+    session = types.SimpleNamespace(failures=[], **members)
+    for age in range(18, 38):
+        failure = NoRate("lapse.csv", age)
+        failure.session, failure.table = session, "lapse.csv"  # in this order: one that is lost loses no other
+        session.failures.append(failure)
+    return failure
+
+
+# What an engine reports and pickle alone does not bring to the parent as it is: failures that hold what pickle refuses,
+# as a cell of a model; those whose class words them by their cause, which a pool sets, or refuses it; those an engine
+# raises from an error or a group of them, which pickle cannot rebuild, rebuilds with another text, or knows in the
+# worker alone; those that lead back to themselves; and reports of a class that travels as another one, is made in the
+# call, is known in the worker alone or is another one in the command, or that has what the core reads in its class, in
+# slots or in words of its own.
+REPORTS = {"with a cell": lambda: _with_a_function(NoRate("lapse.csv", 37)),
+           "that names its cell": lambda: NoValue(lambda: None),
+           "that may name a cause": lambda: Blamed("no rate for the age 37"),
+           "that names its cause": lambda: _caused(Blamed("no rate for the age 37"), KeyError("lapse")),
+           "that says that it has a cause": lambda: _caused(Logged("no rate for the age 37"), AssertionError()),
+           "that is frozen": lambda: NoRow(37),
+           "that is frozen and has a cause": lambda: _caused(NoRow(37), KeyError("lapse")),
+           "of two arguments": lambda: ModelPointFailure("no rate", 37),
+           "from an error of two arguments": lambda: FromAnError(TwoArguments("lapse", "policy_year")),
+           "from an error that words its text": lambda: FromAnError(Worded(37)),
+           "from an error of the worker": lambda: FromAnError(_foreign("Foreign", Exception)("no row 37")),
+           "from errors of the worker": lambda: NoRows("no rows", [_foreign("Foreign", Exception)("no row 37")]),
+           "of a session": _of_a_session, "of a session with a cell": lambda: _of_a_session(cell=lambda: None),
+           "sent as its base": lambda: SentAsItsBase("no rate for the age 37"),
+           "sent as another one of its engine": lambda: SentAsAnother("lapse.csv", 37),
+           "of a class made in the call": lambda: type("Made", (ModelPointFailure,), {})("no row 37"),
+           "of the worker": lambda: _foreign("Foreign", NoRate)("lapse.csv", 37),
+           "of a class that is another one in the command": lambda: _foreign("Worded", ModelPointFailure, __name__)(
+               "no row 37"),
+           "a rejection of the worker": lambda: _foreign("Foreign", Rejection)(
+               *map(_foreign("Text", str), ("invalid_manifest", "no change r7")),
+               model_point_ids=[_foreign("Text", str)("MP-A")], change_ids=[_foreign("Text", str)("r7")]),
+           "a rejection of the worker with the code of its class": lambda: _foreign("Foreign", NoChange)("no change r7"),
+           "a rejection that names a cause": lambda: _caused(NoChange("no change r7"), KeyError("r7")),
+           "a rejection with a diagnostic of its own": lambda: Refused("r7", model_point_ids=["MP-A"],
+                                                                       change_ids=["r7"]),
+           "a rejection of the worker with a diagnostic of its own": lambda: _foreign("Foreign", Refused)("r7"),
+           "a rejection that travels as its class says": lambda: _caused(SentByItsArguments("r7"), KeyError("r6")),
+           "a rejection with a diagnostic of the command": lambda: ReadInTheCommand(
+               "invalid_manifest", "no change r7", model_point_ids=["MP-A"]),
+           "a rejection with members in slots": lambda: InSlots("invalid_manifest", "no change r7",
+                                                                model_point_ids=["MP-A"], change_ids=["r7"]),
+           "a usage error of the worker": lambda: _foreign("NoClone", UsageError)("the history is cut off")}
+
+
+def _reports(item: tuple[str, str]) -> Exception:
+    """Raises a report of ``REPORTS``, or returns it, as an engine may do with the failure of a model point."""
+    kind, how = item
+    faulthandler.dump_traceback_later(20, exit=True)  # should it never be sent: a worker that ends breaks the pool
+    report = REPORTS[kind]()
+    if how == "raised":
+        raise report
+    return report
+
+
+def _broken_solver(item: int) -> int:
+    """The first call ends with the error of a pool the engine has for itself; the worker stays as it is."""
+    from concurrent.futures.process import BrokenProcessPool
+    if item == 0:
+        raise BrokenProcessPool("the solver broke off")
+    return item
+
+
 def _environment_of(name: str) -> str | None:
     """The value of the variable ``name`` in a worker process."""
     return os.environ.get(name)
 
 
+def _foreign(name: str, base: type, module: str = "held_by_the_worker_alone") -> type:
+    """A class of a module that only this process holds, as a worker holds the package of an exported model; of another
+    ``module``, a class that only this process has there, as when a worker holds this package of another state."""
+    module = sys.modules.setdefault(module, types.ModuleType(module))
+    setattr(module, name, type(name, (base,), {"__module__": module.__name__}))
+    return getattr(module, name)
+
+
+def _foreign_error():
+    raise _foreign("Foreign", Exception)("the parent cannot import this class")
+
+
+# A base of ``points.csv`` for a worker alone: one that ends its process, and an error and a result whose class the
+# parent cannot import.
+IN_A_WORKER = {"die": lambda: os._exit(3), "foreign": _foreign_error,
+               "foreign-result": lambda: ("ok", [_foreign("Row", tuple)((0, [1.0, 1.0]))])}
+
+
 def _stub_project(model_point_id: str):
     """One point in a stub worker. An earlier point in writer order sleeps longer, so that the
-    points finish in reverse; the base ``crash`` raises an error that is no model point failure."""
+    points finish in reverse; a base of ``IN_A_WORKER`` acts here alone."""
     ids = sorted(_stub_session.model_point_ids())
     time.sleep(0.05 * (len(ids) - ids.index(model_point_id)))
-    if next(p for p in _stub_session.points if p[0] == model_point_id)[3] == "crash":
-        raise RuntimeError("the stub worker crashes")
+    base = next(p for p in _stub_session.points if p[0] == model_point_id)[3]
+    if base in IN_A_WORKER:
+        return IN_A_WORKER[base]()
     return worker_outcome(_stub_session.project, model_point_id)
 
 
@@ -762,6 +1357,101 @@ def cli(monkeypatch, *arguments) -> int:
     return main([str(argument) for argument in arguments])
 
 
+@contextmanager
+def unreadable(file: Path, folder: bool = False):
+    """``file`` exists and has no read permission, here also for an administrator and on Windows. With ``folder``
+    its folder has no permission either: then nobody can tell whether the file is there, and ``Path.is_file`` says
+    no."""
+    def refusing(real):
+        def call(path, *arguments, **options):
+            if path == file:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real(path, *arguments, **options)
+        return call
+
+    is_file = Path.is_file
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "open", refusing(Path.open))
+        if folder:
+            patch.setattr(Path, "stat", refusing(Path.stat))
+            patch.setattr(Path, "is_file", lambda path, **options: path != file and is_file(path, **options))
+        yield
+
+
+def assert_each_unreadable_file_is_named(world: Path, capsys, files, *arguments) -> None:
+    """Whichever of ``files`` has no read permission, itself or its folder: the command ``arguments`` ends with exit
+    status 2 and a message that names the file and the reason, and writes nothing into ``world``."""
+    before = sorted(world.rglob("*")), folder_hashes(world)
+    capsys.readouterr()
+    for file in files:
+        for folder in (False, True):
+            with unreadable(file, folder):
+                status = main([str(argument) for argument in arguments])
+            assert (status, *capsys.readouterr()) == (
+                2, "", f"error: the file {file} cannot be read: Permission denied\n"), (file, folder)
+            assert (sorted(world.rglob("*")), folder_hashes(world)) == before, (file, folder)
+
+
+def assert_a_path_with_a_drive_counts_as_missing(world: Path, capsys, code: str, documents, *arguments) -> None:
+    """Whichever file one of ``documents`` names by a path with a drive, as ``D:results.csv``: by the path rules of
+    Windows the command ``arguments`` refuses it with ``code``, as it refuses the path of a file that does not exist,
+    and writes no more than it does then. It asks for no file of that name, although the folder holds one. Each case
+    runs on a copy of ``world``, in which ``documents`` and those they name state the hashes that follow."""
+    if PurePath("D:results.csv").drive:
+        pytest.skip("the system takes the name for a path with a drive, so no folder holds a file of that name")
+
+    def rename(path: Path, document: Path, name: str) -> None:
+        content = stored(path)
+        for reference in artifacts(content):
+            if path == document and reference["path"] == name:
+                reference["path"] = f"D:{name}"
+            file = path.parent / reference["path"]
+            if file.is_file():  # the files of a release identity do not lie in the folder of the document
+                if file.suffix == ".json":
+                    rename(file, document, name)
+                reference["sha256"] = sha256_file(file)
+        if content != stored(path):
+            path.write_bytes(document_bytes(content))
+
+    def unasked(real):
+        def call(path, *given, **options):
+            assert not any(PureWindowsPath(part).drive for part in path.parts), f"the file {path} is asked for"
+            return real(path, *given, **options)
+        return call
+
+    def end(document: Path, name: str, windows: bool) -> tuple[int, list[str], set[Path]]:
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "world"
+            shutil.copytree(world, copy)
+            document = copy / document.relative_to(world)
+            file = document.parent / f"D:{name}"
+            file.parent.mkdir(exist_ok=True)
+            shutil.copyfile(document.parent / name, file)
+            for start in documents:
+                rename(copy / start.relative_to(world), document, name)
+            if not windows:
+                file.unlink()
+            before = set(copy.rglob("*"))
+            with pytest.MonkeyPatch.context() as patch:
+                if windows:
+                    patch.setattr("degelmann.deltarecon.documents.PurePath", PureWindowsPath)
+                    for method in ("stat", "open"):
+                        patch.setattr(Path, method, unasked(getattr(Path, method)))
+                status = main([str(copy / argument.relative_to(world) if isinstance(argument, Path) else argument)
+                               for argument in arguments])
+            written = {path.relative_to(copy) for path in set(copy.rglob("*")) - before}
+        return status, re.findall(r"^diagnostic: (\w+): ", capsys.readouterr().out, re.M), written
+
+    capsys.readouterr()
+    for document in documents:
+        names = {reference["path"] for reference in artifacts(stored(document))
+                 if (document.parent / reference["path"]).is_file()}
+        assert names, document
+        for name in sorted(names):
+            refused = end(document, name, windows=True)
+            assert refused[:2] == (1, [code]) and refused == end(document, name, windows=False), (document, name)
+
+
 def text(path: str) -> str:
     """A file of the start commit of the reference chain, as committed. Its data files are those of release N."""
     return committed(path).decode("utf-8")
@@ -824,14 +1514,17 @@ class WalkStub(StubEngine):
     """The stub engine with a main line of folders. It reads identities that hold further kinds.
 
     ``drift`` adds a number to every value of the states of the named folders, ``broken``
-    names folders whose state cannot be opened, as a recorded result may differ from a state
-    or a state may not run.
+    names folders whose state cannot be opened, and ``breaking`` folders whose state opens and
+    raises when it projects its last point, as a recorded result may differ from a state or a
+    state may not run. A state of a folder ``leaving`` names calls ``sys.exit(0)`` there instead.
     """
 
-    def __init__(self, line=LINE, drift: dict | None = None, broken=()):
+    def __init__(self, line=LINE, drift: dict | None = None, broken=(), breaking=(), leaving=()):
         super().__init__()
         self.line = tuple((name, message, classes) for name, message, classes, *_ in line)
         self.drift, self.broken = drift or {}, set(broken)
+        self.breaking = {name: RuntimeError(f"the projection of {name} breaks off") for name in breaking}
+        self.breaking |= {name: SystemExit(0) for name in leaving}
 
     def _folder(self, release, repositories):
         kept = [r for r in release["references"] if r["kind"] in self.determines]
@@ -849,7 +1542,98 @@ class WalkStub(StubEngine):
             if delta is not None:
                 plain = session.project
                 session.project = lambda point: [(p, [v + delta for v in values]) for p, values in plain(point)]
+            if name in self.breaking:
+                session.project = breaking_off(session, self.breaking[name])
             yield session
+
+
+def breaking_off(session, error: BaseException):
+    """``session.project``, raising ``error`` in the place of the outcome of the last model point."""
+    plain, last = session.project, max(session.model_point_ids())
+
+    def project(model_point_id):
+        if model_point_id == last:
+            raise error
+        return plain(model_point_id)
+    return project
+
+
+# What an engine does with a state when the user presses Ctrl+C. In the last two cases the engine loses the
+# interruption, as code that catches every exception does.
+INTERRUPTED = ["opens it", "projects it", "closes it after it broke off", "opens it and drops the interruption",
+               "projects it and takes the interruption for an error of a formula"]
+
+
+@contextmanager
+def at_a_terminal():
+    """What the command line does for Ctrl+C, also where the tests run in the background of a shell, which has
+    every process ignore it."""
+    former = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with noted():
+            yield
+    finally:
+        signal.signal(signal.SIGINT, former)
+
+
+def stops(number, frame):
+    """A handler of Ctrl+C as many scripts have one."""
+    sys.exit(130)
+
+
+def goes_on(number, frame) -> None:
+    """A handler of Ctrl+C that sets a flag, for which the calculation asks at a place of its choice."""
+
+
+def pressed(handler, number: int = signal.SIGINT) -> Exception:
+    """Ctrl+C, or another signal, in an engine that has ``handler`` for it as long as it calculates. Returns what the
+    calculation raises for the flag when the handler goes on."""
+    former = signal.signal(number, handler)
+    try:
+        signal.raise_signal(number)
+    finally:
+        signal.signal(number, former)
+    return RuntimeError("the user has stopped the calculation")
+
+
+def interrupted(engine, while_it: str, state: int, ctrl_c=KeyboardInterrupt):
+    """``engine``, interrupted by Ctrl+C at the ``state``-th state it opens, counted from 0, while it does
+    ``while_it``, one of ``INTERRUPTED``, with that state. ``ctrl_c`` returns or raises what Ctrl+C raises there."""
+    plain, opened = engine.open, []
+
+    @contextmanager
+    def open_state(*arguments):
+        opened.append(arguments)
+        if len(opened) != state + 1:
+            with plain(*arguments) as session:
+                yield session
+            return
+        if while_it == INTERRUPTED[0]:
+            raise ctrl_c()
+        if while_it == INTERRUPTED[3]:
+            with suppress(KeyboardInterrupt):
+                signal.raise_signal(signal.SIGINT)
+        with plain(*arguments) as session:
+            project = session.project
+
+            def ended(model_point_id):
+                raise ctrl_c()
+
+            def lost(model_point_id):
+                try:
+                    signal.raise_signal(signal.SIGINT)
+                except BaseException as error:
+                    raise RuntimeError(f"{type(error).__name__} in lapse_rate(t=3)") from None
+            session.project = {INTERRUPTED[1]: ended, INTERRUPTED[3]: project,
+                               INTERRUPTED[4]: lost}.get(while_it) or breaking_off(session, RuntimeError("breaks off"))
+            try:
+                yield session
+            except Exception:  # the state broke off, and the engine is closing it
+                if while_it == INTERRUPTED[2]:
+                    raise ctrl_c() from None
+                raise
+    engine.open = open_state
+    return engine
 
 
 def build(world: Path, line=LINE) -> None:
@@ -873,6 +1657,220 @@ def record(world: Path, name: str, engine=None, folder: str | None = None, furth
     result = run_request(path, engine or WalkStub(), repositories=world)
     assert result.outcome == "succeeded", result.response
     return result.record_path
+
+
+# A change set that enables nothing and names a manifest, as ``request --manifest`` writes it without ``--enable``.
+NEEDS_NO_MANIFEST = {"enabled": [], "manifest": {"path": "named.json", "sha256": "0" * 64}}
+# The same with a manifest that there is, an authored one that references patch files.
+AUTHORED_MANIFEST = EXAMPLES / "reference" / "changes.json"
+NEEDS_NO_AUTHORED_MANIFEST = {"enabled": [], "manifest": {"path": "named.json",
+                                                          "sha256": sha256_file(AUTHORED_MANIFEST)}}
+# What may be wrong with it where it stands in a folder, and with a file that it references.
+MANIFEST_DAMAGES = ("another-hash", "a-file-missing", "a-file-altered")
+
+
+def put_authored_manifest(folder: Path, damage: str | None = None) -> None:
+    """Put the manifest that ``NEEDS_NO_AUTHORED_MANIFEST`` names, with every file it references, into ``folder``."""
+    manifest, patches = folder / "named.json", folder / "patches"
+    shutil.copyfile(AUTHORED_MANIFEST, manifest)
+    shutil.copytree(AUTHORED_MANIFEST.parent / "patches", patches)
+    if damage == "another-hash":
+        manifest.write_bytes(manifest.read_bytes() + b"\n")
+    elif damage is not None:
+        patch = sorted(patches.iterdir())[-1]
+        patch.unlink() if damage == "a-file-missing" else patch.write_bytes(b"")
+
+
+def authored_manifests(folder: Path) -> dict[str, bytes]:
+    """Every such manifest and every such patch file below ``folder``, by relative path."""
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
+            if path.name == "named.json" or path.parent.name == "patches"}
+
+
+@contextmanager
+def state_0_names_a_manifest(named: dict = NEEDS_NO_MANIFEST):
+    """A walk and a search write the change set ``named`` into the request of state 0 while the block runs, as another
+    writer may, and do not store its manifest."""
+    def document(stage, run_id, release, changes, *further):
+        return run_request_document(stage, run_id, release, changes if changes["enabled"] else named, *further)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("degelmann.deltarecon.walk.run_request_document", document)
+        yield
+
+
+# --- selections of elements of several revisions, worked out by hand ---
+
+NO_FILE = "-"
+# Two blocks change places in steps that leave no doubt, the lower one becomes like the upper one, and a line of it
+# changes; written like the histories below.
+CHANGE_PLACES = (
+    "p a b c q x p d e f q | p a b c q x y z | p a b c q | y z x p a b c q | p d e f q x p a b c q | "
+    "p d e f q x p d e f q | p d e f q x p d e F q")
+# Per case one file as each revision of a history leaves it, the oldest first and set apart by ``|``, then the
+# elements of it that a run enables, and the file of the state or the element that does not fit. A word is a line, the
+# same word the same line. An element is the number of its revision, counted from 1, and after a colon its number in
+# the file where that is not 1.
+SELECTIONS = {
+    # The place of a change, and the lines beside it.
+    "a line two above it is changed": ("a b c d e f | a B c d e f | a B c D e f", "2", "a b c D e f"),
+    "a line two below it is changed": ("a b c d e f | a b c d E f | a b C d E f", "2", "a b C d e f"),
+    "lines above are added": ("a b c d e f g h | a x y b c d e f g h | a x y b c d e F g h", "2", "a b c d e F g h"),
+    "a line above is deleted": ("a b c d e f g h | a c d e f g h | a c d e f G h", "2", "a b c d e f G h"),
+    "a line is moved to the end": ("a b c d e f g h | a c d e f g h b | a c D e f g h b", "2", "a b c D e f g h"),
+    "a later revision changes the line below": ("a b c d | a B c d | a B C d", "1", "a B c d"),
+    "the line above is changed": ("a b c d | a B c d | a B C d", "2", "refused 2"),
+    "the line below is changed": ("a b c d | a b C d | a B C d", "2", "refused 2"),
+    "the line itself is changed": ("a b c | a x c | a y c", "2", "refused 2"),
+    "the line itself is changed, and that is enabled": ("a b c | a x c | a y c", "1 2", "a y c"),
+    "a line is deleted where one is added": ("a b c d | a b d | a b x d", "2", "refused 2"),
+    "a line is deleted beside the changed one": ("a b c d | a b d | a B d", "2", "refused 2"),
+    "a line is added beside the changed one": ("a b c d | a b x c d | a b x C d", "2", "refused 2"),
+    "a line is added two above the changed one": ("a b c d e | a x b c d e | a x b c D e", "2", "a b c D e"),
+    "a line between two changes of a hunk is changed": (
+        "a b c d e f g | a b c D e f g | a B c D e F g", "2", "refused 2"),
+    "the middle one of three, on the line below": ("a b c d | a x c d | a x y d | a z y d", "1 3", "refused 3"),
+    "the middle one of three, two lines below": ("a b c d e | a x c d e | a x c y e | a z c y e", "1 3", "a z c d e"),
+    # Two hunks of one revision.
+    "the other hunk of the earlier revision": (
+        "a b c d e f g h i j k l m n o p q r s t | a b C d e f g h i j k l m n o p Q r s t | "
+        "a b C d e f g h i j k l m n o P Q r s t", "1:2 2", "a b c d e f g h i j k l m n o P Q r s t"),
+    "the hunk of the earlier revision beside the change": (
+        "a b c d e f g h i j k l m n o p q r s t | a b C d e f g h i j k l m n o p Q r s t | "
+        "a b C d e f g h i j k l m n o P Q r s t", "1 2", "refused 2"),
+    "two hunks below added lines": (
+        "a b c d e f g h i j k l m n o p | a x y b c d e f g h i j k l m n o p | "
+        "a x y b c d E g h i j k l m n O n p", "2 2:2", "a b c d E g h i j k l m n O n p"),
+    "the first of two hunks moves the second": (
+        "a b c d e f g h i j k l m n o p | a b x y c d e f g h i j k l m n O p", "1:2",
+        "a b c d e f g h i j k l m n O p"),
+    "the first of two hunks deletes the line above equal ones, the second adds one more of them": (
+        "c a a a a a a a a | a a a a a a a a a", "1 1:2", "a a a a a a a a a"),
+    # Lines given back.
+    "a line is changed and changed back": ("a b c d e | a b x d e | a b c d e | a b C d e", "3", "a b C d e"),
+    "a line beside is changed and changed back": ("a b c d e | a b x d e | a b c d e | a B c d e", "3", "a B c d e"),
+    "one of two changed lines is changed back": (
+        "a b c d e | a b x y e | a b c y e | a b C y e", "3", "refused 3"),
+    "one of two changed lines beside is changed back": (
+        "a b c d e | a b x d e | a b x y e | a b c y e | a B c y e", "4", "refused 4"),
+    "a line is changed back after a change beside it": (
+        "a b c d e | a b x d e | a b x D e | a b c D e", "2", "refused 2"),
+    "the first and the last line are changed, and the first one is changed back": (
+        "a b c d e | x b c d y | a b c d y | a n b c d y", "3", "a n b c d e"),
+    "the first and the last line are changed, and the last one is changed back": (
+        "a b c d e | x b c d y | x b c d e | x b c d n e", "3", "a b c d n e"),
+    "lines are deleted and put back": ("a b c d | a d | a b c d | a B c d", "3", "a B c d"),
+    "lines are put back in another order": ("a b c d | a d | a c b d | a c B d", "3", "refused 3"),
+    "a file is deleted and put back": ("a b c | - | a b c | a B c", "3", "a B c"),
+    "a file is deleted and put back with other lines": ("a b c | - | d e f | d E f", "3", "refused 3"),
+    # The start and the end of a file.
+    "the first line is deleted where one is added": ("a b c | b c | x b c", "2", "refused 2"),
+    "the last line is deleted where one is added": ("a b c | a b | a b x", "2", "refused 2"),
+    "a line is added at the start": ("a b c | a b C | x a b C", "2", "x a b c"),
+    "a line is added at the end": ("a b c | A b c | A b c x", "2", "a b c x"),
+    "a line is added at the start before an added one": ("a b | x a b | y x a b", "2", "refused 2"),
+    "a file is emptied and filled": ("a |  | b", "2", "refused 2"),
+    "an empty file is filled": (" | a | a b", "1", "a"),
+    "an empty file is filled further": (" | a | a b", "2", "refused 2"),
+    # Equal lines.
+    "one of two equal blocks is deleted, the other changed": ("t p q p q z | t p q z | t P q z", "2", "refused 2"),
+    "a block that ends like the one above it is deleted, and that one gets a line": (
+        "f a r g b r z | f a r z | f a r n z", "2", "refused 2"),
+    "a block is copied below, and the original changed": ("t p q z | t p q p q z | t P q p q z", "2", "refused 2"),
+    "the compared lines stand elsewhere": (
+        "a b c m A b c z | A b c m A b c z | A B c m A b c z", "2", "refused 2"),
+    "a line further down than a doubled one is changed": ("a b c d | a b b c d | a b b c D", "2", "a b c D"),
+    "two lines are exchanged, and one is changed": ("a b c d | a c b d | a c B d", "2", "refused 2"),
+    "one of three equal lines is deleted beside a change": ("a x x x b | A x x x b | A x x b", "2", "refused 2"),
+    "one of three equal lines is deleted two below a change": (
+        "a m x x x b | A m x x x b | A m x x b", "2", "a m x x b"),
+    "a sixth equal line is added below a change": (
+        "h x x x x x t | g x x x x x t | g x x x x x x t", "2", "refused 2"),
+    # Two equal blocks. The history tells which of them is left, and a search for the text would find the other one.
+    # When they change places, one step after the other, until the file is what it was, a change applies where it was
+    # made; when another line has changed as well, the history and the file as a whole name different blocks, also where
+    # the file as a whole leaves open which of two others it is. The files are compared as they stand before a revision:
+    # in the last case but one every comparison would name the other block without the line that the revision deletes.
+    # In the last case ``p q p q s`` is compared with ``q p s p q``, and the change stands above the first ``q`` of the
+    # one, which is the last ``q`` of the other. Each comparison pairs one of these two with another ``q``. But the one
+    # that pairs ``p p q`` leaves out the first, and the one that pairs ``q p s`` the last, so the place is not open.
+    "the first of two equal blocks is deleted, then the line between, and the other one is changed": (
+        "p q r y p q r z | y p q r z | p q r z | p Q r z", "3", "p q r y p Q r z"),
+    "two equal blocks change places until the file is the same again": (
+        "p q r y p q r | y p q r | p q r y | p q r y p q r | p Q r y p q r", "4", "p Q r y p q r"),
+    "two equal blocks change places while another line changes": (
+        "p q r y p q r a b | y p q r a b | p q r y a b | p q r y p q r a B | p Q r y p q r a B", "4", "refused 4"),
+    "the last of three equal blocks changes places and stands where the file has one of the two others": (
+        "p q p q y z w p q | y p q | p q y | p q y z w p q p q | p x q y z w p q p q", "4", "refused 4"),
+    "the last of two equal blocks is changed together with a line far above it": (
+        "p q r a b c d e f g h k l m n o s t u p q r z | k l m n o s t u p q r z | "
+        "k l m n o s t u p q r a b c d e f g h z | k m n o s t u p Q r a b c d e f g h z",
+        "3 3:2", "p q r a b c d e f g h k m n o s t u p Q r z"),
+    "every comparison pairs a line with another one, but not always as the line of the same file": (
+        "p q p q s | s p q p | q p s p q | q p s p Z q", "3", "p Z q p q s"),
+    # It is enough that every comparison pairs one of the two lines with another one, also when it leaves out the other
+    # line. In the first case ``s p r r`` is compared with ``p r r s p``. The only shortest comparison pairs ``p r r``,
+    # so the ``p`` of the state with the first ``p`` of the history, and leaves out the last one, above which the change
+    # stands. In the second case ``s q p r s`` is compared with ``r s q p``, and ``s q p`` is paired: the ``s`` of the
+    # history with the first ``s`` of the state. The last one, above which the change stands, is left out.
+    "every comparison pairs the line of the state with another one and leaves out that of the history": (
+        "s p r r | s p | p r r s p | p r r s X p", "3", "refused 3"),
+    "every comparison pairs the line of the history with another one and leaves out that of the state": (
+        "s q p r s | r s | r s q p | r X s q p", "3", "refused 3"),
+    # The older file holds ``a b c`` in the upper block, a later one in the lower block, which then becomes like the
+    # other one. That change applies where the state holds ``a b c``. The file is then again the one of the history,
+    # so that the next change applies where it was made; when another line has changed as well, it does not fit.
+    "two blocks change places, and one becomes like the other": (CHANGE_PLACES, "5", "p d e f q x p d e f q"),
+    "two blocks change places, one becomes like the other, and a line of it is changed": (
+        CHANGE_PLACES, "5 6", "p d e f q x p d e F q"),
+    "two blocks change places, and a line of the one that became like the other is changed": (
+        CHANGE_PLACES, "6", "refused 6"),
+    "two blocks change places, one becomes like the other, and lines of it and beside it are changed": (
+        "p a b c q x p d e f q t | p a b c q x y z T | p a b c q T | y z x p a b c q T | p d e f q x p a b c q T | "
+        "p d e f q x p d e f q T | p d e f q x p d e F q T", "5 6", "refused 6"),
+    # Whole files, and lines of a file that the state does not hold.
+    "the file is added": ("- | a b c | a B c", "2", "refused 2"),
+    "the file is added, and that is enabled": ("- | a b c | a B c", "1 2", "a B c"),
+    "a changed file is deleted": ("a b c | a B c | -", "2", "refused 2"),
+    "a changed file is deleted, and the change is enabled": ("a b c | a B c | -", "1 2", "-"),
+    "a file changed and changed back is deleted": ("a b c | a B c | a b c | -", "3", "-"),
+    "a file is added in the place of a deleted one": ("a b | - | c d", "2", "refused 2"),
+    "a file is deleted and another one added": ("a b | - | c d", "1 2", "c d"),
+    "an added file is deleted": ("- | a b | -", "2", "refused 2"),
+    "a file is added and deleted": ("- | a b | -", "1 2", "-"),
+    # A block is copied, and a line of the copy is changed: below or above the original, with or without a line of
+    # its own above the copy. Without the copy, no line of the original may be changed.
+    **{f"line {number} of a copy of {len(block)} lines {place} the original{', with a head' if head else ''}": (
+        " | ".join(" ".join(lines) for lines in (
+            ["t", *block, "z"], ["t", *copy, "z"], ["t", *copy[:at], "X", *copy[at + 1:], "z"])),
+        "2", "refused 2")
+       for block in (["p", "q"], ["p", "q", "r", "s", "u"]) for place in ("below", "above") for head in ([], ["h"])
+       for number in range(1, len(block) + 1)
+       for copy in [[*block, *head, *block] if place == "below" else [*head, *block, *block]]
+       for at in [len(head) + number - 1 + (len(block) if place == "below" else 0)]},
+}
+
+
+def file_of_words(words: str) -> bytes | None:
+    """A file of :data:`SELECTIONS`: one line per word, ``None`` for no file. Each line holds the text ``marked``, by
+    which a test finds a line that a message quotes, and is a rule as the stub engine of the isolation reads them."""
+    if words.strip() == NO_FILE:
+        return None
+    return "".join(f"{word} = 1  # marked\n" for word in words.split()).encode("utf-8")
+
+
+def selection_history(name: str) -> list[bytes | None]:
+    """The file of a case of :data:`SELECTIONS` after each revision, the oldest first."""
+    return [file_of_words(words) for words in SELECTIONS[name][0].split("|")]
+
+
+def selected(entries: list[dict], revisions: list[str], path: str, words: str) -> list[dict]:
+    """The change entries of the elements that ``words`` names in :data:`SELECTIONS`, for the file ``path``;
+    ``revisions`` are the ids of the revisions, the older state first."""
+    named = [f"{revisions[int(number)]}:{path}:{place or 1}"
+             for number, _, place in (word.partition(":") for word in words.split())]
+    chosen = [entry for entry in entries if entry["id"] in named]
+    assert [entry["id"] for entry in chosen] == named, (words, [entry["id"] for entry in entries])
+    return chosen
 
 
 # The domain reference ``TwoStages`` names for its second stage, qualified by a prefix of its own.

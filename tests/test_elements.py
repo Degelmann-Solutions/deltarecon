@@ -7,11 +7,17 @@ restores and what it refuses is tested on a throw-away repository without a mode
 there before it reads the model. One revision on a throw-away clone of the reference model checks that
 the subset runs export what the states before and after the revision export. Every revision of
 ``delib-history`` is split and put together again. Contract 3.4 closes the shape of the type in a manifest of
-3.4, and 3.5 and 3.6 in one of theirs; a manifest written under 3.3 is read and run as before (the row "Element
+3.4, and 3.5, 3.6, and 3.7 in one of theirs; a manifest written under 3.3 is read and run as before (the row "Element
 manifest written under 3.3" of the plan "Model point tables and the breakdown of a comparison by attribute").
+
+Since 3.7 a manifest may hold the elements of several revisions. The rule by which a selection of them is applied is
+tested in ``test_elements_span.py``; here the reference model applies it: on the throw-away repository, in runs of two
+model points, and on the files of the reference history.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import random
@@ -24,7 +30,8 @@ import pytest
 
 from degelmann.deltarecon import derive as derive_module, elements as elements_module
 from degelmann.deltarecon.__main__ import main
-from degelmann.deltarecon.derive import build_element_manifest, derive_elements
+from degelmann.deltarecon.attributes import model_points, response_state
+from degelmann.deltarecon.derive import build_element_manifest, build_span_manifest, derive_elements, derive_span
 from degelmann.deltarecon.documents import CHANGES_SCHEMA, Rejection, document_bytes, read_document, schema_errors
 from degelmann.deltarecon.elements import REVISION_ELEMENT, split, subset_contents
 from degelmann.deltarecon.engines import reference_model
@@ -33,10 +40,10 @@ from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles, UsageError
 from degelmann.deltarecon.replay import replay
 from degelmann.deltarecon.run import run_request, write_request
 
-from conftest import (CLONE, CLONE_NAME, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, POINT_TABLE, PRODUCT_FOLDER,
-                      REPOSITORIES, ROOT, StubEngine, assert_documents_valid, branch, change, clone_state, commit,
-                      committed, edit_file, empty_repository, git, merge, patch_text, stored, throwaway,
-                      written_under)
+from conftest import (CLONE, CLONE_NAME, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, NEWER, POINT_TABLE, PRODUCT_FOLDER,
+                      REPOSITORIES, ROOT, SELECTIONS, START, StubEngine, assert_documents_valid, branch, change,
+                      clone_state, commit, committed, edit_file, empty_repository, file_of_words, git, merge,
+                      patch_text, selected, selection_history, stored, throwaway, written_under)
 
 # --- the split and the subset, on files written here ----------------------------------
 
@@ -258,6 +265,7 @@ def test_the_module_loads_neither_the_core_nor_an_engine():
 # --- the reference model on a history without a model ---------------------------------
 
 CODE = f"{PRODUCT_FOLDER}/RLV_DE_S/__init__.py"
+FREQUENCY_TABLE = f"{PRODUCT_FOLDER}/freq_loading_table.csv"
 EXTRA, OLD, NEW, RAW = (f"{PRODUCT_FOLDER}/{name}.csv" for name in ("extra", "old", "new", "raw"))
 # Every file a release must hold, with a line of its own each, so that a leaked line is found.
 BASE = {CODE: numbered(40), MODEL_POINT_PATH: b"the points before\n", "README.md": b"the readme before\n",
@@ -343,7 +351,7 @@ def test_every_subset_restores_the_files_before_with_the_enabled_elements(small,
     manifest = read_document(tmp_path / "elements.json", CHANGES_SCHEMA)
     assert manifest == result.manifest and result.manifest_path == tmp_path / "elements.json"
     changes = manifest["changes"]
-    assert "history" not in manifest and manifest["contract_version"] == "3.6"
+    assert "history" not in manifest and manifest["contract_version"] == "3.7"
     assert (manifest["manifest_id"], manifest["base_release"]) == (f"elements-{before}-{revision}", "N")
     assert [(c["realisation"]["path"], c["class"]) for c in changes] == [
         (CODE, "code"), (CODE, "code"), (LAPSE_TABLE, "parameter"), (MODEL_POINT_PATH, "data"),
@@ -464,6 +472,12 @@ def whole_and_hunk(manifest: dict, small) -> list[str]:
     return [element(manifest, CODE, 1)["id"], element(manifest, CODE, 2)["id"]]
 
 
+def whole_twice(manifest: dict, small) -> list[str]:
+    """The element of another whole file names the added file too."""
+    altered(RAW, path=NEW)(manifest, small)
+    return [element(manifest, NEW)["id"], element(manifest, RAW)["id"]]
+
+
 HUNK = {"old": {"start": 1, "count": 1}, "new": {"start": 1, "count": 1}}
 BROKEN = {
     "no source": altered(CODE, source=None), "no revision": altered(CODE, revision=None),
@@ -488,46 +502,46 @@ BROKEN = {
     "the lines of an added file": altered(NEW, **HUNK), "the lines of a deleted file": altered(OLD, **HUNK),
     "the lines of a file that is not UTF-8": altered(RAW, **HUNK),
     "overlapping lines before": same_place, "overlapping lines after": same_new_lines,
-    "a whole file and a hunk of it": whole_and_hunk,
+    "a whole file and a hunk of it": whole_and_hunk, "two elements of a file that is one element": whole_twice,
 }
 
 
-# The broken realisations that the closed shape of contracts 3.4 to 3.6 refuses before the engine sees them.
+# The broken realisations that the closed shape of contracts 3.4 to 3.7 refuses before the engine sees them.
 SHAPE_REFUSED = {"no source", "no revision", "no path", "path is a number", "source is a list", "revision is an object",
                  "no old", "no new", "old is a list", "old without count", "start is a string", "count is a boolean",
                  "a further member of a range", "a further member", "an empty name", "start is 0",
                  "start is negative"}
 
 
-@pytest.mark.parametrize("version", ["3.3", "3.4", "3.5", "3.6"])
+@pytest.mark.parametrize("version", ["3.3", "3.4", "3.5", "3.6", "3.7"])
 @pytest.mark.parametrize("case", BROKEN)
 def test_a_broken_realisation_is_rejected_before_the_core_starts(small, reading, tmp_path, case, version):
     """In a manifest of 3.3 the type is one the engine declares, and the engine refuses a broken element with
-    ``invalid_manifest``, naming it. In a manifest of 3.4 to 3.6 the closed shape of the type refuses a broken
+    ``invalid_manifest``, naming it. In a manifest of 3.4 to 3.7 the closed shape of the type refuses a broken
     shape first, with ``schema_violation``; what the shape does not see, the engine refuses as under 3.3."""
     repositories, clone, before, revision = small
     manifest = {**elements(repositories, tmp_path / "elements.json", revision).manifest, "contract_version": version}
     enabled = BROKEN[case](manifest, small)
     result = run_elements(repositories, tmp_path / "run", before, manifest, enabled)
-    if version in ("3.4", "3.5", "3.6") and case in SHAPE_REFUSED:
+    if version != "3.3" and case in SHAPE_REFUSED:
         assert result.outcome == "rejected"
         assert [d["code"] for d in result.response["diagnostics"]] == ["schema_violation"]
     else:
         assert refusal(result) == ("invalid_manifest", enabled)
-    assert bool(schema_errors(manifest, CHANGES_SCHEMA)) == (version in ("3.4", "3.5", "3.6") and case in SHAPE_REFUSED)
+    assert bool(schema_errors(manifest, CHANGES_SCHEMA)) == (version != "3.3" and case in SHAPE_REFUSED)
     assert reading == [] and not (tmp_path / "run" / "results.csv").exists()
     assert_documents_valid(tmp_path / "run")
 
 
 def test_an_element_manifest_written_under_3_3_is_read_and_run_as_before(small, reading, tmp_path):
     """Contract 3.4: a manifest of elements written under 3.3 keeps the open form, is read, and every subset of it
-    restores the state a manifest written under 3.6 restores; a new one carries 3.6 and passes the closed shape."""
+    restores the state a manifest written under 3.7 restores; a new one carries 3.7 and passes the closed shape."""
     repositories, clone, before, revision = small
     with written_under("3.3"):
         earlier = elements(repositories, tmp_path / "earlier.json", revision).manifest
     manifest = elements(repositories, tmp_path / "elements.json", revision).manifest
-    assert (earlier["contract_version"], manifest["contract_version"]) == ("3.3", "3.6")
-    assert {**earlier, "contract_version": "3.6"} == manifest
+    assert (earlier["contract_version"], manifest["contract_version"]) == ("3.3", "3.7")
+    assert {**earlier, "contract_version": "3.7"} == manifest
     assert read_document(tmp_path / "earlier.json", CHANGES_SCHEMA) == earlier
     assert not schema_errors(manifest, CHANGES_SCHEMA) and not schema_errors(earlier, CHANGES_SCHEMA)
     ids = [change["id"] for change in manifest["changes"]]
@@ -625,11 +639,258 @@ def test_a_merge_is_split_against_its_first_parent(small, reading, tmp_path):
     assert restored(reading, repositories, main_line, result.manifest["changes"]) == tree(clone, merged)
 
 
+# --- elements of several revisions, on a history without a model -------------------------
+
+
+def of_a_span(repositories: Path, output: Path, older: str, newer: str) -> dict:
+    """The manifest of the elements of every revision after ``older`` up to ``newer``."""
+    return derive_span(ReferenceModel(1), output, stage=None, label="N", older=older, newer=newer,
+                       repositories=repositories).manifest
+
+
+def ids_of(manifest: dict, revision: str, *paths: str) -> list[str]:
+    """The ids of the elements of ``revision`` in the files ``paths``, in the order of the manifest."""
+    return [c["id"] for c in manifest["changes"]
+            if c["realisation"]["revision"] == revision and c["realisation"]["path"] in paths]
+
+
+def changes_of(manifest: dict, ids: list[str]) -> list[dict]:
+    return [c for c in manifest["changes"] if c["id"] in ids]
+
+
+def test_every_selection_worked_out_by_hand_restores_its_files(tmp_path, reading):
+    """Each case of ``SELECTIONS`` is one file of a history. The selections that fit are enabled together, and each of
+    the others is refused before anything is restored."""
+    repositories, clone = empty_repository(tmp_path)
+    write_bytes(clone, BASE)
+    texts = {f"{PRODUCT_FOLDER}/RLV_DE_S/{number}.txt": selection_history(name)
+             for number, name in enumerate(SELECTIONS)}
+    line, before = [], dict.fromkeys(texts)
+    for number in range(max(map(len, texts.values()))):  # a file with fewer texts keeps its last one
+        present = {path: history[min(number, len(history) - 1)] for path, history in texts.items()}
+        write_bytes(clone, {path: content for path, content in present.items() if content != before[path]})
+        line.append(commit(clone, f"State {number}"))
+        before = present
+    entries = of_a_span(repositories, tmp_path / "elements.json", line[0], line[-1])["changes"]
+    fitting, expected = [], tree(clone, line[0])
+    for path, (name, (_, words, result)) in zip(texts, SELECTIONS.items()):
+        enabled = selected(entries, line, path, words)
+        if result.startswith("refused "):
+            [misfit] = selected(entries, line, path, result.removeprefix("refused "))
+            with pytest.raises(Rejection) as caught:
+                restored(reading, repositories, line[0], enabled)
+            assert (caught.value.code, caught.value.change_ids) == ("elements_not_applicable", [misfit["id"]]), name
+        else:
+            fitting += enabled
+            expected[path] = file_of_words(result)
+    assert reading == [] and len(fitting) > 30
+    state = restored(reading, repositories, line[0], sorted(fitting, key=entries.index))
+    assert state == {path: content for path, content in expected.items() if content is not None}
+
+
+@pytest.fixture
+def two(small):
+    """The history of ``small`` with one more revision, which changes a line of the code and the lapse table again."""
+    repositories, clone, before, revision = small
+    write_bytes(clone, {CODE: numbered(40, _3="three again", _30="thirty changed"), LAPSE_TABLE: b"the last table\n"})
+    return repositories, clone, before, revision, commit(clone, "Quote a line: three again")
+
+
+def test_a_selection_over_two_revisions_restores_the_older_files_with_the_enabled_elements(two, reading, tmp_path):
+    repositories, clone, before, revision, later = two
+    unchanged = clone_state(clone)
+    manifest = of_a_span(repositories, tmp_path / "elements.json", before, later)
+    assert [c["realisation"]["revision"] for c in manifest["changes"]] == [revision] * 7 + [later] * 2
+    newer = {path: content for path, content in {**BASE, **REVISED, "README.md": BASE["README.md"],
+                                                 CODE: numbered(40, _3="three again", _30="thirty changed"),
+                                                 LAPSE_TABLE: b"the last table\n"}.items()
+             if content is not None and path != "docs/new.md"}
+    assert restored(reading, repositories, before, manifest["changes"]) == newer
+    enabled = ids_of(manifest, revision, NEW, OLD, LAPSE_TABLE) + ids_of(manifest, later, LAPSE_TABLE)
+    expected = {**BASE, NEW: REVISED[NEW], LAPSE_TABLE: b"the last table\n"}
+    del expected[OLD]
+    assert restored(reading, repositories, before, changes_of(manifest, enabled)) == expected
+    # All but the input data, on the points of another commit, which stay.
+    without_data = [c["id"] for c in manifest["changes"] if c["class"] != "data"]
+    result = run_elements(repositories, tmp_path / "held", before, manifest, without_data, input_revision=revision)
+    assert result.outcome == "error" and "Restored" in result.response["diagnostics"][0]["message"]
+    assert reading[-1] == newer and newer[MODEL_POINT_PATH] != BASE[MODEL_POINT_PATH]
+    # Without an element the run is that of the release itself, and nothing compares it with the older state.
+    result = run_elements(repositories, tmp_path / "none", revision, manifest, [])
+    assert result.outcome == "error" and reading[-1] == tree(clone, revision)
+    assert len(reading) == 4 and clone_state(clone) == unchanged
+
+
+def test_a_selection_that_is_refused_starts_no_core_and_quotes_no_line(two, reading, tmp_path):
+    """The code of each refusal, and what its diagnostic names: enabled elements, or the path of a file that the
+    release holds otherwise. The other release differs from the older state in the old table alone."""
+    repositories, clone, before, revision, later = two
+    intact = document_bytes(of_a_span(repositories, tmp_path / "elements.json", before, later))
+    branch(clone, "other", before)
+    write_bytes(clone, {OLD: b"another old table\n"})
+    other = commit(clone, "Another release")
+    manifest = json.loads(intact)
+    first, second = ids_of(manifest, revision, CODE)
+    [again], [old] = ids_of(manifest, later, CODE), ids_of(manifest, revision, OLD)
+    [points] = ids_of(manifest, revision, MODEL_POINT_PATH)
+
+    def intact_one(manifest: dict) -> None:
+        pass
+
+    def in_reversed_order(manifest: dict) -> None:
+        manifest["changes"].reverse()
+
+    def up_to_the_first_revision(manifest: dict) -> None:
+        for change in manifest["changes"]:
+            change["realisation"]["span"]["to"] = revision
+
+    def up_to_a_short_name(manifest: dict) -> None:
+        for change in manifest["changes"]:
+            change["realisation"]["span"]["to"] = later[:12]
+
+    def of_two_spans(manifest: dict) -> None:
+        [change] = changes_of(manifest, [again])
+        change["realisation"]["span"]["from"] = revision
+
+    def without_a_span(manifest: dict) -> None:
+        for change in manifest["changes"]:
+            del change["realisation"]["span"]
+
+    for number, (alter, release, input_revision, enabled, code, named, path) in enumerate((
+            (intact_one, before, None, [again], "elements_not_applicable", [again], CODE),
+            (intact_one, before, None, [second, again], "elements_not_applicable", [again], CODE),
+            (intact_one, other, None, [first, second], "invalid_manifest", [], OLD),
+            (intact_one, other, None, [first, old], "invalid_manifest", [old], OLD),
+            (intact_one, revision, None, [again], "invalid_manifest", [again], CODE),
+            (intact_one, before, revision, [first, points], "invalid_manifest", [points], MODEL_POINT_PATH),
+            (in_reversed_order, before, None, [first, again], "invalid_manifest", [first], None),
+            (up_to_the_first_revision, before, None, [first, again], "invalid_manifest", [again], None),
+            (up_to_a_short_name, before, None, [first], "invalid_manifest", [first], None),
+            (of_two_spans, before, None, [first, again], "invalid_manifest", [again], None),
+            (without_a_span, before, None, [first, again], "invalid_manifest", [again], None))):
+        manifest, folder = json.loads(intact), tmp_path / str(number)
+        alter(manifest)
+        result = run_elements(repositories, folder, release, manifest, enabled, input_revision=input_revision)
+        assert result.outcome == "rejected" and not (folder / "results.csv").exists()
+        [diagnostic] = result.response["diagnostics"]
+        assert (diagnostic["code"], diagnostic.get("change_ids", [])) == (code, named), number
+        assert path is None or f"'{path}'" in diagnostic["message"], number
+        assert_documents_valid(folder)
+        written = (folder / "response.json").read_text("utf-8") + (folder / "run-record.json").read_text("utf-8")
+        for content in (*BASE.values(), *REVISED.values(), b"three again\nanother old table\nthe last table\n"):
+            for line in (content or b"").decode("latin-1").splitlines():
+                assert line not in written, (number, line)
+    assert reading == []
+
+
+def test_each_fault_of_an_element_gets_the_refusal_of_a_manifest_of_one_revision(two, reading, tmp_path):
+    """The faults of ``BROKEN`` and a change of another type, in a manifest over two revisions."""
+    repositories, clone, before, revision, later = two
+    intact = document_bytes(of_a_span(repositories, tmp_path / "elements.json", before, later))
+    for number, (case, alter) in enumerate(BROKEN.items()):
+        manifest = json.loads(intact)
+        # The cases name an element by its path, so they are given those of the first revision.
+        own = {**manifest, "changes": [c for c in manifest["changes"] if c["realisation"]["revision"] == revision]}
+        enabled = alter(own, (repositories, clone, before, revision))
+        result = run_elements(repositories, tmp_path / str(number), before, manifest, enabled)
+        if case in SHAPE_REFUSED:
+            assert [d["code"] for d in result.response["diagnostics"]] == ["schema_violation"], case
+        else:
+            assert refusal(result) == ("invalid_manifest", enabled), case
+
+    folder, manifest = tmp_path / "patched", json.loads(intact)
+    folder.mkdir()
+    patch = change("a-patch", patch_text(LAPSE_TABLE, BASE[LAPSE_TABLE].decode(), "patched\n"), folder)
+    enabled = ["a-patch", ids_of(manifest, revision, CODE)[0]]
+    manifest["changes"].insert(0, patch)
+    assert refusal(run_elements(repositories, folder, before, manifest, enabled)) == ("invalid_manifest", ["a-patch"])
+    assert reading == []
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
+def test_a_manifest_of_an_earlier_version_holds_no_span(two, reading, tmp_path, version):
+    """Up to 3.3 the element keeps the open form, and its reader refuses the member as one that no element has; since
+    3.4 the schema closes the element, and it names the place of the member."""
+    repositories, _, before, revision, later = two
+    manifest = {**of_a_span(repositories, tmp_path / "elements.json", before, later), "contract_version": version}
+    enabled = ids_of(manifest, revision, CODE)
+    result = run_elements(repositories, tmp_path / "run", before, manifest, enabled)
+    if version not in ("3.4", "3.5", "3.6"):
+        assert refusal(result) == ("invalid_manifest", enabled[:1])
+        assert "'span'" in result.response["diagnostics"][0]["message"]
+        for change in changes_of(manifest, enabled):  # an element without the member runs beside those that have it
+            del change["realisation"]["span"]
+        assert run_elements(repositories, tmp_path / "again", before, manifest, enabled).outcome == "error"
+        assert reading == [{**BASE, CODE: REVISED[CODE]}]
+    else:
+        [diagnostic] = result.response["diagnostics"]
+        assert (result.outcome, diagnostic["code"]) == ("rejected", "schema_violation")
+        assert "changes/0/realisation/span: " in diagnostic["message"] and reading == []
+
+
+def test_a_held_kind_is_judged_before_a_span_that_a_manifest_of_3_3_cannot_hold(two, reading, tmp_path):
+    """Rule 12 stands before rule 13, in a run and where the state of a recorded run is read."""
+    repositories, _, before, revision, later = two
+    manifest = {**of_a_span(repositories, tmp_path / "elements.json", before, later), "contract_version": "3.3"}
+    engine = ReferenceModel(1)
+    run_elements(repositories, tmp_path / "run", before, manifest, ids_of(manifest, revision, CODE))
+    # No change of the type revision is enabled, so no kind can be held.
+    for held, code in (({}, "invalid_manifest"), ({"hold": ["input_data"]}, "invalid_hold")):
+        request = stored(tmp_path / "run" / "request.json")
+        request["changes"].update(held)
+        folder = tmp_path / code
+        folder.mkdir()
+        (folder / "elements.json").write_bytes(document_bytes(manifest))
+        (folder / "request.json").write_bytes(document_bytes(request))
+        [diagnostic] = run_request(folder / "request.json", engine, repositories).response["diagnostics"]
+        with pytest.raises(Rejection) as refused:
+            response_state(request, folder, engine)
+        assert (diagnostic["code"], refused.value.code) == (code, code)
+    assert reading == []
+
+
+def test_an_added_file_needs_its_place_also_over_several_revisions(tmp_path, reading):
+    """``x`` is deleted by one revision and ``x/one`` added by the next; ``y`` and ``y/two`` change places in one
+    revision, where the addition names the deletion; the folder ``z`` becomes a file; and ``w`` comes and goes."""
+    repositories, clone = empty_repository(tmp_path)
+    pack = f"{PRODUCT_FOLDER}/RLV_DE_S"
+    write_bytes(clone, {**BASE, f"{pack}/x": b"file\n", f"{pack}/y": b"file\n", f"{pack}/z/a": b"a\n"})
+    before = commit(clone, "The base")
+    write_bytes(clone, {f"{pack}/x": None, f"{pack}/z/a": None, f"{pack}/w": b"for one revision\n"})
+    (clone / pack / "z").rmdir()
+    first = commit(clone, "Delete two files")
+    write_bytes(clone, {f"{pack}/x/one": b"1\n", f"{pack}/y": None, f"{pack}/z": b"file\n", f"{pack}/w": None})
+    write_bytes(clone, {f"{pack}/y/two": b"2\n"})
+    second = commit(clone, "Put others in their places")
+    manifest = of_a_span(repositories, tmp_path / "elements.json", before, second)
+    assert [(c["realisation"]["path"].removeprefix(f"{pack}/"), c["prerequisites"]) for c in manifest["changes"]] == [
+        ("w", []), ("x", []), ("z/a", []),
+        ("w", []), ("x/one", []), ("y", []), ("y/two", [f"{second}:{pack}/y:1"]), ("z", [])]
+    assert restored(reading, repositories, before, manifest["changes"]) == tree(clone, second)
+    without_y = [c for c in manifest["changes"] if "/y" not in c["realisation"]["path"]]
+    assert restored(reading, repositories, before, without_y) == {
+        **BASE, f"{pack}/x/one": b"1\n", f"{pack}/y": b"file\n", f"{pack}/z": b"file\n"}
+    for name in ("x/one", "z"):
+        [alone] = ids_of(manifest, second, f"{pack}/{name}")
+        result = run_elements(repositories, tmp_path / name.replace("/", "-"), before, manifest, [alone])
+        assert refusal(result) == ("elements_not_applicable", [alone])
+    [addition] = ids_of(manifest, second, f"{pack}/y/two")
+    enabled = [*ids_of(manifest, first, f"{pack}/x"), addition]
+    result = run_elements(repositories, tmp_path / "unmet", before, manifest, enabled)
+    assert refusal(result) == ("unmet_prerequisite", [addition])
+    assert len(reading) == 2
+
+
 # --- the command ----------------------------------------------------------------------
 
 
 def command(repositories: Path, output: Path, revision: str, *options: str, label: str = "N") -> int:
     return main(["elements", "--revision", revision, "--label", label, "--repositories", str(repositories),
+                 "--output", str(output), *options])
+
+
+def span_command(repositories: Path, output: Path, older: str, newer: str, *options: str, label: str = "N") -> int:
+    return main(["elements", "--older", older, "--newer", newer, "--label", label, "--repositories", str(repositories),
                  "--output", str(output), *options])
 
 
@@ -710,19 +971,90 @@ def test_a_shallow_clone_does_not_start_the_command(small, tmp_path, capsys):
 
 
 def test_what_the_caller_names_wrongly_writes_nothing(small, tmp_path, capsys):
-    repositories, _, _, revision = small
+    repositories, _, before, revision = small
     output = tmp_path / "elements.json"
-    for label in ("", "two\nlines"):
-        assert command(repositories, output, revision, label=label) == 2
-        assert "the manifest would violate its schema at base_release" in capsys.readouterr().err
-    assert command(repositories, tmp_path / "absent" / "elements.json", revision) == 2
-    assert "does not exist" in capsys.readouterr().err
-    assert command(repositories, output, revision, "--stage", "other_stage") == 1
-    assert "unsupported_stage" in capsys.readouterr().out
-    assert not output.exists() and not (tmp_path / "absent").exists()
+    for run, *named in ((command, revision), (span_command, before, revision)):
+        for label in ("", "two\nlines"):
+            assert run(repositories, output, *named, label=label) == 2
+            assert "the manifest would violate its schema at base_release" in capsys.readouterr().err
+        assert run(repositories, tmp_path / "absent" / "elements.json", *named) == 2
+        assert "does not exist" in capsys.readouterr().err
+        assert run(repositories, output, *named, "--stage", "other_stage") == 1
+        assert "unsupported_stage" in capsys.readouterr().out
+        assert not output.exists() and not (tmp_path / "absent").exists()
     output.write_bytes(b"mine")
     assert command(repositories, output, revision) == 2
     assert "exists already" in capsys.readouterr().err and output.read_bytes() == b"mine"
+
+
+def test_the_command_reads_both_ends_of_a_span_as_names_and_writes_them_in_full(two, tmp_path, capsys):
+    """An abbreviated hash and a branch; one of the revisions between changes no file of the stage."""
+    repositories, clone, before, revision, later = two
+    write_bytes(clone, {"README.md": b"only prose\n"})
+    prose = commit(clone, "Prose")
+    write_bytes(clone, {EXTRA: b"one more table\n"})
+    last = commit(clone, "A table")
+    output = tmp_path / "elements.json"
+    assert span_command(repositories, output, before[:12], "work") == 0
+    out, written = capsys.readouterr().out, output.read_text("utf-8")
+    manifest = read_document(output, CHANGES_SCHEMA)
+    assert (manifest["manifest_id"], manifest["base_release"]) == (f"elements-{before}-{last}", "N")
+    for change in manifest["changes"]:
+        assert change["realisation"].pop("span") == {"source": "git", "from": before, "to": last}
+    assert manifest["changes"] == [change for number, name in enumerate((revision, later, last)) for change in elements(
+        repositories, tmp_path / f"{number}.json", name).manifest["changes"]]
+    assert out.startswith(f"elements: 10 from 4 revisions after {before} up to {last}\nstate before: {before}\n  ")
+    assert (f"\nwithout an element: 1\n  {prose}\nleft out: 3\n  {revision}: README.md\n  {revision}: docs/new.md\n"
+            f"  {prose}: README.md\nmanifest: ") in out
+    for content in (*BASE.values(), *REVISED.values(), b"three again\nthe last table\nonly prose\none more table\n"):
+        for line in (content or b"").decode("latin-1").splitlines():
+            assert line not in written and line not in out, line
+
+
+def test_the_ends_of_a_span_lie_on_one_main_line(small, tmp_path, capsys):
+    """Two branches, the ends the other way round, a commit that a merge alone joins, and names the clone does not
+    hold: the command is rejected and writes nothing."""
+    repositories, clone, before, revision = small
+    branch(clone, "side", before)
+    write_bytes(clone, {EXTRA: b"from the branch\n"})
+    side = commit(clone, "On the branch")
+    merged = merge(clone, "work", "side", "Merge the branch")
+    output = tmp_path / "elements.json"
+    for older, newer, code in (
+            (side, revision, "unrelated_revisions"), (revision, side, "unrelated_revisions"),
+            (revision, before, "unrelated_revisions"), (side, merged, "unrelated_revisions"),
+            ("1" * 40, revision, "unknown_reference"), (before, "1" * 40, "unknown_reference")):
+        assert span_command(repositories, output, older, newer) == 1
+        assert capsys.readouterr().out.startswith(f"elements: rejected\ndiagnostic: {code}: ")
+        assert not output.exists()
+    # On the main line of the merge the branch is one revision.
+    assert span_command(repositories, output, before, "work") == 0
+    assert capsys.readouterr().out.startswith(f"elements: 8 from 2 revisions after {before} up to {merged}\n")
+    assert ids_of(read_document(output, CHANGES_SCHEMA), merged, EXTRA) == [f"{merged}:{EXTRA}:1"]
+
+
+def test_a_span_that_cannot_be_split_or_put_together_writes_nothing(small, tmp_path, capsys):
+    """A clone whose history is cut off; a change of the mode alone, which the split leaves out, before an element of
+    the path and between two; an output that exists."""
+    repositories, clone, before, revision = small
+    shallow, output = tmp_path / "shallow", tmp_path / "elements.json"
+    shallow.mkdir()
+    git(tmp_path, "clone", "--quiet", "--depth", "1", clone.as_uri(), str(shallow / CLONE_NAME))
+    for older, newer in ((before, revision), (revision, revision)):  # the clone does not hold ``before``
+        assert span_command(shallow, output, older, newer) == 2
+        assert "cut off" in capsys.readouterr().err
+    (clone / CODE).chmod(0o755)
+    mode = commit(clone, "Mode")
+    write_bytes(clone, {CODE: numbered(40, _3="three again", _30="thirty changed")})
+    last = commit(clone, "Change the code again")
+    assert span_command(repositories, output, revision, last) == 2
+    err = capsys.readouterr().err
+    assert f"the split leaves out what the revision {mode} changes in the file '{CODE}'" in err
+    assert not output.exists()
+    assert span_command(repositories, output, before, last) == 0  # the file has an element on either side of the mode
+    written = output.read_bytes()
+    assert span_command(repositories, output, before, last) == 2
+    assert "exists already" in capsys.readouterr().err and output.read_bytes() == written
 
 
 class Offers(StubEngine):
@@ -828,7 +1160,140 @@ def test_the_replay_of_a_subset_run_reproduces_it_exactly(runs):
     assert clone_state(runs["clone"]) == state
 
 
+@pytest.fixture(scope="module")
+def selections(tmp_path_factory):
+    """Three revisions of the reference model in one manifest, and runs of two model points: of the older and the newer
+    state, of every element, of every element but that of the input data, of the newer state on the older points, of a
+    selection of two revisions, and of a commit that makes the changes of this selection by hand."""
+    folder = tmp_path_factory.mktemp("selection-runs")
+    repositories, clone = throwaway(folder)
+
+    def raise_the_sum_assured() -> None:
+        edit_file(clone, POINT_TABLE, f"\n1,{NEW_BUSINESS},35,M,N,300000.0,", f"\n1,{NEW_BUSINESS},35,M,N,400000.0,")
+
+    def change_a_late_lapse_rate() -> None:
+        edit_file(clone, LAPSE_TABLE, "\n20,0.03,", "\n20,0.04,")
+
+    edit_file(clone, MODEL_CODE, "\nmort_be_factor = 1.0\n", "\nmort_be_factor = 0.9\n")
+    edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,0.05,")
+    first = commit(clone, "Lower the mortality and an early lapse rate")
+    raise_the_sum_assured()
+    write_bytes(clone, {"README.md": b"prose\n"})
+    second = commit(clone, "Raise a sum assured")
+    edit_file(clone, LAPSE_TABLE, "\n1,0.05,", "\n1,0.045,")
+    change_a_late_lapse_rate()
+    newer = commit(clone, "Change two lapse rates")
+    branch(clone, "by-hand", START)
+    raise_the_sum_assured()
+    change_a_late_lapse_rate()
+    by_hand = commit(clone, "The selection")
+
+    manifest = of_a_span(repositories, folder / "elements.json", START, newer)
+    ids = [c["id"] for c in manifest["changes"]]
+    assert ids == [f"{first}:{MODEL_CODE}:1", f"{first}:{LAPSE_TABLE}:1", f"{second}:{POINT_TABLE}:1",
+                   f"{newer}:{LAPSE_TABLE}:1", f"{newer}:{LAPSE_TABLE}:2"]
+    engine, done = ReferenceModel(1), {}
+    for name, revision, enabled, points in (
+            ("older", START, [], None), ("newer", newer, [], None), ("all", START, ids, None),
+            ("without data", START, ids[:2] + ids[3:], None), ("newer on the older points", newer, [], START),
+            ("selection", START, [ids[2], ids[4]], None), ("by hand", by_hand, [], None)):
+        done[name] = run_elements(repositories, folder / name.replace(" ", "-"), revision, manifest, enabled, points,
+                                  POINTS_RUN, engine)
+    return {"repositories": repositories, "clone": clone, "done": done}
+
+
+def test_a_selection_over_several_revisions_gives_the_results_of_its_state(selections):
+    exports = {name: result.export_path.read_bytes() for name, result in selections["done"].items()}
+    assert exports["all"] == exports["newer"]
+    assert exports["without data"] == exports["newer on the older points"]
+    assert exports["selection"] == exports["by hand"]
+    assert len(set(exports.values())) == 4
+    for result in selections["done"].values():
+        assert_documents_valid(result.response_path.parent)
+
+
+def test_the_replay_of_a_selection_over_several_revisions_reproduces_it_exactly(selections):
+    state = clone_state(selections["clone"])
+    result = replay(selections["done"]["selection"].record_path, ReferenceModel(1), selections["repositories"])
+    assert result.outcome == "reproduced_exactly" and not result.comparison.deviations
+    assert clone_state(selections["clone"]) == state
+
+
+def test_the_model_point_tables_of_a_selection_are_those_of_its_state(selections, tmp_path):
+    """The selection holds the element of the input data, and the older state the other sum assured."""
+    tables = {}
+    for number, name in enumerate(("selection", "by hand", "older")):
+        model_points(selections["done"][name].record_path, tmp_path / str(number), ReferenceModel(1),
+                     selections["repositories"])
+        tables[name] = {path.name: path.read_bytes() for path in (tmp_path / str(number)).glob("*.csv")}
+    assert tables["selection"] == tables["by hand"] and tables["selection"].keys() == tables["older"].keys()
+    [changed] = [name for name, content in tables["older"].items() if content != tables["selection"][name]]
+    for name, value in (("selection", "400000.0"), ("older", "300000.0")):
+        rows = {row["policy_id"]: row for row in csv.DictReader(io.StringIO(tables[name][changed].decode("utf-8")))}
+        assert rows[NEW_BUSINESS]["sum_assured"] == value
+
+
 # --- every revision of delib-history --------------------------------------------------
+
+
+def with_the_lines_beside(entry: dict, before: bytes, after: bytes) -> tuple[list[bytes], list[bytes]]:
+    """The lines a hunk takes away and those it puts in, each with the line above and the line below them."""
+    old, new = (content.splitlines(keepends=True)[lines["start"] - 1:][:lines["count"]]
+                for content, lines in ((before, entry["realisation"]["old"]), (after, entry["realisation"]["new"])))
+    above = below = 0
+    while above < min(len(old), len(new)) and old[above] == new[above]:
+        above += 1
+    while below < min(len(old), len(new)) - above and old[-1 - below] == new[-1 - below]:
+        below += 1
+    first, last = max(above - 1, 0), max(below - 1, 0)
+    return old[first:len(old) - last], new[first:len(new) - last]
+
+
+def test_the_elements_of_the_reference_history_alone_and_with_the_earlier_ones_they_need():
+    """Every element between the ends of the reference walk: alone it applies exactly when the lines it was made on
+    stand in the older file, and there. The others are the ones below, each with the earlier elements it needs."""
+    engine = ReferenceModel(1)
+    line = git(CLONE, "rev-list", "--first-parent", "--reverse", f"{START}..{NEWER}").decode("ascii").split()
+    revisions = {name: engine.revision_files("liability_cashflow", name, REPOSITORIES) for name in line}
+    manifest = build_span_manifest({"source": "git", "from": START, "to": NEWER}, list(revisions.values()),
+                                   "liability_cashflow", "N")
+    changes = manifest["changes"]
+    assert (len(line), len(changes), len({c["realisation"]["revision"] for c in changes})) == (32, 42, 24)
+
+    def state(*enabled: dict) -> dict[str, bytes | None]:
+        return subset_contents(list(enabled), "git", revisions.__getitem__, committed)
+
+    paths = {c["realisation"]["path"] for c in changes}
+    assert state(*changes) == {path: committed(path, NEWER) for path in paths}
+    needing = {}
+    for change in changes:
+        path, revision = change["realisation"]["path"], change["realisation"]["revision"]
+        [file] = [file for file in revisions[revision].files if file.path == path]
+        old, new = with_the_lines_beside(change, file.before, file.after)
+        older = committed(path).splitlines(keepends=True)
+        places = [at for at in range(len(older)) if older[at:at + len(old)] == old]
+        if places:
+            [at] = places
+            assert state(change) == {path: b"".join(older[:at] + new + older[at + len(old):])}, change["id"]
+        else:
+            with pytest.raises(Rejection) as caught:
+                state(change)
+            assert (caught.value.code, caught.value.change_ids) == ("elements_not_applicable", [change["id"]])
+            needing[f"{revision[:7]}:{path.split('/')[1]}"] = change
+    by_name = {f"{c['realisation']['revision'][:7]}:{c['id'].rsplit(':', 1)[1]}": c for c in changes
+               if c["realisation"]["path"] in (MODEL_CODE, LAPSE_TABLE, FREQUENCY_TABLE)}
+    needs = {"54b4bca:lapse_table.csv": ["936e50d:1"], "83f01cf:freq_loading_table.csv": ["8f81933:1"],
+             "88cdde3:freq_loading_table.csv": ["8f81933:1"],
+             "c82b72b:freq_loading_table.csv": ["8f81933:1", "88cdde3:1"],
+             "29c4a03:RLV_DE_S": ["e23137a:1"], "3deff14:RLV_DE_S": ["76fc46c:1"], "5f3d085:RLV_DE_S": ["61c8fd7:1"],
+             "e13c628:RLV_DE_S": ["909eeec:2"], "2310344:RLV_DE_S": ["919967d:1"], "887b718:RLV_DE_S": ["c5adfa8:1"]}
+    assert needing.keys() == needs.keys()
+    for name, change in needing.items():
+        earlier = [by_name[needed] for needed in needs[name]]
+        assert list(state(*earlier, change)) == [change["realisation"]["path"]]
+        for needed in earlier:
+            with pytest.raises(Rejection, match="does not fit"):
+                state(*(one for one in earlier if one is not needed), change)
 
 
 def test_every_revision_of_the_reference_history_is_split_and_put_together_again():

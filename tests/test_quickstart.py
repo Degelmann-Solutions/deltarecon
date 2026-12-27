@@ -239,9 +239,11 @@ def test_the_layout_of_a_step(cwd, capsys):
 
 
 def test_an_option_stays_with_its_value_when_a_command_wraps():
-    lines = demo.command_lines(["search", "a" * 30, "b" * 30, "--quantity", "Bruttobeitrag", "--target-only"], 61)
-    assert lines == ["  deltarecon search " + "a" * 30, "      " + "b" * 30 + " --quantity Bruttobeitrag",
-                     "      --target-only"]
+    """At the width 61 the value just fits on the line; at 60 the option goes to the next line together with it."""
+    argv = ["search", "a" * 30, "b" * 30, "--quantity", "Bruttobeitrag", "--target-only"]
+    first, second = "  deltarecon search " + "a" * 30, "      " + "b" * 30
+    assert demo.command_lines(argv, 61) == [first, second + " --quantity Bruttobeitrag", "      --target-only"]
+    assert demo.command_lines(argv, 60) == [first, second, "      --quantity Bruttobeitrag --target-only"]
     assert demo.command_lines(["x", "with space"], 80) == ['  deltarecon x "with space"']
 
 

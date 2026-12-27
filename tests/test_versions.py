@@ -1,4 +1,4 @@
-"""Contract versions: the tool writes 3.6 and reads 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, and 3.6
+"""Contract versions: the tool writes 3.7 and reads 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, and 3.7
 (``contracts/v3/README.md``, "Version compatibility").
 
 Genuine documents of an earlier version are written by the tool itself under
@@ -16,7 +16,10 @@ run, the comparison, the walk, the search, and the replay of a 3.3 record, and i
 every 3.4 document as before: the requests, the records, and the replay of a 3.4 record are here, a walk folder
 written under 3.4 in ``test_search.py``. Contract 3.6 (the last levels of an isolation) reads every 3.5 document
 as before, tested here and there in the same way, and an isolation reads a folder and an order file of 3.5
-(``test_isolate.py``); a document carrying a later version, ``3.7``, is rejected with ``unsupported_version``.
+(``test_isolate.py``). Contract 3.7 (a run whose state breaks off, and the elements of several revisions) reads every
+3.6 document as before, tested in the same places, and its schemas treat a document of 3.7 as they treat the same one
+of 3.6, apart from the members that are new with 3.7 (``test_contracts.py``, ``MEMBERS_OF_3_7``); a document carrying a
+later version, ``3.8``, is rejected with ``unsupported_version``.
 """
 from __future__ import annotations
 
@@ -33,14 +36,14 @@ from degelmann.deltarecon.walk import walk
 
 from conftest import (CANCEL, CASH, LINE, POINTS_B, StubEngine, StubSession, WalkStub, assert_documents_valid, build,
                       compare_request, folder_hashes, record, run_side, run_stub, stored, stub_regression,
-                      stub_release, stub_request, written_under)
+                      stub_release, stub_request, through_main, written_under)
 
-# The earlier versions the tool reads; each is read against the schemas of its own pack, 3.0 to 3.5
-# against those of ``contracts/v3``, which also read 3.6.
-EARLIER = ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5"]
+# The earlier versions the tool reads; each is read against the schemas of its own pack, 3.0 to 3.6
+# against those of ``contracts/v3``, which also read 3.7.
+EARLIER = ["1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"]
 # The earlier versions whose pack has schemas of its own.
 EARLIER_PACKS = ["1.0", "2.0"]
-WRITTEN = "3.6"
+WRITTEN = "3.7"
 
 
 def versions(folder) -> set[str]:
@@ -60,15 +63,15 @@ def recorded_under(world, version: str, folder: str = "run"):
     return result
 
 
-def test_the_tool_writes_3_6_and_reads_1_0_2_0_and_3_0_to_3_6():
+def test_the_tool_writes_3_7_and_reads_1_0_2_0_and_3_0_to_3_7():
     assert CONTRACT_VERSION == WRITTEN
-    for version in ("1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"):
+    for version in ("1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"):
         check_version({"contract_version": version})
     check_version({})  # a missing version is a schema fault, found by the schema
 
 
-@pytest.mark.parametrize("version", ["4.0", "3.7", "2.1", "1.1", "3", "1", 3.6, 3.5, 3.4, 3.3, 3.2, 3.1, 3.0, 1.0,
-                                     ["3.6"], {"major": 3}])
+@pytest.mark.parametrize("version", ["4.0", "3.8", "2.1", "1.1", "3", "1", 3.7, 3.6, 3.5, 3.4, 3.3, 3.2, 3.1, 3.0,
+                                     1.0, ["3.7"], {"major": 3}])
 def test_another_version_is_rejected_before_the_schema(world, version):
     with pytest.raises(Rejection) as caught:
         check_version({"contract_version": version})
@@ -83,7 +86,7 @@ def test_a_record_of_another_version_is_rejected(world, version):
     result = recorded_under(world, version)
     path = result.record_path
     record = stored(path)
-    record["contract_version"] = "3.7" if version.startswith("3.") else version[0] + ".1"
+    record["contract_version"] = "3.8" if version.startswith("3.") else version[0] + ".1"
     path.write_bytes(document_bytes(record))
     with pytest.raises(Rejection) as caught:
         read_recorded_run(path, StubEngine().stages)
@@ -94,7 +97,7 @@ def test_a_record_of_another_version_is_rejected(world, version):
 
 
 @pytest.mark.parametrize("version", EARLIER)
-def test_an_earlier_run_request_is_accepted_and_answered_under_3_6(world, version):
+def test_an_earlier_run_request_is_accepted_and_answered_under_3_7(world, version):
     result, _ = run_stub(world, stub_request(world, contract_version=version))
     assert result.outcome == "succeeded"
     folder = world / "run"
@@ -107,7 +110,7 @@ def test_an_earlier_run_request_is_accepted_and_answered_under_3_6(world, versio
 @pytest.mark.parametrize("version", EARLIER_PACKS)
 def test_a_schema_fault_of_an_earlier_request_is_reported_against_its_own_schema(world, version):
     request = stub_request(world, contract_version=version, priority="high")
-    # The fault the reader names is that of the schema of its version; the 3.6 schema also refuses
+    # The fault the reader names is that of the schema of its version; the 3.7 schema also refuses
     # the version.
     under_own = sorted(e.message for e in validator(RUN_REQUEST, version).iter_errors(request))
     under_written = sorted(e.message for e in validator(RUN_REQUEST, WRITTEN).iter_errors(request))
@@ -121,10 +124,10 @@ def test_a_schema_fault_of_an_earlier_request_is_reported_against_its_own_schema
     assert result.response["contract_version"] == WRITTEN
 
 
-def test_the_3_0_to_3_6_documents_share_the_schemas_of_the_pack(world):
-    """A 3.0 document is read against the schemas of ``contracts/v3``, which accept 3.0 to 3.6: its schema
+def test_the_3_0_to_3_7_documents_share_the_schemas_of_the_pack(world):
+    """A 3.0 document is read against the schemas of ``contracts/v3``, which accept 3.0 to 3.7: its schema
     fault is its own, not the version."""
-    for version in ("3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"):
+    for version in ("3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"):
         assert not schema_errors(stub_request(world, contract_version=version), RUN_REQUEST)
     request = stub_request(world, contract_version="3.0", priority="high")
     (fault,) = schema_errors(request, RUN_REQUEST)
@@ -136,7 +139,7 @@ def test_the_3_0_to_3_6_documents_share_the_schemas_of_the_pack(world):
 
 
 @pytest.mark.parametrize("version", EARLIER)
-def test_an_earlier_compare_request_is_accepted_and_answered_under_3_6(world, version):
+def test_an_earlier_compare_request_is_accepted_and_answered_under_3_7(world, version):
     run_side(world, "left")
     run_side(world, "right", points=POINTS_B)
     compared = compare(compare_request(world, contract_version=version))
@@ -161,6 +164,28 @@ def test_an_earlier_record_is_read_by_the_regression(world, version):
     assert versions(out / "run") == {WRITTEN}
     for name in ("compare.request.json", "compare.result.json", "signature-table.json", "compare.run-record.json"):
         assert stored(out / name)["contract_version"] == WRITTEN, name
+
+
+class OnOtherPoints(StubEngine):
+    """The stub engine that also takes a release folder on the points of another one, for a request, which runs
+    nothing."""
+
+    def resolve(self, stage, release, repositories):
+        """Every release is taken."""
+
+
+@pytest.mark.parametrize("version", EARLIER)
+def test_a_request_takes_the_input_data_of_an_earlier_record(world, monkeypatch, capsys, version):
+    """``request --input-data-from`` takes a record of every version the regression reads."""
+    recorded = recorded_under(world, version).record_path
+    own = stub_release(world, "rel-new", POINTS_B)["references"]
+    output = world / "new" / "request.json"
+    status, _ = through_main(monkeypatch, capsys, OnOtherPoints(), "request", "--revision", "rel-new", "--label",
+                             "N+1", "--run-id", "run-new", "--output", output, "--repositories", world,
+                             "--input-data-from", recorded)
+    assert status == 0 and stored(output)["contract_version"] == WRITTEN
+    taken = StubEngine.references(world / "rel", "rel")[1]
+    assert stored(output)["release"]["references"] == [own[0], taken] and own[1] != taken
 
 
 @pytest.mark.parametrize("version", EARLIER)
@@ -209,7 +234,7 @@ def test_earlier_records_are_read_by_a_search_checked_against_their_walk(world, 
     assert read_document(world / "search" / "search.run-record.json", RECORD_SCHEMA)["contract_version"] == WRITTEN
 
 
-# --- replay: 2.0 and 3.0 to 3.6, not 1.0 --------------------------------------------------
+# --- replay: 2.0 and 3.0 to 3.7, not 1.0 --------------------------------------------------
 
 
 def test_the_replay_rejects_a_1_0_record_and_writes_nothing(world):
@@ -221,7 +246,7 @@ def test_the_replay_rejects_a_1_0_record_and_writes_nothing(world):
     assert folder_hashes(world / "run") == before
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_the_replay_repeats_an_earlier_record(world, version):
     result = recorded_under(world, version)
     assert replay(result.record_path, StubEngine(), repositories=world).outcome == "reproduced_exactly"
@@ -229,7 +254,7 @@ def test_the_replay_repeats_an_earlier_record(world, version):
 
 
 @pytest.mark.parametrize("version", EARLIER)
-def test_the_replay_repeats_a_3_6_record_of_an_earlier_request(world, version):
+def test_the_replay_repeats_a_3_7_record_of_an_earlier_request(world, version):
     result, _ = run_stub(world, stub_request(world, contract_version=version))
     assert stored(result.record_path)["contract_version"] == WRITTEN
     assert replay(result.record_path, StubEngine(), repositories=world).outcome == "reproduced_exactly"
@@ -247,7 +272,7 @@ def recorded_error_under(world, version: str):
 @pytest.mark.parametrize("version", ["2.0", "3.0", "3.1"])
 def test_the_replay_reproduces_an_earlier_error_record_whose_response_differs_in_the_version_and_reference_only(
         world, version):
-    """The repeated response, written under 3.6, names the domain reference after the stage; without it and
+    """The repeated response, written under 3.7, names the domain reference after the stage; without it and
     with the recorded version, its members in their order, it is the recorded response byte for byte."""
     result = recorded_error_under(world, version)
     assert "domain_reference" not in stored(result.response_path)
@@ -261,10 +286,10 @@ def test_the_replay_reproduces_an_earlier_error_record_whose_response_differs_in
     assert document_bytes({**earlier, "contract_version": version}) == (world / "run" / "response.json").read_bytes()
 
 
-@pytest.mark.parametrize("version", ["3.2", "3.3", "3.4", "3.5"])
-def test_the_replay_of_a_3_2_to_3_5_error_record_whose_response_differs_in_the_version_only(world, version):
-    """A 3.2, 3.3, 3.4, or 3.5 response names the domain reference as a 3.6 one does: with the recorded version set,
-    the repeated response is the recorded one byte for byte."""
+@pytest.mark.parametrize("version", ["3.2", "3.3", "3.4", "3.5", "3.6"])
+def test_the_replay_of_a_3_2_to_3_6_error_record_whose_response_differs_in_the_version_only(world, version):
+    """A 3.2, 3.3, 3.4, 3.5, or 3.6 response names the domain reference as a 3.7 one does: with the recorded version
+    set, the repeated response is the recorded one byte for byte."""
     result = recorded_error_under(world, version)
     assert stored(result.response_path)["domain_reference"] == {"id": "liability_cashflow", "version": "3"}
     done = replay(result.record_path, StubEngine(), repositories=world)
@@ -275,14 +300,14 @@ def test_the_replay_of_a_3_2_to_3_5_error_record_whose_response_differs_in_the_v
     assert document_bytes({**repeated, "contract_version": version}) == result.response_path.read_bytes()
 
 
-def test_the_replay_of_a_3_6_error_record_compares_the_bytes_as_they_are(world):
+def test_the_replay_of_a_3_7_error_record_compares_the_bytes_as_they_are(world):
     result = recorded_error_under(world, WRITTEN)
     assert stored(result.response_path)["domain_reference"] == {"id": "liability_cashflow", "version": "3"}
     assert replay(result.record_path, StubEngine(), repositories=world).outcome == "reproduced_exactly"
     assert (world / "run" / "replay" / "response.json").read_bytes() == result.response_path.read_bytes()
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5"])
+@pytest.mark.parametrize("version", ["2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6"])
 def test_the_replay_does_not_reproduce_an_earlier_error_record_whose_response_differs_otherwise(world, monkeypatch,
                                                                                                version):
     result = recorded_error_under(world, version)

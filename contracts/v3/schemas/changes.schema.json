@@ -45,9 +45,9 @@
           }
         },
         {
-          "if": { "required": ["contract_version"], "properties": { "contract_version": { "enum": ["3.4", "3.5", "3.6"] } } },
+          "if": { "required": ["contract_version"], "properties": { "contract_version": { "enum": ["3.4", "3.5", "3.6", "3.7"] } } },
           "then": {
-            "description": "Since 3.4 the type revision_element is closed, in a document of 3.4, of 3.5, and of 3.6. A document of 3.0 to 3.3 keeps it open, as a type the engine declares.",
+            "description": "Since 3.4 the type revision_element is closed, in a document of 3.4, of 3.5, of 3.6, and of 3.7. A document of 3.0 to 3.3 keeps it open, as a type the engine declares.",
             "properties": {
               "changes": {
                 "items": {
@@ -55,6 +55,24 @@
                     "realisation": {
                       "if": { "properties": { "type": { "const": "revision_element" } } },
                       "then": { "$ref": "#/$defs/revision_element" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["contract_version"], "properties": { "contract_version": { "enum": ["3.4", "3.5", "3.6"] } } },
+          "then": {
+            "description": "An element names a span since 3.7. In a document of 3.4, of 3.5, or of 3.6 it holds none.",
+            "properties": {
+              "changes": {
+                "items": {
+                  "properties": {
+                    "realisation": {
+                      "if": { "properties": { "type": { "const": "revision_element" } } },
+                      "then": { "properties": { "span": { "not": {} } } }
                     }
                   }
                 }
@@ -151,7 +169,7 @@
       "items": { "$ref": "common.schema.json#/$defs/id" }
     },
     "realisation": {
-      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed, and revision_element in a document of 3.4, 3.5, or 3.6; every other type is declared by the engine and may carry its own members.",
+      "description": "How an engine realises the change. The type member selects the shape. The types text_patch and revision are closed, and revision_element in a document of 3.4, 3.5, 3.6, or 3.7; every other type is declared by the engine and may carry its own members.",
       "type": "object",
       "required": ["type"],
       "properties": {
@@ -198,7 +216,7 @@
       }
     },
     "revision_element": {
-      "description": "Revision-element profile: a part of one revision, one hunk of a file or a whole file, which the engine applies to the files of the release of the request. Closed in a document of 3.4, 3.5, or 3.6.",
+      "description": "Revision-element profile: a part of one revision, one hunk of a file or a whole file, which the engine applies to the files of the release of the request. Closed in a document of 3.4, 3.5, 3.6, or 3.7. Since 3.7 each element of a manifest over several revisions names them in span.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "source", "revision", "path"],
@@ -209,7 +227,8 @@
         "revision": { "$ref": "common.schema.json#/$defs/id" },
         "path": { "$ref": "common.schema.json#/$defs/id" },
         "old": { "$ref": "#/$defs/line_range" },
-        "new": { "$ref": "#/$defs/line_range" }
+        "new": { "$ref": "#/$defs/line_range" },
+        "span": { "$ref": "#/$defs/span" }
       }
     },
     "line_range": {
@@ -220,6 +239,17 @@
       "properties": {
         "start": { "type": "integer", "minimum": 1 },
         "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "span": {
+      "description": "Since 3.7: the revisions a manifest over several revisions covers, every one after the revision from up to the revision to. It is the same in every element of the manifest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "from", "to"],
+      "properties": {
+        "source": { "$ref": "#/$defs/history_source" },
+        "from": { "$ref": "common.schema.json#/$defs/id" },
+        "to": { "$ref": "common.schema.json#/$defs/id" }
       }
     }
   }

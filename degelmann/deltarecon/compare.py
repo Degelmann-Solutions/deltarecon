@@ -38,9 +38,8 @@ the file is read back under rules 8 to 13 before the table is derived from it.
 
 A walk or a search that has just run both sides passes them as checked runs (``runs``): the
 two runs are then not checked again (rule 1 with rules 7 to 13 of the run contract) and their
-exports are not read; the responses are still read for their release identities, the
-artifacts the request names are still checked, and the run records, the deviation file, and
-the signature table are read and written as without them.
+exports are not read; the artifacts the request names are still checked, and the run records,
+the deviation file, and the signature table are read and written as without them.
 """
 from __future__ import annotations
 
@@ -50,9 +49,9 @@ from decimal import ROUND_HALF_UP, Context, Decimal
 from pathlib import Path
 
 from .documents import (CONTRACT_VERSION, RECORD_SCHEMA, RUN_SCHEMA, Rejection, artifact_reference,
-                        check_artifact, check_document, check_schema, check_version, parse_document,
-                        key_order, read_document, schema_errors, strict_json_text, typed_key, write_document,
-                        write_new)
+                        check_artifact, check_document, check_schema, check_version, is_file, parse_document,
+                        key_order, read_bytes, read_document, schema_errors, strict_json_text, typed_key,
+                        write_document, write_new)
 from .export import check_export, deviation_bytes, format_number, read_deviations
 from .protocol import LIABILITY_CASHFLOW, UsageError
 from .run import run_record
@@ -209,10 +208,10 @@ def read_tolerance(path: Path | str | None, quantities: list[dict]) -> dict:
     if path is None:
         return {"per_quantity": {}}
     path = Path(path)
-    if not path.is_file():
+    if not is_file(path):
         raise UsageError(f"no tolerance file at {path}")
     try:
-        tolerance = strict_json_text(path.read_bytes().decode("utf-8"))
+        tolerance = strict_json_text(read_bytes(path).decode("utf-8"))
     except (ValueError, RecursionError) as error:
         raise UsageError(f"the tolerance file {path} is not JSON under the JSON profile: {error}") from None
     errors = schema_errors(tolerance, TOLERANCE)
@@ -460,7 +459,7 @@ def _read_release(folder: Path, side: dict) -> dict | None:
     try:
         path = check_artifact(folder, side["response"])
         return read_document(path, RUN_SCHEMA, "run_response").get("release")
-    except Rejection:
+    except (Rejection, UsageError):
         return None
 
 
@@ -490,14 +489,16 @@ def _with_engine_versions(result: dict, paths: dict) -> dict:
 
 
 def _compare_request(request: dict, folder: Path,
-                     preloaded: tuple[CheckedRun, CheckedRun] | None = None) -> tuple[dict, list[dict]]:
-    """Every check after the schema of the request. Return the compare result and the deviations.
+                     preloaded: tuple[CheckedRun, CheckedRun] | None = None
+                     ) -> tuple[dict, list[dict], list[dict | None]]:
+    """Every check after the schema of the request. Return the compare result, the deviations, and the release
+    identities of the two runs, ``None`` for one that a rejected comparison cannot read.
 
     ``preloaded`` are the two runs, already checked, of the responses the request names.
     """
     paths = {}
+    sides = (("left", request["left"]), ("right", request["right"]))
     try:
-        sides = (("left", request["left"]), ("right", request["right"]))
         for name, side in sides:
             for member in ("response", "run_record"):
                 if member in side:
@@ -510,12 +511,14 @@ def _compare_request(request: dict, folder: Path,
             runs = {name: check_run(responses[name], paths[name, "response"].parent, name)
                     for name, _ in sides}
     except Rejection as rejection:
-        return _with_engine_versions(_not_compared(request, "rejected", rejection), paths), []
+        return (_with_engine_versions(_not_compared(request, "rejected", rejection), paths), [],
+                [_read_release(folder, side) for _, side in sides])
 
+    releases = [run.response["release"] for run in runs.values()]
     result, deviations = compare_runs(request, runs["left"], runs["right"])
     if result["outcome"] != "compared" or ("left", "run_record") not in paths \
             or ("right", "run_record") not in paths:
-        return _with_engine_versions(result, paths), deviations
+        return _with_engine_versions(result, paths), deviations, releases
     try:
         inventories = []
         for name, _ in sides:
@@ -523,9 +526,9 @@ def _compare_request(request: dict, folder: Path,
             check_inventory(record["parameters"])  # rule 7
             inventories.append(record["parameters"])
     except Rejection as rejection:
-        return _with_engine_versions(_not_compared(request, "rejected", rejection), paths), []
+        return _with_engine_versions(_not_compared(request, "rejected", rejection), paths), [], releases
     result["parameter_diff"] = parameter_diff(*inventories)
-    return _with_engine_versions(result, paths), deviations
+    return _with_engine_versions(result, paths), deviations, releases
 
 
 def compare_request_document(stage: str, compare_id: str, left: tuple[dict, dict | None],
@@ -554,12 +557,11 @@ def compare(request_path: Path | str, *, result_name: str = RESULT_NAME,
     comparison itself and wants no table, such as the replay. The deviation file is
     written for every comparison with the outcome ``compared``. ``runs`` are the left and
     the right run, already checked, of the two responses the request names; with them the two
-    runs are not checked again (rule 1 with rules 7 to 13) and their exports are not read. The
-    responses are still read for their release identities.
+    runs are not checked again (rule 1 with rules 7 to 13) and their exports are not read.
     """
     request_path = Path(request_path).resolve()
     folder = request_path.parent
-    if not request_path.is_file():
+    if not is_file(request_path):
         raise UsageError(f"no compare request at {request_path}")
     result_path = folder / result_name
     deviations_path = folder / deviations_name
@@ -569,13 +571,12 @@ def compare(request_path: Path | str, *, result_name: str = RESULT_NAME,
         if target is not None and target.exists():
             raise UsageError(f"{target} exists already; a comparison overwrites no file")
 
-    request = parse_document(request_path.read_bytes())
+    request = parse_document(read_bytes(request_path))
     check_version(request)
     check_schema(request, COMPARE_REQUEST)
 
-    result, deviations = _compare_request(request, folder, runs)
+    result, deviations, releases = _compare_request(request, folder, runs)
     outcome = result["outcome"]
-    releases = [_read_release(folder, request[name]) for name in ("left", "right")]
 
     # The deviation file comes first, because the result holds its hash. The table is
     # derived from the result and the file as written, read back under rules 8 to 13.

@@ -8,6 +8,11 @@ imported from.
 """
 from __future__ import annotations
 
+import copyreg
+import io
+import json
+import pickle
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ContextManager, Mapping, Protocol
@@ -17,7 +22,96 @@ from typing import ContextManager, Mapping, Protocol
 SCRATCH_PREFIX = "deltarecon-"
 
 
-class Rejection(Exception):
+def encodable(text: str) -> str:
+    """``text`` as a document can hold it: a character that UTF-8 cannot encode, as Python reads one from the name
+    of a file that is not UTF-8, as its escape, for example ``\\udce9``."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def error_text(error: BaseException) -> str:
+    """The text of an exception as a document can hold it, ``""`` when its class raises while it words it."""
+    try:
+        return encodable(str(error))
+    except Exception:  # noqa: BLE001  (whatever the class of an engine raises)
+        return ""
+
+
+def base_of(error: BaseException) -> type:
+    """The class of this module that a report of an engine is of; for any other error ``RuntimeError``, and
+    ``BaseException`` for one that is no ``Exception``, such as a ``SystemExit``."""
+    return next((kind for kind in type(error).__mro__ if kind.__module__ == __name__),
+                RuntimeError if isinstance(error, Exception) else BaseException)
+
+
+class _Whole(pickle.Pickler):
+    """Takes every report in a value with all that it holds. Were each taken in its parts, as it is by any other
+    pickler, two that lead to each other would be taken without end."""
+
+    def reducer_override(self, value):
+        if isinstance(value, _Report):
+            return copyreg.__newobj__, (type(value), *value.args), vars(value)  # not through ``__init__``
+        return NotImplemented
+
+
+def _pickled(value) -> bytes:
+    """``value`` by itself, ``b""`` where pickle refuses it."""
+    file = io.BytesIO()
+    try:
+        _Whole(file).dump(value)
+    except Exception:  # noqa: BLE001  (whatever a class raises that does not travel)
+        return b""
+    return file.getvalue()
+
+
+def members_of(error: BaseException) -> dict:
+    """What the core reads of a rejection, its diagnostic, under the names it has in ``Rejection`` and as JSON holds it:
+    the process it goes to may not know the class of a text. ``{}`` for any other error, and where the method of the
+    rejection fails; in the command it may know more, or fails as well."""
+    if not isinstance(error, Rejection):
+        return {}
+    try:
+        return {"model_point_ids": [], "change_ids": []} | json.loads(json.dumps(error.diagnostic()))
+    except Exception:  # noqa: BLE001  (whatever the method of the engine raises)
+        return {}
+
+
+def _rebuilt(base: type, text: str, members: dict, cause: str | None, kind: bytes, arguments: bytes,
+             attributes: list[bytes]) -> Exception:
+    """A report in the process it has come to, with the attributes that can be loaded there: of its class where that
+    gives it its text and its diagnostic, from its arguments or from this text, else of the class ``base`` of this
+    module. For the error it came from, which its class may name, it has one with the text ``cause``."""
+    held = {}
+    for attribute in attributes:
+        with suppress(Exception):  # whatever a class raises that is not rebuilt
+            held.update(pickle.loads(attribute))
+    for taken in (arguments, pickle.dumps((text,))):
+        with suppress(Exception):
+            report = copyreg.__newobj__(pickle.loads(kind), *pickle.loads(taken))  # not through ``__init__``
+            vars(report).update(held)
+            if cause is not None:
+                report.__cause__ = RuntimeError(cause)
+            # Its name may stand for a class of another kind here, where a worker has this package of another state.
+            if isinstance(report, base) and error_text(report) == text and members in ({}, members_of(report)):
+                return report
+    report = base.__new__(base, text)
+    vars(report).update(held | members)
+    return report
+
+
+class _Report(Exception):
+    """What an engine reports to the core by an exception of its own kind. It arrives as that kind, with its text and
+    its diagnostic, also when a worker process raises it or returns it, whatever its class takes and whatever it holds:
+    it travels in parts, and what cannot be loaded where it arrives is left out. One that a call returns, and whose
+    class has a ``__reduce__`` of its own, travels as that says."""
+
+    def __reduce__(self):
+        cause = self.__cause__
+        return _rebuilt, (base_of(self), error_text(self), members_of(self),
+                          None if cause is None else error_text(cause), _pickled(type(self)), _pickled(self.args),
+                          [_pickled({name: value}) for name, value in vars(self).items()])
+
+
+class Rejection(_Report):
     """A broken rule of the contracts, with the diagnostic it leads to."""
 
     def __init__(self, code: str, message: str, *, model_point_ids=None, change_ids=None):
@@ -28,7 +122,7 @@ class Rejection(Exception):
         self.change_ids = list(change_ids or [])
 
     def diagnostic(self) -> dict:
-        entry = {"code": self.code, "message": self.message}
+        entry = {"code": self.code, "message": encodable(self.message)}
         if self.model_point_ids:
             entry["model_point_ids"] = self.model_point_ids
         if self.change_ids:
@@ -36,7 +130,7 @@ class Rejection(Exception):
         return entry
 
 
-class UsageError(Exception):
+class UsageError(_Report):
     """The procedure cannot start because of how it was called.
 
     A file or folder it reads is missing or unreadable, or an input it reads is not of the kind
@@ -46,12 +140,13 @@ class UsageError(Exception):
     a number of workers is not a whole number of at least 1; a switch is given without the
     switch or the value it needs; an option has a value it does not take; the engine a command
     selects cannot be loaded or called, or does not offer the operation the command needs; a
-    revision yields no element, or one no manifest can hold; or the history of a clone is cut off.
-    It writes no document and is not a :class:`Rejection`.
+    revision, or every one of a span, yields no element; a revision yields one no manifest can hold;
+    the elements of a span do not give its newer state, or are not sure to; or the history of a clone
+    is cut off. It writes no document and is not a :class:`Rejection`.
     """
 
 
-class ModelPointFailure(Exception):
+class ModelPointFailure(_Report):
     """The engine could not calculate one model point."""
 
 
@@ -67,13 +162,17 @@ class Session(Protocol):
     def project(self, model_point_id: str) -> list[tuple[int, list[float]]]:
         """The periods of one model point with one value per quantity.
 
-        Raises :class:`ModelPointFailure` when the model point cannot be calculated.
+        Raises :class:`ModelPointFailure` when the model point cannot be calculated. A
+        :class:`Rejection` rejects the request, and a :class:`UsageError` ends the command. Any other
+        exception ends the run with the outcome ``error``, as one of :meth:`Engine.open` does.
         """
 
     # A session may also offer ``project_many(model_point_ids)``: the outcome of each id in
     # the given order, its periods as ``project`` returns them or the ModelPointFailure that
-    # ``project`` would raise. Any other exception propagates. A session without it is
-    # projected point by point through ``project``.
+    # ``project`` would raise. An exception it raises, also while its outcomes are read, means
+    # what it means in ``project``, but for a ModelPointFailure: as an outcome it fails its model
+    # point, raised by the call it names none and ends the run with the outcome ``error``. A
+    # session without it is projected point by point through ``project``.
     #
     # A session that computes a target offers ``project_target(model_point_ids, quantities,
     # periods)``: ``quantities`` are names the session declares, in its declared order, and
@@ -82,7 +181,8 @@ class Session(Protocol):
     # value per name of ``quantities``: from the period of its valuation date s plus ``first`` to
     # the lesser of s plus ``last`` and its last period, or every period without ``periods``. A
     # point whose window is empty has no period. No model check is evaluated: a point fails only
-    # when a target value cannot be calculated. A session without it cannot run a target.
+    # when a target value cannot be calculated. An exception it raises means what it means in
+    # ``project_many``. A session without it cannot run a target.
 
     def parameters(self) -> list[dict]:
         """The parameter inventory of the release state, in the form of the run record.
@@ -165,8 +265,11 @@ class TableColumn:
 
     name: str
     # ``category``, ``number``, ``date``, or ``key``. A key column is never an attribute; the other
-    # three are attributes of the model points. Which kind a column has is the engine's statement
-    # per table, fixed when its adapter is built.
+    # three are attributes of the model points. An engine that wants a comparison broken down by the
+    # values of a key gives them once more in a second column: a ``category`` under a name of its own,
+    # directly behind the key column, with the text of the key in every row. Nothing marks such a column,
+    # so no command checks its place or its texts. Which kind a column has is the engine's statement per
+    # table, fixed when its adapter is built.
     kind: str
 
 
@@ -176,17 +279,23 @@ class ModelPointTable:
 
     Each row of ``rows`` is a tuple of one value per column, in column order, as text as it stands
     in the source; an empty text is a missing value, and the engine gives a placeholder of an absent
-    value as one. The first column of the first table is a key column that holds the model point id.
+    value as one. An engine may give a number of a ``number`` column in the reader grammar of the
+    number format instead of its text in the source, when the decimal value stays the same, such as
+    ``0.50`` for ``.50``. The first column of the first table is a key column that holds the model point
+    id, the one under which the run names the model point; an engine may build it from several values of
+    its source, such as a folder, a location, and a factor. Every other value stays the text of its
+    source; the core reads no source and compares nothing with it.
     A further table names in ``links`` the key columns, which the first table also has, by which its
     rows belong to a model point: a row belongs to every model point whose values in these columns are
     the row's.
 
-    The engine gives every row as the source holds it, also one that breaks reader rule 21 or 22 of
+    The engine gives every row the source holds, also one that breaks reader rule 21 or 22 of
     ``contracts/v3/run.md``. Three things hold only for the rows that belong to a model point of the
     run whose state is read: each id stands once, a number is text under the reader grammar of the
-    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD``. The core refuses a
-    table in which such a row breaks one of them. It leaves out every other row that does, and a row of
-    the first table without a model point id (:func:`degelmann.deltarecon.attributes.check_tables`).
+    number format, such as ``35``, ``0.5``, or ``2e3``, and a date is ``YYYY-MM-DD`` of the Gregorian
+    calendar in the years 0001 to 9999. The core refuses a table in which such a row breaks one of them. It
+    leaves out every other row that does, and a row of the first table without a model point id
+    (:func:`degelmann.deltarecon.attributes.check_tables`).
     """
 
     name: str                            # a lower-case identifier, the name of its file
@@ -210,8 +319,10 @@ class Engine(Protocol):
 
     ``request`` writes the release identity :meth:`describe` gives for the revision and the engine
     options it is given, and checks it through :meth:`resolve` before anything is written.
-    ``regression`` describes its release with :meth:`describe`, given the input revision
-    :meth:`input_revision` reads from the release identity of the recorded run.
+    ``regression``, and ``request`` with ``--input-data-from``, describe their release with
+    :meth:`describe`, given the input revision :meth:`input_revision` reads from the release
+    identity of the recorded run. ``elements`` with ``--older`` and ``--newer`` describes both
+    revisions, without an engine option, and passes the two identities to :meth:`history`.
 
     Every command that reads a release asks :meth:`repositories_folder` for the folder that holds
     what the engine restores a release from, given ``--repositories`` or the library argument, and
@@ -220,12 +331,12 @@ class Engine(Protocol):
 
     Three operations are optional, all described at the end of this class. ``revision_files``: an
     engine offers it together with the realisation type ``revision_element``, and ``elements`` then
-    splits a revision into changes a run can enable one by one. ``model_point_tables``: with it
-    ``model-points`` writes the model point tables of a recorded run, and ``breakdown`` breaks a
-    comparison down by the attributes of its model points. ``stage_classes``: with it ``walk`` and
-    ``search`` name, for each kind they hold, the revisions that change a path the stage uses. An
-    engine without one of them works with every other command, and ``walk`` and ``search`` work
-    without ``stage_classes``.
+    splits a revision, or every revision between two states, into changes a run can enable one by
+    one. ``model_point_tables``: with it ``model-points`` writes the model point tables of a recorded
+    run, and ``breakdown`` breaks a comparison down by the attributes of its model points.
+    ``stage_classes``: with it ``walk`` and ``search`` name, for each kind they hold, the revisions
+    that change a path the stage uses. An engine without one of them works with every other command,
+    and ``walk`` and ``search`` work without ``stage_classes``.
     """
 
     # Each stage the engine supports, with its declaration: the domain reference the engine names
@@ -306,22 +417,30 @@ class Engine(Protocol):
         ``release`` instead of from that revision; each is a kind of ``holdable``.
 
         For changes of the type ``revision_element``, which only an engine that declares the type
-        receives, the state is the one ``release`` names with the enabled elements of one revision
-        applied to its files. The engine takes the new content of each touched file from
-        :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
-        is faulty or does not fit the release. It passes a function that reads a file of the
-        release, and that function returns the content the run computes from: a table that a state
-        holds twice, in a package and as input data, is read from the input data. A run with
-        elements raises a :class:`UsageError` when the history at hand is cut off.
+        receives, the state is the one ``release`` names with the enabled elements applied to its
+        files: elements of one revision, or of several when each one names the span of its manifest.
+        The engine passes them on as it received them and takes the new content of each touched file
+        from :func:`degelmann.deltarecon.elements.subset_contents`, which also refuses an element that
+        is faulty or does not fit. It passes a function that gives the files of a revision, which is
+        asked for every revision of a span, and one that reads a file of the release, ``None`` for a
+        path that is no file of it, also when it is a folder. That function returns the content the
+        run computes from: a table that a state holds twice, in a package and as input data, is read
+        from the input data. A run with elements raises a :class:`UsageError` when the history at hand
+        is cut off.
 
         The engine realises revisions of its own history source only: an enabled change of the
         type ``revision`` whose ``source`` is not the engine's is a change it cannot realise,
         and it raises a :class:`Rejection` with ``unsupported_realisation`` before it restores
         anything (rule 11 of ``contracts/v3/changes.md``).
 
-        Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply.
-        Any other exception, here or from a call of the session other than ``project``,
-        ends the run with the outcome ``error``.
+        Raises a :class:`Rejection` with ``invalid_manifest`` when a change does not apply, and with
+        ``elements_not_applicable`` when an element of several revisions does not fit because a change
+        of an earlier one is not enabled.
+        Any other exception, here or from a call of the session, ends the run with the outcome
+        ``error``, that of a ``sys.exit`` included. A :class:`UsageError` ends the command, and so does
+        Ctrl+C or another signal that asks the command to end, whatever handler the engine has set up
+        for it, also when a time limit of the engine sends it. The :class:`ModelPointFailure` of a model
+        point fails that point.
         """
 
     def history(self, older: dict, newer: dict, repositories: Path) -> History:
@@ -365,7 +484,9 @@ class Engine(Protocol):
     # for the stage ``stage``. The revision before it is the one before it on the main line; a merge
     # of the source ``git`` is read against its first parent. The engine reads the files and their
     # classes; the core splits them into elements, see :mod:`degelmann.deltarecon.elements`. Renames
-    # are not detected: a moved file is one deleted and one added file. Nothing is restored and
+    # are not detected: a moved file is one deleted and one added file. A run with elements of several
+    # revisions reads the span of its manifest from the newer end back: it asks for each revision by
+    # its full identifier, and ``before`` names the next one to ask for. Nothing is restored and
     # nothing is written. It raises a :class:`Rejection` with ``unknown_reference`` when the history
     # holds no such revision or none before it, and a :class:`UsageError` when the history at hand
     # is cut off. An engine that offers it declares ``revision_element`` in ``realisations`` and

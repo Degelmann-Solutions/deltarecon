@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import random
 import shutil
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from fractions import Fraction
 from pathlib import Path
 
@@ -29,9 +29,10 @@ from degelmann.deltarecon.run import UsageError
 from degelmann.deltarecon.signature import render_table, signature_table
 
 from conftest import (EXACT, EXAMPLES, OTHER_REFERENCE, POINTS, RECORD_ID, StubEngine, StubSession, TwoStages,
-                      build, compare_request, deviates, deviation_rows, expected_deviations, folder_hashes,
-                      projection_periods, record, rehash, roles, rounded, run_side, stored, without_volatile,
-                      written_under)
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named, build,
+                      compare_request, deviates, deviation_rows, expected_deviations, folder_hashes,
+                      projection_periods, record, rehash, roles, rounded, run_side, stored, unreadable,
+                      without_volatile, written_under)
 
 COUNT, CASH = "Anzahl Verträge", "Netto-Cashflow"
 OUTPUTS = ["compare.deviations.csv", "compare.result.json", "compare.run-record.json", "signature-table.json"]
@@ -664,11 +665,19 @@ def failed_run(world: Path) -> None:
 def error_run(world: Path) -> None:
     shutil.rmtree(world / "right")
     run_side(world, "right", "id,first,last,base\n")
+    add_a_diagnostic(world)
 
 
 def rejected_run(world: Path) -> None:
     shutil.rmtree(world / "right")
     run_side(world, "right", selection={"mode": "subset", "model_point_ids": ["MP-9999"]})
+    add_a_diagnostic(world)
+
+
+def add_a_diagnostic(world: Path) -> None:
+    """A second diagnostic of the run on the right; a comparison takes the code of the first one."""
+    edit_document(world / "right" / "response.json", lambda response: response["diagnostics"].append(
+        {"code": "unmet_prerequisite", "message": "A second entry."}))
 
 
 def duplicate_parameter(record: dict) -> None:
@@ -751,7 +760,8 @@ def test_a_broken_rule_rejects_the_comparison_with_its_diagnostic(world, capsys,
     if with_record:
         record = stored(world / "compare.run-record.json")
         assert not schema_errors(record, RECORD_SCHEMA)
-        assert record["outcome"] == "rejected" and len(record["releases"]) == 2
+        assert record["outcome"] == "rejected"
+        assert record["releases"] == [stored(world / side / "response.json")["release"] for side in ("left", "right")]
         assert roles(record["outputs"]) == {"result": "compare.result.json"}
 
 
@@ -775,6 +785,52 @@ def test_a_missing_or_altered_artifact_of_the_request_rejects_the_comparison(wor
     # A response that is missing or altered gives no identity; a record that is does.
     with_record = "run-record" in result["diagnostics"][0]["message"]
     assert written(world) == ["compare.result.json"] + (["compare.run-record.json"] if with_record else [])
+
+
+def test_compare_names_each_file_it_cannot_read_and_writes_nothing(world, capsys):
+    run_side(world, "left"), run_side(world, "right")
+    path = compare_request(world)
+    files = [world / side / name for side in ("left", "right")
+             for name in ("response.json", "run-record.json", "results.csv")]
+    assert_each_unreadable_file_is_named(world, capsys, [path, *files], "compare", path)
+
+
+def test_compare_counts_a_path_with_a_drive_as_missing(world, capsys):
+    run_side(world, "left"), run_side(world, "right")
+    path = compare_request(world)
+    responses = [world / side / "response.json" for side in ("left", "right")]
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [path, *responses], "compare", path)
+
+
+def test_a_response_that_cannot_be_read_gives_a_rejected_comparison_no_identity(world):
+    """The first broken rule decides: the left run record is missing. The record of the comparison is left out, as
+    for a response that is missing."""
+    run_side(world, "left"), run_side(world, "right")
+    path = compare_request(world)
+    (world / "left" / "run-record.json").unlink()
+    with unreadable(world / "right" / "response.json"):
+        assert main(["compare", str(path)]) == 1
+    result = stored(world / "compare.result.json")
+    assert result["outcome"] == "rejected" and result["diagnostics"][0]["code"] == "artifact_missing"
+    assert written(world) == ["compare.result.json"]
+
+
+@pytest.mark.parametrize("fault", ["unreadable", "altered"])
+def test_a_comparison_needs_its_responses_only_once(world, monkeypatch, fault):
+    """The record names the identities of the two runs as they were compared, whatever happens to a response then."""
+    run_side(world, "left"), run_side(world, "right")
+    path, response = compare_request(world), world / "right" / "response.json"
+    releases = [stored(world / side / "response.json")["release"] for side in ("left", "right")]
+    with ExitStack() as once_both_are_read:
+        def compared(*arguments):
+            if fault == "altered":
+                response.write_bytes(b"{}")
+            else:
+                once_both_are_read.enter_context(unreadable(response))
+            return compare_runs(*arguments)
+        monkeypatch.setattr("degelmann.deltarecon.compare.compare_runs", compared)
+        assert main(["compare", str(path)]) == 0
+    assert assert_record(world, "compared", table=True)["releases"] == releases
 
 
 @pytest.mark.parametrize("case, code", [
@@ -1331,6 +1387,7 @@ NAMES = [COUNT, CASH]
     ("MP-A,0.5,Anzahl Verträge,1,2\n", "number_format"),
     ("MP-A,0,,1,2\n", "export_format"),
     ("MP-\x01,0,Anzahl Verträge,1,2\n", "export_format"),                              # a forbidden id
+    ('"MP\rA",0,Anzahl Verträge,1,2\n', "export_format"),                             # a carriage return, quoted
     ("MP-A,0,Anzahl Verträge,1\n", "export_format"),
 ])
 def test_the_reader_of_the_deviation_file_applies_its_rules(tmp_path, body, code):

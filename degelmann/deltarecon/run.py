@@ -10,14 +10,17 @@ Order of the request checks: JSON profile, contract version, schema, stage, rele
 references, manifest and patch artifacts, manifest rules, combination rules, the held kinds
 of ``changes.hold``, parameter inventory, selection.
 
-An exception that an engine call raises while the engine resolves the release, restores
-it, or reads the model points, the parameters, the quantities, or the time basis ends the
-run with the outcome ``error`` and the diagnostic ``state_not_readable``; a
-:class:`~degelmann.deltarecon.documents.Rejection` and a :class:`UsageError` keep their meaning. A
-state without a model point gives ``no_model_point``, an id the schema forbids
-``invalid_model_point_id``. A :class:`ModelPointFailure` of ``project`` still fails the
-model point, and an error of the core still stops the procedure. A session may project the
-selection at once through ``project_many``; its outcomes are checked in writer order as
+An exception that an engine call raises while the engine resolves the release, restores it, reads
+the model points, the parameters, the quantities, or the time basis, or closes it after the
+projection ends the run with the outcome ``error`` and the diagnostic ``state_not_readable``; one
+it raises while it projects the state, or while the outcomes of the projection are read, with the
+diagnostic ``state_not_calculated``. This holds for a ``sys.exit`` too, whatever status it names. A
+:class:`~degelmann.deltarecon.documents.Rejection` and a :class:`UsageError` keep their meaning, and
+Ctrl+C ends the command, whatever handler the engine has set up for it. A state without a model point
+gives ``no_model_point``, an id the schema forbids ``invalid_model_point_id``. A
+:class:`ModelPointFailure` as the outcome of a model point still fails that point, and an error of the
+core, such as another number of outcomes than model points, still stops the procedure. A session may
+project the selection at once through ``project_many``; its outcomes are checked in writer order as
 those of ``project``.
 
 Every response that repeats a stage the engine declares, whatever its outcome, names after ``stage``
@@ -38,21 +41,26 @@ import json
 import math
 import re
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from . import changes as changes_contract
+from . import interruption
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
                         Rejection, artifact_reference, check_artifact, check_schema, check_version,
-                        document_bytes, key_order, new_record_id, parse_document, read_document, schema_errors,
-                        sha256_file, typed_key, validator, write_document, write_new)
+                        document_bytes, is_file, key_order, new_record_id, parse_document, read_bytes,
+                        read_document, schema_errors, typed_key, validator, write_document, write_new)
+from .elements import refuse_span
 from .export import write_export
 # Re-exported: other modules and the tests import these names from here.
 from .protocol import (LIABILITY_CASHFLOW, SCRATCH_PREFIX, DomainReference, Engine, History,  # noqa: F401
-                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError)
+                       ModelPointFailure, Revision, Session, StageDeclaration, UsageError, encodable, error_text)
+
+if TYPE_CHECKING:
+    from .replay import RecordedRun  # that module imports this one
 
 RESPONSE_NAME = "response.json"
 EXPORT_NAME = "results.csv"
@@ -60,6 +68,8 @@ RECORD_NAME = "run-record.json"
 # The contract versions whose run responses have no member ``domain_reference``: a run written under
 # one of them, as the tests write genuine earlier documents, names no domain reference.
 WITHOUT_DOMAIN_REFERENCE = ("1.0", "2.0", "3.0", "3.1")
+# The contract versions of a manifest whose elements name no span of several revisions.
+WITHOUT_SPAN = ("1.0", "2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6")
 
 
 def check_supported_stage(stage: str, stages) -> None:
@@ -129,12 +139,15 @@ def quantity_errors(domain: Sequence[str], names: list[str]) -> str | None:
     return None
 
 
-def load_change_set(request: dict, manifest_path: Path, realisations) -> list[dict]:
+def load_change_set(request: dict, manifest_path: Path, realisations, holdable) -> list[dict]:
     """Check the change set of a request against its manifest. Return the enabled changes.
 
     Order: the manifest as a document, the artifacts of the enabled changes, the
     manifest rules, the combination rules. The caller has checked the manifest artifact.
-    ``realisations`` are the types the engine declares; they are passed on uncut.
+    ``realisations`` are the types the engine declares; they are passed on uncut. The engine
+    does not see the version of the manifest, so an element that names a span in a manifest
+    of an earlier version is refused here, by rule 13. Rule 12 comes first, so the held kinds
+    of the request are judged before that; ``holdable`` are the kinds the engine can hold.
     """
     manifest = read_document(manifest_path, CHANGES_SCHEMA)
     enabled = set(request["changes"]["enabled"])
@@ -148,7 +161,11 @@ def load_change_set(request: dict, manifest_path: Path, realisations) -> list[di
                 rejection.change_ids = [change["id"]]
                 raise
     changes_contract.check_manifest_rules(manifest)
-    return changes_contract.check_combination(manifest, request, frozenset(realisations))
+    selected = changes_contract.check_combination(manifest, request, frozenset(realisations))
+    if manifest["contract_version"] in WITHOUT_SPAN:
+        changes_contract.check_hold(request, selected, holdable)
+        refuse_span(selected)
+    return selected
 
 
 def select(request: dict, available: list[str]) -> list[str]:
@@ -184,11 +201,11 @@ def check_parameters(parameters: list[dict]) -> None:
 
 
 class _EngineError(Exception):
-    """An exception an engine call raised. The run ends with the outcome ``error``."""
+    """An exception an engine call raised. The run ends with the outcome ``error`` and the diagnostic ``code``."""
 
-    def __init__(self, error: Exception):
-        super().__init__(f"{type(error).__name__}: {error}")
-        self.error = error
+    def __init__(self, error: BaseException, code: str):
+        super().__init__(f"{type(error).__name__}: {error_text(error)}")
+        self.error, self.code = error, code
 
 
 class _StateError(Exception):
@@ -199,14 +216,23 @@ class _StateError(Exception):
         self.rejection = Rejection(code, message)
 
 
-def _engine(call, *arguments):
-    """Call the engine. A rejection and a usage error pass; any other exception is an engine error."""
+def _engine(call, *arguments, code: str = "state_not_readable"):
+    """Call the engine. A rejection and a usage error pass, and Ctrl+C, which ends the command; any other exception
+    is an engine error, which ends the run with the diagnostic ``code``, also one that is no ``Exception``, as a
+    ``sys.exit`` raises it, or an extension written in Rust when it panics."""
     try:
         return call(*arguments)
-    except (Rejection, UsageError):
+    except (Rejection, UsageError, KeyboardInterrupt):
         raise
-    except Exception as error:
-        raise _EngineError(error) from error
+    except BaseException as error:
+        raise _EngineError(error, code) from error
+
+
+def check_release(engine: Engine, stage: str, release: dict, repositories: Path) -> None:
+    """Have the engine check a release that a run is about to restore. A rejection, a usage error and Ctrl+C pass; any
+    other exception is left to the run, which records it as its outcome."""
+    with suppress(_EngineError):
+        _engine(engine.resolve, stage, release, repositories)
 
 
 @contextmanager
@@ -214,7 +240,8 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
             repositories: Path, hold: frozenset[str] = frozenset()):
     """``engine.open`` with every exception of entering or leaving it as an engine error.
 
-    An exception of the body wins over one that leaving raises while the body unwinds.
+    An exception of the body wins over one that leaving raises while the body unwinds, but not over an
+    interruption: Ctrl+C ends the command also while a state is closed after an error.
     """
     context = _engine(engine.open, stage, release, enabled, manifest_dir, repositories, hold)
     session = _engine(context.__enter__)
@@ -223,6 +250,8 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
     except BaseException as inside:
         try:
             context.__exit__(type(inside), inside, inside.__traceback__)
+        except KeyboardInterrupt:
+            raise
         except BaseException:  # noqa: BLE001  (the exception of the body is raised below)
             pass
         raise
@@ -230,21 +259,35 @@ def _opened(engine: Engine, stage: str, release: dict, enabled: list[dict], mani
         _engine(context.__exit__, None, None, None)
 
 
+def _without_the_folder(text: str, folder: str, placeholder: str, rest: str) -> str:
+    """``text`` with ``placeholder`` in the place of ``folder`` and of what the pattern ``rest`` matches after it: first
+    as the system writes the folder, then with any separators, as a file error on Windows doubles every backslash."""
+    folder = encodable(folder)  # as the text of an error writes it
+    any_separators = r"[/\\]+".join(re.escape(part) for part in re.split(r"[/\\]+", folder))
+    for pattern in (re.escape(folder), any_separators):
+        text = re.sub(pattern + rest, placeholder, text)
+    return text
+
+
 def error_message(error: BaseException, repositories: Path) -> str:
     """``<kind>: <last line>`` of an exception, with the scratch and repositories folders as placeholders.
 
-    The message names no folder of one machine, so a repeated run writes the same text.
-    Only absolute forms of the two folders are replaced.
+    So a repeated run that ends with the same error writes the same text, also with other folders. Only the absolute
+    path of the two folders is replaced, as given and with every link in it resolved; any other path stands as the
+    error words it, also that of one of the two whose name the error writes with escapes of its own, such as ``\\xa0``.
+    A text does not tell where a path begins, so the folder is also replaced within a longer one that holds its whole
+    path.
     """
-    lines = str(error).strip().splitlines()
+    lines = error_text(error).strip().splitlines()
     text = type(error).__name__ + (f": {lines[-1].strip()}" if lines else "")
     temporary = {tempfile.gettempdir(), str(Path(tempfile.gettempdir()).resolve())}
     for folder in sorted(temporary, key=len, reverse=True):
-        scratch = re.escape(folder.rstrip("/\\")) + r"[/\\]" + re.escape(SCRATCH_PREFIX) + r"[^/\\\s'\"]*"
-        text = re.sub(scratch, "<scratch>", text)
+        text = _without_the_folder(text, str(Path(folder) / SCRATCH_PREFIX), "<scratch>", r"[^/\\\s'\"]*")
     places = {str(Path(repositories).resolve()), str(Path(repositories).absolute())}
     for folder in sorted(places, key=len, reverse=True):
-        text = text.replace(folder.rstrip("/\\"), "<repositories>")
+        if folder.strip("/"):  # the root of the system has no name
+            # Not the beginning of another name, such as ``repos-old`` or ``repos.bak`` beside ``repos``.
+            text = _without_the_folder(text, folder.rstrip("/\\"), "<repositories>", r"(?!-*\w|\.\w)")
     return text
 
 
@@ -286,8 +329,12 @@ def read_inventory(session: Session) -> list[dict]:
     return sorted(ordered, key=lambda parameter: parameter["name"])
 
 
-def _one_outcome_per_point(outcomes: list, model_point_ids: list[str]) -> list:
-    """``outcomes`` when the engine returns one per model point, else an engine error."""
+def _projected(call, model_point_ids: list[str], *arguments) -> list:
+    """The outcomes of ``call``, one per model point. An exception it raises, also while its outcomes are read
+    one by one, ends the run with ``state_not_calculated``; another number of outcomes is an error of the core.
+    Nothing is projected once the user has interrupted the command."""
+    interruption.check()
+    outcomes = _engine(lambda: list(call(model_point_ids, *arguments)), code="state_not_calculated")
     if len(outcomes) != len(model_point_ids):
         raise RuntimeError(f"the engine returns {len(outcomes)} outcomes for {len(model_point_ids)} "
                            "model points")
@@ -299,16 +346,17 @@ def project_selection(session: Session, model_point_ids: list[str]) -> list:
 
     Through ``session.project_many`` when the session offers it, else ``project`` per id.
     """
-    many = getattr(session, "project_many", None)
-    if many is not None:
-        return _one_outcome_per_point(list(many(model_point_ids)), model_point_ids)
-    outcomes = []
-    for model_point_id in model_point_ids:
-        try:
-            outcomes.append(session.project(model_point_id))
-        except ModelPointFailure as failure:
-            outcomes.append(failure)
-    return outcomes
+    def one_by_one(model_point_ids: list[str]) -> list:
+        outcomes = []
+        for model_point_id in model_point_ids:
+            interruption.check()  # the engine may have taken Ctrl+C for a failure of the point before
+            try:
+                outcomes.append(session.project(model_point_id))
+            except ModelPointFailure as failure:
+                outcomes.append(failure)
+        return outcomes
+
+    return _projected(getattr(session, "project_many", None) or one_by_one, model_point_ids)
 
 
 def target_names(target: dict, names: list[str]) -> list[str]:
@@ -320,8 +368,7 @@ def project_target(session: Session, model_point_ids: list[str], target: dict, n
     """The outcome of each id, in the given order, through ``session.project_target``."""
     periods = target.get("periods")
     window = None if periods is None else (periods["first"], periods["last"])
-    return _one_outcome_per_point(list(session.project_target(model_point_ids, target_names(target, names), window)),
-                                  model_point_ids)
+    return _projected(session.project_target, model_point_ids, target_names(target, names), window)
 
 
 def calculate(session: Session, domain: Sequence[str], selected: list[str], available: list[str],
@@ -369,7 +416,7 @@ def calculate(session: Session, domain: Sequence[str], selected: list[str], avai
                         raise ModelPointFailure(f"The value of {name} in period {period} is not finite.")
         except ModelPointFailure as failure:
             failures.append({"model_point_id": model_point_id,
-                             "message": str(failure) or "The model point could not be calculated."})
+                             "message": error_text(failure) or "The model point could not be calculated."})
             continue
         rows.extend((model_point_id, period, values) for period, values in periods)
         ranges.append({"model_point_id": model_point_id, "first_period": first,
@@ -440,9 +487,32 @@ def run_request_document(stage: str, run_id: str, release: dict, changes: dict, 
     return request
 
 
+def _recorded_input_revision(engine: Engine, recorded: RecordedRun, stage: str, enable: Sequence[str],
+                             manifest: Path | None) -> str:
+    """The input revision of the recorded run ``recorded`` for a request of ``stage``.
+
+    Refuses a recorded run with enabled changes or of another stage, and an enabled change of the type
+    ``revision``, whose run would not take its input data from ``recorded``.
+    """
+    if recorded.request["changes"]["enabled"]:  # its release does not say which input data the run used
+        raise UsageError("the recorded run has enabled changes; a request takes the input data of a run without "
+                         "enabled changes")
+    if recorded.record["stage"] != stage:
+        raise Rejection("stage_mismatch", f"The request is of the stage {stage}, the recorded run of the stage "
+                        f"{recorded.record['stage']}.")
+    if enable and manifest is not None:
+        revisions = [change["id"] for change in read_document(manifest, CHANGES_SCHEMA)["changes"]
+                     if change["id"] in enable and change["realisation"]["type"] == changes_contract.REVISION]
+        if revisions:
+            raise UsageError(f"the enabled change {revisions[-1]} is of the type revision: the run would take its "
+                             "input data from that revision, not from the recorded run; name the revision with "
+                             "--revision instead of enabling it")
+    return engine.input_revision(recorded.record["releases"][0])
+
+
 def write_request(engine: Engine, output: Path, *, stage: str | None, label: str, revision: str,
                   options: Mapping[str, str], run_id: str, subset: Sequence[str], enable: Sequence[str],
-                  manifest: Path | None, repositories: Path) -> Path:
+                  manifest: Path | None, repositories: Path, recorded: RecordedRun | None = None) -> Path:
     """Write the run request of the release the engine describes for ``revision`` to the new file
     ``output`` and return its path.
 
@@ -450,12 +520,17 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
     if a run would accept it: the release identity :meth:`Engine.describe` gives is checked through
     :meth:`Engine.resolve` before anything is written. ``subset`` names the model points of a
     subset run, none a full run; ``enable`` the ids of the enabled changes of ``manifest``.
+    ``recorded`` is a succeeded run :func:`degelmann.deltarecon.replay.read_recorded_run` has read:
+    the release takes the input data from it, and every other reference from ``revision`` as without it.
 
     Raises :class:`UsageError` when ``output`` exists, ``manifest`` is no file in the folder of the
-    request or below it, no stage is named and the engine declares several, or the engine does not
-    take an option; :class:`Rejection` with ``unsupported_stage`` for a stage the engine does not
-    declare and with ``unknown_reference`` when the revision or the release cannot be resolved.
-    Nothing is written then.
+    request or below it or cannot be read, no stage is named and the engine declares several, the
+    engine does not take an option, or ``recorded`` has enabled changes or stands beside an enabled
+    change of the type ``revision``, whose run takes its input data from the last such revision;
+    :class:`Rejection` with ``unsupported_stage`` for a stage the engine does not declare, with
+    ``stage_mismatch`` when ``recorded`` is of another stage, with the diagnostic of its fault for a
+    ``manifest`` that is read beside ``recorded`` and ``enable``, and with ``unknown_reference`` when
+    the revision or the release cannot be resolved. Nothing is written then.
     """
     output = Path(output).resolve()
     if output.exists():
@@ -463,13 +538,14 @@ def write_request(engine: Engine, output: Path, *, stage: str | None, label: str
     changes = {"enabled": list(enable)}
     if manifest is not None:
         manifest = Path(manifest).resolve()
-        if not manifest.is_file() or output.parent not in manifest.parents:
+        if not is_file(manifest) or output.parent not in manifest.parents:
             raise UsageError("the manifest must be a file in the folder of the request or below it")
-        changes["manifest"] = {"path": manifest.relative_to(output.parent).as_posix(),
-                               "sha256": sha256_file(manifest)}
+        changes["manifest"] = artifact_reference(output.parent, manifest)
     stage = request_stage(stage, engine.stages)
-    # Called directly: a usage error and a rejection of the engine keep their meaning.
-    described = engine.describe(stage, label, revision, options, repositories)
+    # The engine is called directly: a usage error and a rejection of it keep their meaning. Without a recorded run
+    # it is asked for no input revision, so an engine whose describe takes none still serves.
+    given = () if recorded is None else (_recorded_input_revision(engine, recorded, stage, enable, manifest),)
+    described = engine.describe(stage, label, revision, options, repositories, *given)
     release = {"label": label, "references": described["references"]}
     engine.resolve(stage, release, repositories)
     chosen = {"mode": "subset", "model_point_ids": list(subset)} if subset else {"mode": "full"}
@@ -502,7 +578,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
     request_path = Path(request_path).resolve()
     repositories = engine.repositories_folder(repositories)
     folder = request_path.parent
-    if not request_path.is_file():
+    if not is_file(request_path):
         raise UsageError(f"no request at {request_path}")
     response_path, export_path, record_path = (
         folder / RESPONSE_NAME, folder / EXPORT_NAME, folder / RECORD_NAME)
@@ -514,7 +590,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
     # no release identity to record, so only the rejected response is written.
     request = None
     try:
-        request = parse_document(request_path.read_bytes())
+        request = parse_document(read_bytes(request_path))
         check_version(request)
         check_schema(request, RUN_REQUEST)
         check_target_periods(request.get("target"))
@@ -535,7 +611,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         enabled = []
         if request["changes"]["enabled"]:  # the empty set is always valid and needs no manifest
             manifest_path = check_artifact(folder, request["changes"]["manifest"])
-            enabled = load_change_set(request, manifest_path, engine.realisations)
+            enabled = load_change_set(request, manifest_path, engine.realisations, engine.holdable)
         hold = changes_contract.check_hold(request, enabled, engine.holdable)
         manifest_dir = manifest_path.parent if enabled else None
         with _opened(engine, request["stage"], request["release"], enabled, manifest_dir, repositories,
@@ -548,7 +624,8 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
             selected = select(request, available)
             if target is not None:
                 check_target(session, target)
-            # The request is accepted. From here the outcome is succeeded, failed, or error.
+            # The request has passed every check. From here the outcome is succeeded, failed, or error, unless the
+            # engine rejects it after all.
             if not selected:
                 raise _StateError("no_model_point", "The release state holds no model point.")
             _check_model_point_ids(selected)
@@ -562,7 +639,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         response, parameters = rejected_response(request, rejection, engine.stages), []
     except _EngineError as error:
         response = {**head, "outcome": "error", **carried, "diagnostics": [Rejection(
-            "state_not_readable", error_message(error.error, repositories)).diagnostic()]}
+            error.code, error_message(error.error, repositories)).diagnostic()]}
     except _StateError as error:
         response = {**head, "outcome": "error", **carried, "diagnostics": [error.rejection.diagnostic()]}
     else:
@@ -583,7 +660,7 @@ def run_request(request_path: Path, engine: Engine, repositories: Path | str | N
         # artifact check now, so that a replay can repeat the run; otherwise it is left out.
         try:
             manifest_path = check_artifact(folder, request["changes"]["manifest"])
-        except Rejection:
+        except (Rejection, UsageError):
             pass
     inputs = [{"role": "request", "artifact": artifact_reference(folder, request_path)}]
     if manifest_path is not None:

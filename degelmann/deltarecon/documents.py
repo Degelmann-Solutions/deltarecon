@@ -4,10 +4,10 @@ Reading follows the order of ``contracts/v3/README.md``: the JSON profile, the c
 version, and then the schema. Every broken rule raises a :class:`Rejection` that carries
 the diagnostic of the contract.
 
-The tool writes contract version 3.6 and reads 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, and 3.6. A document
+The tool writes contract version 3.7 and reads 1.0, 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, and 3.7. A document
 is checked against the schemas of its own version: a 1.0 document against ``contracts/v1/schemas``,
-a 2.0 document against ``contracts/v2/schemas``, a 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6 document against
-``contracts/v3/schemas``, which accept the seven minor versions of 3.
+a 2.0 document against ``contracts/v2/schemas``, a 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, or 3.7 document against
+``contracts/v3/schemas``, which accept the eight minor versions of 3.
 
 The pack is read from ``contracts/`` at the root of a checkout. A wheel carries a copy of it,
 made at build time, as ``degelmann/deltarecon/contracts`` beside this module; an installed
@@ -15,19 +15,25 @@ package reads that copy.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import shutil
 import uuid
+from contextlib import contextmanager
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePath
+from stat import S_ISREG
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
+from jsonschema.protocols import Validator
+from jsonschema.validators import extend
 from referencing import Registry, Resource
 
-from .protocol import Rejection  # re-exported: the core and the tests import it from here
+from . import interruption
+from .protocol import Rejection, UsageError  # Rejection re-exported: the core and the tests import it from here
 
-CONTRACT_VERSION = "3.6"
+CONTRACT_VERSION = "3.7"
 PACKAGED_CONTRACTS = Path(__file__).resolve().parent / "contracts"
 CONTRACTS = PACKAGED_CONTRACTS if PACKAGED_CONTRACTS.is_dir() else Path(__file__).resolve().parents[2] / "contracts"
 # The versions a reader accepts, each with the schemas of its pack.
@@ -35,7 +41,7 @@ SCHEMA_FOLDERS = {"1.0": CONTRACTS / "v1" / "schemas", "2.0": CONTRACTS / "v2" /
                   "3.0": CONTRACTS / "v3" / "schemas", "3.1": CONTRACTS / "v3" / "schemas",
                   "3.2": CONTRACTS / "v3" / "schemas", "3.3": CONTRACTS / "v3" / "schemas",
                   "3.4": CONTRACTS / "v3" / "schemas", "3.5": CONTRACTS / "v3" / "schemas",
-                  "3.6": CONTRACTS / "v3" / "schemas"}
+                  "3.6": CONTRACTS / "v3" / "schemas", "3.7": CONTRACTS / "v3" / "schemas"}
 SCHEMA_NAMES = ["common", "run", "changes", "compare", "localise", "run-record"]
 
 RUN_SCHEMA = "run.schema.json"
@@ -131,11 +137,43 @@ def load_schemas(version: str | None = None) -> dict[str, dict]:
 @lru_cache(maxsize=None)
 def _schemas(version: str) -> dict[str, dict]:
     folder = SCHEMA_FOLDERS[version]
-    return {f"{name}.schema.json": json.loads((folder / f"{name}.schema.json").read_text("utf-8"))
+    return {f"{name}.schema.json": json.loads(read_bytes(folder / f"{name}.schema.json"))
             for name in SCHEMA_NAMES}
 
 
-def validator(schema: str, version: str | None = None) -> Draft202012Validator:
+def _json_key(value) -> tuple:
+    """A key of a JSON value: two values have the same key exactly when JSON Schema counts them as equal. Numbers are
+    equal by their value, so ``3`` equals ``3.0``; the order of the members of an object does not count; values of two
+    JSON types are never equal, so ``true`` is not ``1``. No recursion builds the key, because a value may be nested
+    more deeply than Python recurses."""
+    key, rest = [], [value]
+    while rest:
+        part = rest.pop()
+        if isinstance(part, dict):
+            key += (dict, len(part))
+            for name in sorted(part):
+                rest += (part[name], name)
+        elif isinstance(part, list):
+            key += (list, len(part))
+            rest += part
+        elif isinstance(part, bool):
+            key += (bool, part)
+        else:
+            key.append(part)
+    return tuple(key)
+
+
+def _unique_items(validator, unique, instance, schema):
+    """The keyword ``uniqueItems`` with the error of ``jsonschema``, whose own check compares objects in pairs: with ten
+    thousand entries of ``left_out`` that takes most of a minute, with a hundred thousand more than an hour."""
+    if unique and validator.is_type(instance, "array") and len({_json_key(e) for e in instance}) < len(instance):
+        yield ValidationError(f"{instance!r} has non-unique elements")
+
+
+_SchemaValidator = extend(Draft202012Validator, {"uniqueItems": _unique_items})
+
+
+def validator(schema: str, version: str | None = None) -> Validator:
     """A validator for a schema file, or for one definition ``<file>#/$defs/<name>``, of one
     contract version; by default the version the tool writes. The schema ids are bare file
     names, so each version has a registry of its own."""
@@ -143,13 +181,13 @@ def validator(schema: str, version: str | None = None) -> Draft202012Validator:
 
 
 @lru_cache(maxsize=None)
-def _validator(schema: str, version: str) -> Draft202012Validator:
+def _validator(schema: str, version: str) -> Validator:
     schemas = _schemas(version)
     registry = Registry().with_resources(
         (name, Resource.from_contents(content)) for name, content in schemas.items())
     if "#" in schema:
-        return Draft202012Validator({"$ref": schema}, registry=registry)
-    return Draft202012Validator(schemas[schema], registry=registry)
+        return _SchemaValidator({"$ref": schema}, registry=registry)
+    return _SchemaValidator(schemas[schema], registry=registry)
 
 
 def schema_errors(document, schema: str) -> list[str]:
@@ -168,9 +206,48 @@ def check_schema(document: dict, schema: str, document_type: str | None = None) 
         raise Rejection("schema_violation", f"The document violates its schema at {errors[0]}")
 
 
+@contextmanager
+def _reading(path: Path):
+    """Around the reading of the file ``path``: a file that cannot be read, for example without read permission, is
+    a usage error that names it and the reason."""
+    try:
+        yield
+    except OSError as error:
+        raise UsageError(f"the file {path} cannot be read: {error.strerror}") from None
+
+
+def read_bytes(path: Path) -> bytes:
+    """The bytes of a file; one that cannot be read is a :class:`UsageError`."""
+    with _reading(path):
+        return path.read_bytes()
+
+
+def _no_file(error: OSError) -> bool:
+    """Whether ``error`` says that there is no file of this name, or that there can be none."""
+    if error.errno == errno.EINVAL:
+        # Windows gives this number to every error it has no other for. Only two of those say so: 123, a name that
+        # is not allowed, and 1921, a name that cannot be resolved, as of a link to itself.
+        return getattr(error, "winerror", None) in (None, 123, 1921)
+    return error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
+
+
+def is_file(path: Path) -> bool:
+    """Whether ``path`` is a file. ``Path.is_file`` says no as well when the system cannot tell, as in a folder
+    without permission; here that file cannot be read, a :class:`UsageError`."""
+    with _reading(path):
+        try:
+            return S_ISREG(path.stat().st_mode)
+        except ValueError:  # a name with a null character
+            return False
+        except OSError as error:
+            if _no_file(error):
+                return False
+            raise
+
+
 def read_document(path: Path, schema: str, document_type: str | None = None) -> dict:
     """Read a stored document: JSON profile, contract version, schema."""
-    document = parse_document(path.read_bytes())
+    document = parse_document(read_bytes(path))
     check_version(document)
     check_schema(document, schema, document_type)
     return document
@@ -184,8 +261,9 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    """The SHA-256 of a file, read in blocks, so a large archive needs no more memory than a small one."""
-    with path.open("rb") as stream:
+    """The SHA-256 of a file, read in blocks, so a large archive needs no more memory than a small one. A file that
+    cannot be read is a :class:`UsageError`."""
+    with _reading(path), path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
@@ -194,10 +272,30 @@ def artifact_reference(base: Path, path: Path) -> dict:
     return {"path": path.relative_to(base).as_posix(), "sha256": sha256_file(path)}
 
 
+def artifact_path(base: Path, reference: dict) -> Path:
+    """The path an artifact reference names, relative to ``base``, the folder of its document. No other place joins
+    the path of a reference to a folder. A path that names a drive by the path rules of the system, as ``D:x.json``
+    does on Windows, names no file of the folder, also when the folder lies on that drive: it is rejected as a file
+    that does not exist, before any file is asked for. Elsewhere ``D:x.json`` is the name of a file."""
+    if PurePath(reference["path"]).drive:
+        raise Rejection("artifact_missing", f"The path {reference['path']} names a drive and no file of the folder.")
+    return base / reference["path"]
+
+
+def artifact_file(base: Path, reference: dict) -> Path | None:
+    """The file an artifact reference names, ``None`` when there is none, as for a path that names a drive: for a
+    place that refuses a missing file with a code of its own."""
+    try:
+        path = artifact_path(base, reference)
+    except Rejection:
+        return None
+    return path if is_file(path) else None
+
+
 def check_artifact(base: Path, reference: dict) -> Path:
     """The file an artifact reference names, once it exists and has the stated hash."""
-    path = base / reference["path"]
-    if not path.is_file():
+    path = artifact_path(base, reference)
+    if not is_file(path):
         raise Rejection("artifact_missing", f"The file {reference['path']} does not exist.")
     if sha256_file(path) != reference["sha256"]:
         raise Rejection("artifact_hash_mismatch",
@@ -262,7 +360,9 @@ def document_bytes(document: dict) -> bytes:
 
 
 def write_new(path: Path, data: bytes) -> None:
-    """Write a file that must not exist yet. An existing file is never overwritten."""
+    """Write a file that must not exist yet. An existing file is never overwritten, and none is written once the
+    user has interrupted the command."""
+    interruption.check()
     with open(path, "xb") as handle:
         handle.write(data)
 

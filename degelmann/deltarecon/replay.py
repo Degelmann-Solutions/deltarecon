@@ -6,9 +6,9 @@ record, and compares the recorded run, as the left side, with the repeated run, 
 right side, through the compare procedure of ``contracts/v3/compare.md``. Without a
 tolerance profile the comparison is exact.
 
-- The replay repeats runs recorded under contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6. A run record
-  written under 1.0 is read by ``regression``, ``derive``, ``walk``, and ``search``, but it is not
-  replayed: the replay rejects it with ``unsupported_version`` (``contracts/v3/README.md``,
+- The replay repeats runs recorded under contract version 2.0, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, or 3.7. A run
+  record written under 1.0 is read by ``request``, ``regression``, ``derive``, ``walk``, and ``search``, but it
+  is not replayed: the replay rejects it with ``unsupported_version`` (``contracts/v3/README.md``,
   "Version compatibility").
 
 - The replay writes ``replay-compare.request.json``, ``replay-compare.result.json``, and,
@@ -23,8 +23,8 @@ tolerance profile the comparison is exact.
 - A recorded run with the outcome ``error`` has no export. It is repeated, nothing is
   compared, and it is ``reproduced_exactly`` when the new response is byte for byte the
   recorded one, else ``not_reproduced``; for a run recorded under 2.0, 3.0, or 3.1 apart from
-  ``contract_version`` and ``domain_reference``, under 3.2, 3.3, 3.4, or 3.5 apart from ``contract_version``.
-  The replay record lists the new response only.
+  ``contract_version`` and ``domain_reference``, under 3.2, 3.3, 3.4, 3.5, or 3.6 apart from
+  ``contract_version``. The replay record lists the new response only.
 - A record whose response names another domain reference than the engine declares for its
   stage is refused with ``domain_reference_mismatch``, and one of a stage other than
   ``liability_cashflow`` whose response names none with ``unsupported_stage``.
@@ -42,14 +42,15 @@ from . import changes as changes_contract
 from .compare import (COMPARE_REQUEST, CompareResult, compare, compare_request_document, domain_reference,
                       no_deviation, read_tolerance)
 from .documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                        Rejection, artifact_reference, check_artifact, copy_files, document_bytes,
-                        parse_document, read_document, same_release, write_document)
+                        Rejection, artifact_path, artifact_reference, check_artifact, copy_files, document_bytes,
+                        is_file, parse_document, read_document, same_release, write_document)
 from .export import check_export
 from .protocol import Engine, StageDeclaration, UsageError
-from .run import RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_supported_stage, run_record, run_request
+from .run import (RECORD_NAME, WITHOUT_DOMAIN_REFERENCE, check_release, check_supported_stage, run_record,
+                  run_request)
 
 # The contract versions of the run records a replay repeats; a 1.0 record is not replayed.
-REPLAY_VERSIONS = ("2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6")
+REPLAY_VERSIONS = ("2.0", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7")
 REPLAY_FOLDER = "replay"
 REPLAY_RECORD_NAME = "replay-record.json"
 REPLAY_COMPARE_REQUEST_NAME = "replay-compare.request.json"
@@ -180,13 +181,14 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
     """Read the record of a succeeded run and check it and the recorded result.
 
     ``stages`` are the stages the engine supports. A record of another procedure than a
-    run, or of a run that has not succeeded, is a usage error; a broken rule a rejection.
+    run, or of a run that has not succeeded, and a file that cannot be read are usage errors;
+    a broken rule is a rejection.
     ``allow_error`` also takes the record of a run with the outcome ``error``; only the
     replay sets it.
     """
     record_path = Path(record_path).resolve()
     folder = record_path.parent
-    if not record_path.is_file():
+    if not is_file(record_path):
         raise UsageError(f"no run record at {record_path}")
     record = read_document(record_path, RECORD_SCHEMA)
     stage = record["stage"]
@@ -197,7 +199,7 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
         raise UsageError(f"only the record of {taken} can be used, not one of the "
                          f"procedure {record['procedure']['type']} with the outcome {record['outcome']}")
 
-    # Rule 15: every artifact of the record exists and has the stated hash.
+    # Rule 15: every artifact of the record exists and has the stated hash. Every file read below is one of them.
     for entry in record["inputs"] + record["outputs"]:
         check_artifact(folder, entry["artifact"])
     request_ref = listed_artifact(record["inputs"], "request")
@@ -208,9 +210,9 @@ def read_recorded_run(record_path: Path, stages, allow_error: bool = False) -> R
         raise UsageError("the request and the response of the run must sit beside its record")
 
     # Rule 16: the record and the documents it lists name one stage.
-    request = read_document(folder / request_ref["path"], RUN_REQUEST)
-    response = read_document(folder / response_ref["path"], RUN_SCHEMA, "run_response")
-    manifest = read_document(folder / manifest_ref["path"], CHANGES_SCHEMA) if manifest_ref else None
+    request = read_document(artifact_path(folder, request_ref), RUN_REQUEST)
+    response = read_document(artifact_path(folder, response_ref), RUN_SCHEMA, "run_response")
+    manifest = read_document(artifact_path(folder, manifest_ref), CHANGES_SCHEMA) if manifest_ref else None
     for document in (request, response, manifest):
         if document is not None and document.get("stage") != stage:
             raise Rejection("stage_mismatch", "The record and a document it lists name different stages.")
@@ -267,7 +269,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     record_path = Path(record_path).resolve()
     repositories = engine.repositories_folder(repositories)
     folder = record_path.parent
-    if not record_path.is_file():
+    if not is_file(record_path):
         raise UsageError(f"no run record at {record_path}")
     replay_dir, replay_record_path = folder / REPLAY_FOLDER, folder / REPLAY_RECORD_NAME
     compare_request_path = folder / REPLAY_COMPARE_REQUEST_NAME
@@ -277,7 +279,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     for target in targets:
         if target.exists():
             raise UsageError(f"{target} exists already; a replay overwrites no file")
-    if tolerance is not None and not Path(tolerance).is_file():
+    if tolerance is not None and not is_file(Path(tolerance)):
         raise UsageError(f"no tolerance file at {tolerance}")
 
     recorded = read_recorded_run(record_path, engine.stages, allow_error=True)
@@ -292,18 +294,11 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     profile = None if failed_before else read_tolerance(tolerance, recorded.response["quantities"])
 
     # What the repeated run needs is checked before anything is written. A rejection
-    # refuses the replay. For a run that ended with an error, any other exception of the
-    # engine is left to the repeated run, which records it as its outcome.
-    try:
-        engine.resolve(request["stage"], request["release"], repositories)
-    except (Rejection, UsageError):
-        raise
-    except Exception:
-        if not failed_before:
-            raise
+    # refuses the replay.
+    check_release(engine, request["stage"], request["release"], repositories)
     copies = [request_ref["path"]]
     if request["changes"]["enabled"]:
-        manifest_path = folder / manifest_ref["path"]
+        manifest_path = artifact_path(folder, manifest_ref)
         copies.append(manifest_ref["path"])
         enabled = set(request["changes"]["enabled"])
         for change in manifest["changes"]:
@@ -317,7 +312,7 @@ def replay(record_path: Path, engine: Engine, repositories: Path | str | None = 
     replay_dir.mkdir()
     try:
         copy_files(folder, replay_dir, copies)
-        result = run_request(replay_dir / request_ref["path"], engine, repositories)
+        result = run_request(artifact_path(replay_dir, request_ref), engine, repositories)
         if failed_before:
             return _replay_of_an_error(recorded, result, replay_record_path)
 
@@ -363,11 +358,11 @@ def _replay_of_an_error(recorded: RecordedRun, result, replay_record_path: Path)
     3.0, or 3.1 the two may differ in ``contract_version`` and ``domain_reference`` only: the member
     ``domain_reference`` is removed from the repeated response and the recorded version is set in it,
     its members in their order, before the bytes are compared. For a run recorded under 3.2, 3.3, 3.4,
-    or 3.5 they may differ in ``contract_version`` only.
+    3.5, or 3.6 they may differ in ``contract_version`` only.
     """
     folder = recorded.folder
     repeated = result.response_path.read_bytes()
-    stored = (folder / recorded.response_ref["path"]).read_bytes()
+    stored = artifact_path(folder, recorded.response_ref).read_bytes()
     version = recorded.response["contract_version"]
     if version != CONTRACT_VERSION:
         document = parse_document(repeated)

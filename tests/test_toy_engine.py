@@ -76,12 +76,13 @@ def toy(monkeypatch):
     assert folder_hashes(TOY / "history") == before
 
 
-def expected_rows(revision: str, stage: str) -> list[list[str]]:
-    """The export rows the formulas of DOMAIN.md give for the files of ``revision``, as text."""
+def expected_rows(revision: str, stage: str, points_of: str | None = None) -> list[list[str]]:
+    """The export rows the formulas of DOMAIN.md give for the files of ``revision``, as text; the model points are
+    those of the revision ``points_of`` when it is given."""
     history = TOY / "history" / revision
     q = float((history / "parameters.csv").read_text("utf-8").splitlines()[1].split(",")[1])
     f = {"plain": 1.0, "loaded": 1.05}[json.loads((history / "rules.json").read_text("utf-8"))["claims"]]
-    with open(history / "points.csv", newline="", encoding="utf-8") as stream:
+    with open(TOY / "history" / (points_of or revision) / "points.csv", newline="", encoding="utf-8") as stream:
         points = sorted(csv.DictReader(stream), key=lambda point: point["id"])
     rows = []
     for point in points:
@@ -190,6 +191,31 @@ def recorded_ends(folder: Path, stage: str) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize("stage", list(TARGETS))
+def test_a_request_takes_the_input_data_of_a_recorded_run_and_all_else_from_its_revision(toy, tmp_path, stage):
+    """The request for r5 on the input data of the run of r1 is the one without ``--input-data-from`` but for the
+    reference ``input_data``. Its run computes the three points of r1, not the four of r5, with the rate and the rule
+    of r5. The record of that run serves in turn, with the input data it was run on, which is not that of its state."""
+    recorded, _ = recorded_ends(tmp_path, stage)
+    output = tmp_path / "mixed" / "request.json"
+    assert main(["request", "--revision", "r5", "--stage", stage, "--label", "r5", "--run-id", "run-r5",
+                 "--input-data-from", str(recorded), "--output", str(output), *ENGINE]) == 0
+    expected = stored(tmp_path / "r5" / "request.json")
+    assert expected["release"]["references"][2] == {"kind": "input_data", "value": "toy:r5"}
+    expected["release"]["references"][2] = {"kind": "input_data", "value": "toy:r1"}
+    assert stored(output) == expected
+    assert main(["run", str(output), *ENGINE]) == 0
+    rows = expected_rows("r5", stage, points_of="r1")
+    assert export_rows(output.parent / "results.csv") == rows
+    assert {row[0] for row in rows} == {"TOY-001", "TOY-002", "TOY-003"}
+    assert rows not in (expected_rows("r1", stage), expected_rows("r5", stage))
+    again = tmp_path / "again" / "request.json"
+    assert main(["request", "--revision", "r4", "--stage", stage, "--label", "r4", "--run-id", "run-r4",
+                 "--input-data-from", str(output.parent / "run-record.json"), "--output", str(again), *ENGINE]) == 0
+    assert [reference["value"] for reference in stored(again)["release"]["references"]] == [
+        "toy:r4", "toy:r4", "toy:r1", "toy-engine 1"]
+
+
+@pytest.mark.parametrize("stage", list(TARGETS))
 def test_derive_walk_and_search_name_the_history_source_toy_folders(toy, tmp_path, stage):
     """Contract 3.3: the toy history is of the source ``toy_folders``, whose main line is the order of
     ``history/log.json``; the derived manifest, the manifests of the walk folder, and the manifest of the
@@ -208,7 +234,7 @@ def test_derive_walk_and_search_name_the_history_source_toy_folders(toy, tmp_pat
     line = [entry["id"] for entry in json.loads((TOY / "history" / "log.json").read_text("utf-8"))]
     for path in manifests:
         manifest = stored(path)
-        assert manifest["contract_version"] == "3.6", path
+        assert manifest["contract_version"] == "3.7", path
         assert manifest["history"]["source"] == "toy_folders", path
         assert {change["realisation"]["source"] for change in manifest["changes"]} == {"toy_folders"}, path
         assert [change["id"] for change in manifest["changes"]] == line[line.index("r1") + 1:line.index("r5") + 1]
@@ -312,7 +338,7 @@ def test_a_revision_of_another_history_source_is_rejected_and_nothing_runs(toy, 
     folder.mkdir()
     ids = ["r2", "r3"]
     manifest = {
-        "document": "change_manifest", "contract_version": "3.6", "stage": "toy_premium",
+        "document": "change_manifest", "contract_version": "3.7", "stage": "toy_premium",
         "manifest_id": "history-r1-r3", "base_release": "r1",
         "history": {"source": "git", "from": "r1", "to": "r3",
                     "determines": ["code_state", "input_data", "parameter_set"], "remainder": []},

@@ -20,33 +20,45 @@ row is left out, pinned as the commit before wrote them; how the CSV file writes
 decimal comparison and the order of the attributes that differ between the sides, and a column whose kind
 differs, which is two attributes under contract 3.5; the least text of one decimal value as a range end and
 a detail value; the state of an enabled revision with a held kind through ``model-points``; the elements of
-a revision in the reference model; the rejection of ``model-points``; an attribute two tables share; and
-that the examples of the pack, the element manifest included, are what the tool writes.
+a revision in the reference model; the rejection and the usage errors of ``model-points``; an attribute two tables
+share; and that the examples of the pack, the element manifest included, are what the tool writes.
+
+For the rules that contract 3.7 settles: a number that an engine gives in the reader grammar instead of its text in
+the source; a second column with the values of a key, which a breakdown names and sums by, while the key column is
+refused, also with its table; a carriage return in a value and a column name that holds a dot, with the bytes that the
+commit before wrote; the line that names the second reading of such a name, which the older side alone gives; the
+calendar and the years of a date; every number that the reader grammar admits by its decimal value, whatever the size
+of its exponent; and the rows of points outside the run, which give a breakdown no value.
 """
 from __future__ import annotations
 
 import csv
 import dataclasses
 import io
+import itertools
 import json
+import random
 import shutil
 import tempfile
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pytest
 
 from degelmann.deltarecon import changes as changes_contract
-from degelmann.deltarecon.attributes import (BREAKDOWN_RESULT, MODEL_POINT_TABLES, breakdown, model_points, render,
-                                             table_bytes)
+from degelmann.deltarecon.attributes import (BREAKDOWN_RESULT, MODEL_POINT_TABLES, _key, breakdown, model_points,
+                                             render, table_bytes)
 from degelmann.deltarecon.compare import compare
 from degelmann.deltarecon.documents import (CONTRACT_VERSION, Rejection, document_bytes, schema_errors,
                                             sha256_file)
+from degelmann.deltarecon.export import is_readable_number
 from degelmann.deltarecon.protocol import (LIABILITY_CASHFLOW, ModelPointTable, StageDeclaration, TableColumn,
                                            UsageError)
 
-from conftest import (EXAMPLES, LAPSE_TABLE, POINT_TABLE, REPOSITORIES, START, StubEngine, broken_table_rules,
-                      change, cli, committed, folder_hashes, patch_text, revision_manifest, run_stub, stored,
-                      stub_request, text, with_manifest, written_under)
+from conftest import (EXAMPLES, LAPSE_TABLE, POINT_TABLE, REPOSITORIES, START, StubEngine,
+                      assert_a_path_with_a_drive_counts_as_missing, assert_each_unreadable_file_is_named,
+                      broken_table_rules, change, cli, committed, folder_hashes, patch_text, revision_manifest,
+                      run_stub, stored, stub_request, text, with_manifest, written_under)
 
 ANZAHL, CASH = "Anzahl Verträge", "Netto-Cashflow"
 
@@ -161,7 +173,7 @@ def broken_down(world: Path, record: Path, attribute: str | None = None, name: s
     result = breakdown(record, world / name, TableEngine(), repositories=world, attribute=attribute)
     document = stored(result.path)
     assert not schema_errors(document, BREAKDOWN_RESULT)
-    assert document["contract_version"] == CONTRACT_VERSION == "3.6"
+    assert document["contract_version"] == CONTRACT_VERSION == "3.7"
     return document
 
 
@@ -183,7 +195,7 @@ def test_model_points_writes_every_table_with_its_kinds_and_links(world):
     document = stored(folder / "model-points.json")
     assert not schema_errors(document, MODEL_POINT_TABLES)
     response = stored(record.parent / "response.json")
-    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.6"
+    assert document["document"] == "model_point_tables" and document["contract_version"] == "3.7"
     for member in ("stage", "run_id", "release", "changes"):
         assert document[member] == response[member]
     # C3: the response is copied under its recorded name and referenced with the hash of its bytes, so a reader
@@ -985,7 +997,7 @@ def test_a_column_whose_kind_differs_is_two_attributes_one_on_each_side(world):
     record = comparison(world, {"2-3-6": 2}, location=location, account=account)
     result = breakdown(record, world / "kinds.json", KindEngine(), repositories=world)
     document = stored(result.path)
-    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.6"
+    assert not schema_errors(document, BREAKDOWN_RESULT) and document["contract_version"] == "3.7"
     assert document["differing"] == [
         {"table": "location", "attribute": "OccupancyCode", "points": 1},
         {"table": "location", "attribute": "BuildingTIV", "side": "left"},
@@ -1029,17 +1041,17 @@ def test_added_and_removed_points_are_a_group_each(world):
     assert "added: 1 model point, among the model points of the newer side" in printed
 
 
-@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4", "3.5"])
-def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_6(world, version):
+@pytest.mark.parametrize("version", ["1.0", "2.0", "3.0", "3.3", "3.4", "3.5", "3.6"])
+def test_records_of_an_earlier_version_are_read_and_both_documents_carry_3_7(world, version):
     """The runs and the comparison of 2026-10-23 were recorded under 2.0: a record of every version the tool reads
-    is read as one of 3.6, and the documents written for it carry 3.6."""
+    is read as one of 3.7, and the documents written for it carry 3.7."""
     with written_under(version):
         record = comparison(world, {point: 2 for point in DE}, version=version)
     assert stored(record)["contract_version"] == stored(world / "left" / "response.json")["contract_version"] == version
     document = broken_down(world, record)
     assert lines(document["groups"][0]["lines"])[0] == ("CountryCode", 3, ("DE",), None, False)
     model_points(world / "left" / "run-record.json", world / "points", TableEngine(), repositories=world)
-    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.6"
+    assert stored(world / "points" / "model-points.json")["contract_version"] == "3.7"
 
 
 def test_the_groups_stand_by_their_number_of_deviating_points(world):
@@ -1187,6 +1199,24 @@ def test_a_broken_record_is_rejected_and_nothing_is_written(world, monkeypatch, 
     assert not (world / "out.json").exists()
 
 
+def test_breakdown_names_each_file_it_cannot_read_and_writes_nothing(world, monkeypatch, capsys):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: TableEngine())
+    record = comparison(world, {"2-4-7": 2})
+    listed = [entry["artifact"]["path"] for entry in stored(record)["inputs"] + stored(record)["outputs"]]
+    assert len(listed) == 4  # the request, the result, the deviation file, and the signature table
+    files = [record, *(world / name for name in [*listed, "left/response.json", "right/response.json"])]
+    assert_each_unreadable_file_is_named(world, capsys, files, "breakdown", record, "--output", world / "out.json",
+                                         "--repositories", world)
+
+
+def test_breakdown_and_model_points_count_a_path_with_a_drive_as_missing(world, monkeypatch, capsys):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: TableEngine())
+    for record, *arguments in ((comparison(world, {"2-4-7": 2}), "breakdown", "--output", world / "out.json"),
+                               (world / "left" / "run-record.json", "model-points", "--output", world / "points")):
+        assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [record], *arguments, record,
+                                                     "--repositories", world)
+
+
 def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypatch, capsys):
     record = side(world, "tampered")
     export = record.parent / "results.csv"
@@ -1198,6 +1228,98 @@ def test_model_points_rejects_a_broken_record_and_writes_nothing(world, monkeypa
         "model-points: rejected", "diagnostic: artifact_hash_mismatch: The file results.csv has another hash than "
         "stated."]
     assert not (world / "points").exists()
+
+
+@pytest.mark.parametrize("fault, status, said", [
+    # Rejected: a document or a file breaks a rule of the contract, or the engine refuses the stage or the state.
+    ("no-json", 1, "diagnostic: invalid_json: "), ("version", 1, "diagnostic: unsupported_version: "),
+    ("schema", 1, "diagnostic: schema_violation: "), ("missing-file", 1, "diagnostic: artifact_missing: "),
+    ("export", 1, "diagnostic: export_format: "), ("stage", 1, "diagnostic: unsupported_stage: "),
+    ("release", 1, "diagnostic: unknown_reference: "),
+    # Usage errors: no record of a succeeded run with its two documents beside it, or an engine at fault.
+    ("no-record", 2, "error: no run record at "),
+    ("comparison", 2, "error: only the record of a succeeded run can be used, not one of the procedure compare "),
+    ("failed", 2, "error: only the record of a succeeded run can be used, not one of the procedure run with the "
+                  "outcome failed"),
+    ("subfolder", 2, "error: the request and the response of the run must sit beside its record"),
+    ("no-engine", 2, "error: "),
+    ("engine-fault", 2, "error: the engine cannot give the model point tables of the run run-left: RuntimeError: "
+                        "gone")])
+def test_model_points_rejects_a_record_or_ends_with_a_usage_error(world, monkeypatch, capsys, fault, status, said):
+    """Exit status 1 with a diagnostic, or 2 with ``error:``; nothing is written in either case. An altered file, an
+    output that exists, a response named as a table, and faulty tables have tests of their own."""
+    record = side(world, "left") if fault != "comparison" else comparison(world)
+    folder, engine = record.parent, "test_attributes:TableEngine"
+    if fault == "no-json":
+        record.write_bytes(b"{")
+    elif fault in ("version", "schema", "stage"):
+        member, value = {"version": ("contract_version", "9.9"), "schema": ("releases", "N"),
+                         "stage": ("stage", "other_stage")}[fault]
+        record.write_bytes(document_bytes({**stored(record), member: value}))
+    elif fault == "missing-file":
+        (folder / "results.csv").unlink()
+    elif fault == "export":  # a carriage return, with every hash renewed
+        (folder / "results.csv").write_bytes((folder / "results.csv").read_bytes().replace(b"\n", b"\r\n"))
+        response = stored(folder / "response.json")
+        response["export"]["artifact"]["sha256"] = sha256_file(folder / "results.csv")
+        (folder / "response.json").write_bytes(document_bytes(response))
+        for role, name in (("export", "results.csv"), ("response", "response.json")):
+            listed_reference(record, role, sha256=sha256_file(folder / name))
+    elif fault == "release":
+        shutil.rmtree(world / "rel-left")
+    elif fault == "no-record":
+        record.unlink()
+    elif fault == "failed":
+        (world / "rel" / "points.csv").write_text(points({"1-1-2": "raise"}), "utf-8")
+        failed, _ = run_stub(world, stub_request(world), TableEngine(), folder="failed")
+        assert failed.outcome == "failed"
+        record = failed.record_path
+    elif fault == "subfolder":
+        (folder / "sub").mkdir()
+        (folder / "response.json").rename(folder / "sub" / "response.json")
+        listed_reference(record, "response", path="sub/response.json")
+    elif fault == "no-engine":
+        engine = "test_attributes:NoEngine"
+    elif fault == "engine-fault":
+        def gone(tables):
+            raise RuntimeError("gone")
+
+        monkeypatch.setattr(TableEngine, "edit", staticmethod(gone))
+    capsys.readouterr()
+    assert cli(monkeypatch, "model-points", record, "--output", world / "points", "--repositories", world,
+               "--engine", engine) == status
+    printed_lines, error = capsys.readouterr()
+    if status == 1:
+        assert printed_lines.splitlines()[0] == "model-points: rejected" and not error
+        assert printed_lines.splitlines()[1].startswith(said), printed_lines
+    else:
+        assert error.startswith(said) and not printed_lines, error
+    assert not (world / "points").exists()
+
+
+def test_model_points_takes_the_record_of_a_target_only_run(world, monkeypatch, capsys):
+    """It succeeded, and its state is that of a full run; only what compares recorded results refuses it."""
+    whole = side(world, "left")
+    request = {**stored(whole.parent / "request.json"), "target": {"quantities": [CASH]}}
+    result, _ = run_stub(world, request, TableEngine(), folder="target")
+    assert result.outcome == "succeeded"
+    for name, record in (("whole", whole), ("target-only", result.record_path)):
+        assert cli(monkeypatch, "model-points", record, "--output", world / name, "--repositories", world,
+                   *STUB_TABLES) == 0
+    for table in ("location.csv", "account.csv"):
+        assert (world / "target-only" / table).read_bytes() == (world / "whole" / table).read_bytes()
+
+
+@pytest.mark.parametrize("release", ["rel-left", "rel-right"])
+def test_breakdown_rejects_a_comparison_whose_release_the_engine_does_not_find(world, monkeypatch, capsys, release):
+    record = comparison(world, {point: 2 for point in DE})
+    shutil.rmtree(world / release)
+    capsys.readouterr()
+    assert cli(monkeypatch, "breakdown", record, "--output", world / "out.json", "--repositories", world,
+               *STUB_TABLES) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "breakdown: rejected" and out[1].startswith("diagnostic: unknown_reference: "), out
+    assert not (world / "out.json").exists()
 
 
 @pytest.mark.parametrize("edit", ["label", "reference", "left-out", "swapped", "added"])
@@ -1349,6 +1471,366 @@ def test_a_comparison_that_breaks_a_reader_rule_of_the_breakdown_is_rejected(wor
     assert out[0] == "breakdown: rejected" and out[1].startswith(f"diagnostic: {code}: "), out[:2]
     assert (out[2:3] == ["  model points: 2-5-8"]) == (fault == "uncompared-point"), out
     assert not (world / "out.json").exists()
+
+
+# --- contract 3.7: the open rules of the tables ----------------------------------------------------------
+
+
+BOTH = ("model-points", "breakdown")
+
+
+def ends(monkeypatch, capsys, world: Path, record: Path, command: str, *arguments, engine: str = "TableEngine",
+         name: str = "ended") -> tuple[int, str, Path]:
+    """Run ``command`` for ``record``, a comparison, or for its left run; return the exit status, what it says on
+    the error output, and the output path."""
+    source, target = (record, world / f"{name}.json") if command == "breakdown" else \
+        (world / "left" / "run-record.json", world / name)
+    capsys.readouterr()
+    status = cli(monkeypatch, command, source, "--output", target, "--repositories", world, "--engine",
+                 f"test_attributes:{engine}", *arguments)
+    return status, capsys.readouterr().err, target
+
+
+class SourceEngine(TableEngine):
+    """The table engine as an adapter whose source writes ``.50`` and ``0 ``: it gives each number in the reader
+    grammar of the number format, with the same decimal value, and the number of a policy, a key of the accounts, once
+    more as the category ``Policy``, directly behind its key column."""
+
+    def model_point_tables(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        location, account = super().model_point_tables(stage, release, enabled, manifest_dir, repositories, hold)
+        given = {".50": "0.50", "0 ": "0"}
+        behind = [column.name for column in account.columns].index("PolNumber") + 1
+        return (dataclasses.replace(location, rows=tuple(row[:7] + (given.get(row[7], row[7]),) + row[8:]
+                                                         for row in location.rows)),
+                dataclasses.replace(
+                    account, columns=account.columns[:behind] + (TableColumn("Policy", "category"),)
+                    + account.columns[behind:],
+                    rows=tuple(row[:behind] + (row[behind - 1],) + row[behind:] for row in account.rows)))
+
+
+@pytest.mark.parametrize("source, given", [(".50", "0.50"), ("0 ", "0")])
+def test_an_engine_gives_a_number_of_its_source_in_the_reader_grammar(world, monkeypatch, capsys, source, given):
+    """A number the source writes otherwise than the reader grammar: given as it stands it ends both commands as
+    under 3.6; given in the grammar with the same decimal value it stands in the file and in the breakdown as given."""
+    location = LOCATION.replace("5050,4000,2018", f"5050,{source},2018")
+    assert location.count(f",{source},") == 1
+    record = comparison(world, {point: 2 for point in DE}, left={"location": location}, location=location)
+    for command in BOTH:
+        status, error, target = ends(monkeypatch, capsys, world, record, command)
+        assert status == 2 and not target.exists()
+        assert error == ("error: the table location of the model point tables the engine gives for the run run-left "
+                         f"holds {source!r} in the column BuildingTIV for the model point 1-2-4, which is not a "
+                         "number\n")
+        status, error, target = ends(monkeypatch, capsys, world, record, command, engine="SourceEngine", name="given")
+        assert (status, error) == (0, "")
+    assert (world / "given" / "location.csv").read_text("utf-8") == location.replace(f",{source},", f",{given},")
+    (group,) = stored(world / "given.json")["groups"]
+    # The range holds every sum but the missing one of 1-2-3 and the 7000 of 2-4-7.
+    assert ("BuildingTIV", 6, (), (given, "6000"), False) in lines(group["lines"])
+
+
+def test_the_help_names_the_values_that_an_engine_may_give_otherwise_than_its_source(monkeypatch, capsys):
+    """A number, and the model point id, as the locations of this file have one: composed of three columns."""
+    with pytest.raises(SystemExit) as ended:
+        cli(monkeypatch, "model-points", "--help")
+    shown = " ".join(capsys.readouterr().out.split())
+    assert ended.value.code == 0
+    for named in ("A value is text as it stands in the source, but an engine may give a number in the reader grammar of "
+                  "the contract when its decimal value stays the same, such as 0.50 for .50.",
+                  "The model point id is the one under which the run names the model point; an engine may build it from "
+                  "several values of its source, under every contract version since 3.4."):
+        assert named in shown, named
+
+
+def test_a_breakdown_by_a_key_reads_its_second_column(world, monkeypatch, capsys):
+    """The policies of the accounts stand twice: as the key column, which is no attribute, and directly behind it as a
+    category, whose values the breakdown names for the deviating points and sums by."""
+    record = comparison(world, {point: 2 for point in DE})
+    status, _, target = ends(monkeypatch, capsys, world, record, "model-points", engine="SourceEngine")
+    assert status == 0
+    table = stored(target / "model-points.json")["tables"][1]
+    assert table["columns"][2:4] == [{"name": "PolNumber", "kind": "key"}, {"name": "Policy", "kind": "category"}]
+    assert (target / "account.csv").read_text("utf-8").splitlines()[:3] == [
+        "PortNumber,AccNumber,PolNumber,Policy,AccPeril,LayerLimit", "1,1,P1,P1,WTC,100000", "1,1,P2,P2,WW1,200000"]
+    status, _, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", "Policy",
+                             engine="SourceEngine")
+    assert status == 0
+    (group,) = stored(target)["groups"]
+    # P3 is the policy of 1-2-3 and 1-2-4, P4 that of 2-3-5 and 2-3-6; the three points of DE deviate.
+    assert ("Policy", 4, ("P3", "P4"), None, False) in lines(group["lines"])
+    assert "PolNumber" not in json.dumps(stored(target))
+    assert [(entry["value"], entry["points"], entry["deviating"], entry["sums"][0]["sum"]) for entry in group["detail"]
+            ] == [("P1", 2, 0, "0"), ("P2", 2, 0, "0"), ("P3", 2, 1, "2"), ("P4", 2, 2, "4"), ("P5", 1, 0, "0"),
+                  ("P6", 1, 0, "0"), (None, 1, 0, "0")]
+    target.unlink()
+    for name in ("PolNumber", "account.PolNumber"):
+        assert ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name, engine="SourceEngine") == (
+            2, f"error: {name} is a key column, which is no attribute\n", target) and not target.exists()
+
+
+@written_under("3.6")  # the pins were written under 3.6
+def test_a_carriage_return_in_a_value_is_written_as_under_3_6(world, monkeypatch, capsys):
+    """The construction ``50<CR>50`` of 1-2-4: a quoted field of the table and a value of the breakdown, which the
+    printout shows escaped. The files have the bytes that ``bd45e31`` gave under 3.6. Pinned there on 2026-12-25."""
+    record = comparison(world, {point: 2 for point in DE}, version="3.6")
+    tables_given(monkeypatch, location=lambda rows: with_value(rows, 4, 6, "50\r50"))
+    status, _, folder = ends(monkeypatch, capsys, world, record, "model-points")
+    assert status == 0 and b'1-2-4,1,2,4,DE,1100,"50\r50",4000,' in (folder / "location.csv").read_bytes()
+    assert folder_hashes(folder) == {
+        "account.csv": "311f19c7c813331ab5817d10aee7161a4b40c4bfe1b08532900377bd603d2739",
+        "location.csv": "040916a47a59a171a5c816b8dfcab2c47e20bd7866b17b1b0c5677bd4fb56fe9",
+        "model-points.json": "4f7170bcff9671bf453424cc8ba4539a8eaceebf49a942cdc4f004e534169cee",
+        "response.json": "3b3fe85a2ea03ad7ed672501f388ee22cca2751b51ea09c2898232832ee80eda"}
+    ids = [point["model_point_id"] for point in stored(folder / "response.json")["model_points"]]
+    assert broken_table_rules(folder / "model-points.json", ids) == set()
+    arguments = ("breakdown", record, "--repositories", world, *STUB_TABLES, "--output")
+    assert "       7  location.ConstructionCode  '50\\r50', 5000, 5100" in printed(monkeypatch, capsys, *arguments,
+                                                                                   world / "cr.json")
+    assert sha256_file(world / "cr.json") == "e9be585c5f606125bf5ee3ad53c190cdd2d8650fb0e2c0a40a25e298e0b936f6"
+    printed(monkeypatch, capsys, *arguments, world / "cr-by.json", "--attribute", "ConstructionCode")
+    assert sha256_file(world / "cr-by.json") == "f04be8060fe31343b2e606328504bf9e6618ea3dbc066d206f51dafcc2d1fe4f"
+
+
+@pytest.mark.parametrize("day, location_csv", [
+    ("0001-01-01", "9bb1f0e285e5c40653c7491a006a0b1862ceed8c8b7e1f8857a407c1fbcc510e"),
+    ("9999-12-31", "2f29f5dd5d118c47a2c2cda6385715145df62de1bf9718c6f50803dc9455323e"),
+    ("1582-10-10", "095f526a08bc25d6d0ecd77f1e0d0cc891b38c11e9937409415d7d5eecc46c4a"),
+    ("0000-01-01", None), ("0000-12-31", None), ("10000-01-01", None), ("1500-02-29", None)])
+def test_a_date_is_one_of_the_gregorian_calendar_in_the_years_0001_to_9999(world, monkeypatch, capsys, day,
+                                                                           location_csv):
+    """The first and the last day are taken, and so is a day of the ten that were left out when the Gregorian calendar
+    followed the Julian one, with the bytes pinned on ``bd45e31`` on 2026-12-25. The year 0000, a year of five digits,
+    and a leap day that the Julian calendar alone has end both commands as before."""
+    record = comparison(world, {point: 2 for point in DE})
+    tables_given(monkeypatch, location=lambda rows: with_value(rows, 4, 8, day))
+    for command in BOTH:
+        status, error, target = ends(monkeypatch, capsys, world, record, command)
+        if location_csv is None:
+            assert status == 2 and not target.exists()
+            assert error == ("error: the table location of the model point tables the engine gives for the run "
+                             f"run-left holds {day!r} in the column LocInceptionDate for the model point 1-2-4, which "
+                             "is not a date YYYY-MM-DD\n")
+        else:
+            assert (status, error) == (0, "")
+    assert location_csv is None or sha256_file(world / "ended" / "location.csv") == location_csv
+
+
+# An exponent of twenty digits, which the reader grammar admits and ``Decimal`` does not hold.
+TINY = "1e-99999999999999999999"
+
+
+def with_sums(*sums: str) -> str:
+    """The locations with ``sums`` as their values of ``BuildingTIV``, in the order of the rows."""
+    header, *rows = [line.split(",") for line in LOCATION.splitlines()]
+    return "".join(",".join(cells) + "\n" for cells in [header] + [
+        row[:7] + [value] + row[8:] for row, value in zip(rows, sums, strict=True)])
+
+
+def test_a_breakdown_takes_a_number_with_any_exponent_by_its_decimal_value(world, monkeypatch, capsys):
+    """Four sums beside zero deviate, ``1e-9…``, two spellings of zero, and ``-1e-9…``: the range goes from the
+    negative one to the positive one and holds no other point; by the sum the two zeros are one value, which stands
+    between the two. The newer side writes the same values otherwise, and no sum differs."""
+    left = with_sums(TINY, "0", "0e99999999999999999999", f"-{TINY}", "1", "6000", "7000", "2e3")
+    right = with_sums("10e-100000000000000000000", "-0", "0.00", "-0.1E-099999999999999999998", "1.0", "6e3", "7000",
+                      "2000")
+    record = comparison(world, {point: 2 for point in IDS[:4]}, left={"location": left}, location=right)
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", name="lines")
+    assert (status, error) == (0, "")
+    document = stored(target)
+    assert document["differing"] == [] and len(document["groups"]) == 1
+    (line,) = [line for line in document["groups"][0]["lines"] if line["attribute"] == "BuildingTIV"]
+    assert line["range"] == {"from": f"-{TINY}", "to": TINY} and line["points"] == 4 and line["missing"] is False
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", "BuildingTIV")
+    assert (status, error) == (0, "")
+    (group,) = stored(target)["groups"]
+    assert line in group["lines"]
+    assert [(entry["value"], entry["points"], entry["deviating"], entry["sums"][0]["sum"]) for entry in group["detail"]
+            ] == [(f"-{TINY}", 1, 1, "2"), ("0", 2, 2, "4"), (TINY, 1, 1, "2"), ("1", 1, 0, "0"), ("2e3", 1, 0, "0"),
+                  ("6000", 1, 0, "0"), ("7000", 1, 0, "0")]
+
+
+def test_a_number_has_the_order_the_equality_and_the_hash_of_its_decimal_value():
+    """Random texts of the reader grammar for values that lie close together: against ``Decimal``, and with an exponent
+    of 20 and of 4,402 digits, which ``Decimal`` does not hold, against whole numbers worked out here. Two of the values
+    differ in their 30th digit first. The texts of one value differ in the sign of zero, in leading and trailing zeros,
+    in the place of the point, and in the exponent: ``e`` or ``E``, a plus sign, leading zeros, or none at all."""
+    draw = random.Random(20261225)
+    near = 31415926535897932384626433832  # 29 digits
+    cores = [0, 1, 9, 10, 11, near * 10 + 1, near * 10 + 2, near * 1000, near * 1000 + 1]
+    cores += [draw.randrange(10 ** draw.randint(1, 40)) for _ in range(6)]
+
+    def spelled(core: int, place: int, base: str) -> str:
+        """A text of ``core`` times ten to the power ``-<base><place>``, ``place`` written with two digits."""
+        zeros, after = draw.randint(0, 3), draw.randint(0, 45)  # added behind the core, and digits behind the point
+        digits = str(abs(core) * 10 ** zeros).zfill(after + 1)
+        power = after - zeros - place  # the exponent, without ``base``
+        assert not base or -99 <= power < 0
+        text = "-" if core < 0 or core == 0 and draw.random() < 0.5 else ""
+        text += draw.choice(["", "0", "000"]) + digits[:len(digits) - after]
+        text += f".{digits[len(digits) - after:]}" if after else ""
+        if power or base or draw.random() < 0.5:
+            text += draw.choice("eE") + ("-" if power < 0 else draw.choice(["", "+"]))
+            text += draw.choice(["", "0", "000"]) + base + f"{abs(power):02d}"
+        return text
+
+    for base, place in (("", 20), ("1" + "0" * 17, 50), ("9" * 4400, 50)):
+        texts = {}
+        for _ in range(180):
+            core, more = draw.choice(cores) * draw.choice([1, -1]), draw.randint(0, 3)
+            text = spelled(core, place + more, base)
+            texts[text] = core * 10 ** (3 - more) if base else Decimal(text)
+        if base:
+            texts |= {"0": 0, "-0.00": 0, f"0e{base}99": 0, f"-0.0E+00{base}99": 0}
+            with pytest.raises(InvalidOperation):
+                Decimal(f"1e-{base}99")
+        assert all(is_readable_number(text) for text in texts) and {"e", "E", "+", "-"} <= set("".join(texts))
+        keys = [(text, _key("number", text), value) for text, value in texts.items()]
+        equal = 0
+        for (one, first, left), (other, second, right) in itertools.combinations(keys, 2):
+            assert (first < second, first == second, first > second) == (left < right, left == right, left > right), \
+                (one[:60], other[:60])
+            assert first != second or hash(first) == hash(second), (one[:60], other[:60])
+            equal += first == second
+        assert equal > 100
+
+
+def names_given(monkeypatch, location=None, account=None, table: str = "account", kinds=None) -> None:
+    """Let the engine give other column names, by table and old name, the accounts the name ``table``, and a column the
+    kind ``kinds`` has for its old name."""
+    def edit(tables):
+        def of(given, names):
+            return dataclasses.replace(given, columns=tuple(
+                TableColumn((names or {}).get(column.name, column.name), (kinds or {}).get(column.name, column.kind))
+                for column in given.columns))
+
+        return of(tables[0], location), dataclasses.replace(of(tables[1], account), name=table)
+
+    monkeypatch.setattr(TableEngine, "edit", staticmethod(edit))
+
+
+@pytest.mark.parametrize("name", ["LocNumber", "location.LocNumber", "location.location_id", "account.PolNumber",
+                                  "account.PortNumber"])
+def test_a_key_column_is_refused_with_and_without_its_table(world, monkeypatch, capsys, name):
+    """A key column of the first table, the model point id among them, or of a further one is no attribute, also when
+    ``--attribute`` names it with its table."""
+    record = comparison(world, {point: 2 for point in DE})
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name)
+    assert (status, error) == (2, f"error: {name} is a key column, which is no attribute\n") and not target.exists()
+
+
+@pytest.mark.parametrize("given", [{}, {"table": "a"}, {"table": "a", "account": {"PolNumber": "b"}}],
+                         ids=["no-table-a", "a-without-b", "b-is-a-key-column-too"])
+@pytest.mark.parametrize("name", ["a.b", "location.a.b"])
+def test_a_key_column_whose_name_holds_a_dot_is_refused_by_it(world, monkeypatch, capsys, name, given):
+    """The location number named ``a.b``, when no table ``a`` has an attribute ``b``, whose name it would be too."""
+    record = comparison(world, {point: 2 for point in DE})
+    names_given(monkeypatch, location={"LocNumber": "a.b"}, **given)
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name)
+    assert (status, error) == (2, f"error: {name} is a key column, which is no attribute\n") and not target.exists()
+
+
+def test_an_attribute_is_taken_by_a_name_that_a_key_column_has_too(world, monkeypatch, capsys):
+    """The peril of the accounts named ``LocNumber``, as a key column of the locations: the name needs no table, since
+    the peril alone is an attribute, and there is no other reading."""
+    record = comparison(world, {point: 2 for point in DE})
+    names_given(monkeypatch, account={"AccPeril": "LocNumber"})
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "peril.json", "--attribute",
+                  "LocNumber", "--repositories", world, *STUB_TABLES)
+    document = stored(world / "peril.json")
+    assert document["attribute"] == {"table": "account", "name": "LocNumber", "kind": "category"}
+    assert [entry["value"] for entry in document["groups"][0]["detail"]] == ["QQ1", "WTC", "WW1", None]
+    assert not [line for line in out if "read as" in line]
+
+
+@pytest.mark.parametrize("name", ["Nothing", "location.Nothing", "nothing.LocNumber", "LocNumber.location", "location.",
+                                  ".LocNumber", ".", ""])
+def test_a_name_of_no_column_is_no_attribute(world, monkeypatch, capsys, name):
+    """Also the empty name: it does not stand for a breakdown without an attribute."""
+    record = comparison(world, {point: 2 for point in DE})
+    status, error, target = ends(monkeypatch, capsys, world, record, "breakdown", "--attribute", name)
+    assert (status, error) == (2, f"error: the older side has no attribute {name}\n") and not target.exists()
+
+
+OTHER_READING = ("The name a.b is read as the column a.b of the table location; it can also be read as the column b of "
+                 "the table a.")
+
+
+@pytest.mark.parametrize("given, name, attribute, sha256, other", [
+    # The occupancy named a.b beside the peril b of the table a: the column a.b is taken, and the line names the peril.
+    ({"location": {"OccupancyCode": "a.b"}, "account": {"AccPeril": "b"}}, "a.b", ("location", "a.b"),
+     "27cbc940bb216e67200ae18445b23f4773799d0535ce06bdee71fe6b75c65228", True),
+    # Each of the two under a name with one reading.
+    ({"location": {"OccupancyCode": "a.b"}, "account": {"AccPeril": "b"}}, "location.a.b", ("location", "a.b"),
+     "27cbc940bb216e67200ae18445b23f4773799d0535ce06bdee71fe6b75c65228", False),
+    ({"location": {"OccupancyCode": "a.b"}, "account": {"AccPeril": "b"}}, "b", ("a", "b"),
+     "325e031ac00138b30b48067415cb72dab7c906411050544faafc19627a4f5c76", False),
+    # No second reading: a has no column b, or b is a key column, which is no attribute.
+    ({"location": {"OccupancyCode": "a.b"}}, "a.b", ("location", "a.b"),
+     "746c7331ee5204577db060f802cec5b97c9c7649f021da4d93da6811ff58cc4c", False),
+    ({"location": {"OccupancyCode": "a.b"}, "account": {"AccPeril": "b"}, "kinds": {"AccPeril": "key"}}, "a.b",
+     ("location", "a.b"), "9e8daf475f0022e7ff843b2f08a6cb006eaab6ed59f0a6f89272e107abc26e2f", False),
+    # A key column named a.b is no attribute either: the name is that of the column b of a alone.
+    ({"location": {"LocNumber": "a.b"}, "account": {"AccPeril": "b"}}, "a.b", ("a", "b"),
+     "325e031ac00138b30b48067415cb72dab7c906411050544faafc19627a4f5c76", False),
+], ids=["both", "with-its-table", "the-other", "alone", "beside-a-key", "a-key"])
+@written_under("3.6")  # the pins were written under 3.6
+def test_a_column_whose_name_holds_a_dot_is_taken_as_under_3_6(world, monkeypatch, capsys, given, name, attribute,
+                                                               sha256, other):
+    """The breakdown has the bytes that ``bd45e31`` gave under 3.6, pinned there on 2026-12-25. When the name can also
+    be read as ``<table>.<column>`` of another attribute, the command says so in one line, the last before the path."""
+    record = comparison(world, {point: 2 for point in DE}, version="3.6")
+    names_given(monkeypatch, table="a", **given)
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "dot.json", "--attribute", name,
+                  "--repositories", world, *STUB_TABLES)
+    assert sha256_file(world / "dot.json") == sha256
+    document = stored(world / "dot.json")
+    assert (document["attribute"]["table"], document["attribute"]["name"]) == attribute
+    assert [line for line in out if "read as" in line] == out[len(out) - other:] == [OTHER_READING] * other
+    assert out[:len(out) - other] == render(document, "compare")
+
+
+@pytest.mark.parametrize("older", [True, False], ids=["on-the-older-side", "on-the-newer-side"])
+def test_the_second_reading_is_that_of_the_older_side(world, monkeypatch, capsys, older):
+    """The attribute is one of the older side, and so is the other one that the name can be read as: the peril ``b`` of
+    the table ``a`` is named when the older side alone has it, and is not when the newer side alone does."""
+    rows = [line.split(",") for line in ACCOUNT.splitlines()]
+    without = "".join(",".join(row[:3] + row[4:]) + "\n" for row in rows)  # the accounts without their peril
+    record = comparison(world, {point: 2 for point in DE}, left={"account": ACCOUNT if older else without},
+                        account=without if older else ACCOUNT)
+    names_given(monkeypatch, location={"OccupancyCode": "a.b"}, account={"AccPeril": "b"}, table="a")
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "side.json", "--attribute", "a.b",
+                  "--repositories", world, *STUB_TABLES)
+    assert [line for line in out if "read as" in line] == [OTHER_READING] * older
+    assert stored(world / "side.json")["differing"] == [
+        {"table": "a", "attribute": "b", "side": "left" if older else "right"}]
+
+
+def test_the_second_reading_is_one_line_before_the_rows_left_out(world, monkeypatch, capsys):
+    """A column name may hold U+0085, which ends a line on some screens: the line shows such a name escaped. The lines
+    on the rows left out follow it."""
+    record = comparison(world, {point: 2 for point in DE}, left={"account": ACCOUNT + "9,9,P9,QQ1,many\n"})
+    names_given(monkeypatch, location={"OccupancyCode": "a.b\x85c"}, account={"AccPeril": "b\x85c"}, table="a")
+    out = printed(monkeypatch, capsys, "breakdown", record, "--output", world / "odd.json", "--attribute", "a.b\x85c",
+                  "--repositories", world, *STUB_TABLES)
+    assert out[-2:] == [
+        "The name 'a.b\\x85c' is read as the column 'a.b\\x85c' of the table location; it can also be read as the "
+        "column 'b\\x85c' of the table a.",
+        "model point tables of the left side: 1 row left out"]
+
+
+def test_a_breakdown_takes_no_value_from_a_row_of_other_points_alone(world, monkeypatch):
+    """The runs leave out 1-1-2 and 2-4-7, which the tables hold: the breakdown is that of the tables without their
+    locations and without the accounts 2-4, which belong to 2-4-7 alone. The accounts 1-1, which 1-1-2 shares with
+    1-1-1, are read for 1-1-1."""
+    subset = [point for point in IDS if point not in ("1-1-2", "2-4-7")]
+    record = comparison(world, {"1-1-1": 2, "2-3-5": 2}, left={"subset": subset}, subset=subset)
+    document = broken_down(world, record, "AccPeril")
+    assert document["compared"] == 6
+    assert [(entry["value"], entry["points"], entry["deviating"]) for entry in document["groups"][0]["detail"]] == [
+        ("WTC", 3, 1), ("WW1", 3, 2), (None, 1, 0)]
+    tables_given(monkeypatch, location=lambda rows: [row for row in rows if row[0] in subset],
+                 account=lambda rows: [row for row in rows if row[:2] != ("2", "4")])
+    assert broken_down(world, record, "AccPeril", name="without.json") == document
 
 
 # --- the reference model ------------------------------------------------------------------------
@@ -1557,3 +2039,31 @@ def test_the_element_example_of_the_pack_is_what_the_tool_writes(tmp_path):
         for path, change_class in (("parameters.csv", "parameter"), ("projection.rules", "code"))), ())
     assert split(files) == example["changes"]
     assert build_element_manifest(files, "liability_cashflow", example["base_release"]) == example
+
+
+@written_under("3.7")  # the example is a document of 3.7
+def test_the_element_example_of_several_revisions_is_what_the_tool_writes(tmp_path):
+    """The manifest of the elements of the first three revisions of ``changes.derived.json`` on the release of the
+    example: the text patches of ``changes.json`` for the lapse rate and for the claim expense give the files after
+    the first and the second revision, and the third one changes a file without a class."""
+    from degelmann.deltarecon.derive import build_span_manifest
+    from degelmann.deltarecon.protocol import ChangedFile, RevisionFiles
+    derived = stored(EXAMPLE / "changes.derived.json")
+    ids = [derived["history"]["from"], *(change["id"] for change in derived["changes"][:3])]
+    patches = {change["id"]: change for change in stored(EXAMPLE / "changes.json")["changes"]}
+    states = [EXAMPLE / "release"]
+    for number, names in enumerate((["chg-lapse-year-1-down"], ["chg-claim-expense-parameter",
+                                                                "chg-claim-expense-rule"], [])):
+        states.append(tmp_path / str(number))
+        shutil.copytree(states[-2], states[-1])
+        changes_contract.apply_changes(states[-1], [patches[name] for name in names], EXAMPLE)
+    revisions = []
+    for before, after, old, new in zip(ids, ids[1:], states, states[1:]):
+        changed = [path for path in ("lapse_table.csv", "parameters.csv", "projection.rules")
+                   if (old / path).read_bytes() != (new / path).read_bytes()]
+        revisions.append(RevisionFiles("git", before, after, tuple(
+            ChangedFile(path, "code" if path.endswith(".rules") else "parameter", (old / path).read_bytes(),
+                        (new / path).read_bytes()) for path in changed), () if changed else ("README.md",)))
+    manifest = build_span_manifest({"source": "git", "from": ids[0], "to": ids[-1]}, revisions, derived["stage"],
+                                   derived["base_release"])
+    assert document_bytes(manifest) == (EXAMPLE / "changes.elements.span.json").read_bytes()

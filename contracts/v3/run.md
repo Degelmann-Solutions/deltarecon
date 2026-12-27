@@ -14,7 +14,7 @@ Schemas: [schemas/run.schema.json](schemas/run.schema.json) and
 ```json
 {
   "document": "run_request",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "run_id": "run-n-subset-changes",
   "release": { "label": "N", "references": [ { "kind": "engine_version", "value": "engine build 2026.09" } ] },
@@ -43,8 +43,8 @@ are is the engine's declaration in the response, see rule 7. A request with
 `target` asks for the target alone, see [Target-only run](#target-only-run).
 
 Schema assertions: all members above but `changes.hold` and `target` are
-present; `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, `3.4`, `3.5`, or
-`3.6`; the references are not empty; the enabled ids are distinct; the manifest is
+present; `contract_version` is `3.0`, `3.1`, `3.2`, `3.3`, `3.4`, `3.5`, `3.6`, or
+`3.7`; the references are not empty; the enabled ids are distinct; the manifest is
 present when a change is enabled; `changes.hold`, when present, names at least
 one kind and no kind twice; `target`, when present, names at least one quantity
 and no quantity twice, and its `periods`, when present, hold `first` and `last`,
@@ -149,15 +149,15 @@ A response has one of four outcomes.
 |---|---|---|
 | `succeeded` | Every selected model point was calculated. | The export and its description. |
 | `failed` | The engine accepted the request and at least one model point could not be calculated. | The failing model points. No export. |
-| `error` | The engine accepted the request, but it could not restore or read the state the request names. | Diagnostics. No export. |
-| `rejected` | The engine did not accept the request and ran nothing. | Diagnostics. No export. |
+| `error` | The engine accepted the request, but it could not restore, read, or calculate the state the request names. | Diagnostics. No export. |
+| `rejected` | The engine did not accept the request. It returns no result. | Diagnostics. No export. |
 
 A response with the outcome `succeeded`:
 
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-subset-changes",
@@ -268,7 +268,7 @@ If the engine cannot calculate a selected model point, the run has failed:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-failed-run",
@@ -288,17 +288,18 @@ If the engine cannot calculate a selected model point, the run has failed:
 - A failed response carries no export. Results of the model points that did not
   fail are not returned.
 - An engine may stop at the first failing model point or go on to find them all.
-  It names at least one.
+  It names at least one. When it goes on and an error ends the calculation, the
+  outcome is `error`, see [Error outcome](#error-outcome).
 
 ## Error outcome
 
-If the engine has accepted the request but cannot restore or read the state the
-request names, the run ends with the outcome `error`:
+If the engine has accepted the request but cannot restore, read, or calculate the
+state the request names, the run ends with the outcome `error`:
 
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-n-full",
@@ -314,24 +315,49 @@ request names, the run ends with the outcome `error`:
   and `target` when present of the request, and names the `domain_reference` of
   the stage, as a failed response does, and carries `diagnostics` in place
   of `failed_model_points`. It carries no export.
-- `diagnostics` holds one entry with one of three codes:
+- `diagnostics` holds one entry with one of four codes:
 
 | Code | Raised when |
 |---|---|
 | `no_model_point` | The state holds no model point. A subset selection is checked first: an id the state does not hold gives `unknown_model_point` and a rejection. |
 | `invalid_model_point_id` | The state yields a model point id that the schema of an id forbids: an empty string or one with a control character. It is checked before the export is written. The id cannot be named in `model_point_ids`; the message describes it. |
 | `state_not_readable` | Anything else goes wrong while the engine restores the state, applies the enabled changes, or reads the model points, the parameters, the quantities, or the time basis. |
+| `state_not_calculated` | Since 3.7: the engine has read the state, and an error ends the calculation of the selected model points, other than the engine's report that it cannot calculate one of them: for example, the process that calculates them ends. |
 
-- The message of `state_not_readable` is the kind of error and the last line of
-  its own message, `<kind>: <last line>`; an error with an empty message gives
-  `<kind>` alone. Where it names the folder the state was
-  restored to or the folder that holds what the engine restores a release from,
-  these folders are written as `<scratch>` and `<repositories>`. So the message
-  holds no path of one machine, and a repeated run of the same state writes the
-  same message.
-- A model point the engine cannot calculate still gives `failed`, and a request
-  the engine does not accept still gives `rejected`. `error` is for a state that
-  was accepted and cannot be read.
+An error while the engine closes the state after the calculation gives
+`state_not_readable`, as before 3.7: for example, the folder the state was
+restored to cannot be removed. Such an error decides the outcome also when a
+model point has failed. When an error or a rejection has ended the run already,
+that one decides, and an error while the state is closed changes nothing.
+
+- The message of `state_not_readable` and of `state_not_calculated` is the kind of
+  error and the last line of its own message, `<kind>: <last line>`; an error with
+  an empty message gives `<kind>` alone.
+- Where this message names one of two folders by its absolute path, as given or
+  with every link in it resolved, the folder the state was restored to is
+  written as `<scratch>`, and the folder that holds what the engine restores a
+  release from as `<repositories>`, also where a file error on Windows doubles
+  every backslash of the path. So a repeated run that ends with the same error
+  writes the same message, also with other folders, as long as such a path names
+  them. Any other path, a relative one included, may stand in it as the error
+  words it; so may one of the two folders when the error writes its name with
+  escapes of its own, such as `\xa0` for a no-break space.
+- A character that UTF-8 cannot encode is written in this message as the six
+  characters of its escape, such as `\udce9`: the backslash belongs to the
+  message, so JSON writes it as `\\udce9`.
+- A model point the engine reports as one it cannot calculate still gives
+  `failed`, and a request the engine does not accept still gives `rejected`.
+  `error` is for a state that was accepted and cannot be read, or whose
+  calculation breaks off with any other error, also one that arises at a single
+  model point. That error decides the outcome also when a model point has failed
+  before it, and the response then names no failed model point.
+- An error can pass: for example, the system ends a process for want of memory. A
+  repeated run of the same state can then succeed. A walk, a search, and an
+  isolation repeat no run. Their result names the outcome of every run, and
+  repeated on the same inputs they can give another result; an isolation may have
+  kept an element it could leave out.
+- The example [negative/state-not-calculated/](examples/negative/state-not-calculated/)
+  shows a response with the code `state_not_calculated`.
 
 ## Rejection
 
@@ -340,7 +366,7 @@ If the engine does not accept a request, it answers with the outcome `rejected`:
 ```json
 {
   "document": "run_response",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "domain_reference": { "id": "liability_cashflow", "version": "3" },
   "run_id": "run-unknown-model-point",
@@ -361,7 +387,11 @@ If the engine does not accept a request, it answers with the outcome `rejected`:
   optional; `domain_reference` is present only with `stage`.
 - `diagnostics` holds at least one entry with a code from
   [README.md](README.md#diagnostics).
-- A rejected run has calculated nothing and exports nothing.
+- A rejected run returns no result and exports nothing. The engine checks a
+  request by the reader rules above before it calculates anything. When it finds
+  only later, for example while it calculates the selected model points, that it
+  does not accept the request, it still answers with a rejection, and what it has
+  calculated by then is not returned.
 
 ## Run record
 
@@ -371,7 +401,7 @@ envelope for every deterministic procedure, not only for a stage run:
 ```json
 {
   "document": "run_record",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "record_id": "record-6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
   "procedure": { "type": "run" },
@@ -462,7 +492,7 @@ version 3.4, lists them for one run:
 ```json
 {
   "document": "model_point_tables",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "run_id": "run-n-full",
   "response": { "path": "response.json", "sha256": "…" },
@@ -508,23 +538,44 @@ A column has one of four kinds:
 | Kind | Values |
 |---|---|
 | `category` | Text. Two values are the same when their texts are equal, code point by code point. |
-| `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as it is. |
-| `date` | A calendar date, written `YYYY-MM-DD`. |
+| `number` | A decimal number under the reader grammar of the [number format](README.md#number-format). Two values are compared by their decimal values, so `30` and `30.0` are the same value; the text stands as the engine gives it. |
+| `date` | A date of the Gregorian calendar, which holds here for all years from 0001 to 9999, written `YYYY-MM-DD`. |
 | `key` | Text that names a row or links rows. A key column is never an attribute. |
 
 Every column that is not a key is an attribute of the model points. Which kind
 a column has, and which values of a source are placeholders of an absent value,
 is the engine's statement per table.
 
+Since a key column is no attribute, a comparison is not broken down by it. The
+way to break one down by the values of a key is a second column that the engine
+gives: a `category` that holds these values once more. It has a name of its own,
+and every row holds the same text in both columns. Since 3.7 it stands directly
+behind its key column. A document does not mark such a column, so no command of
+the tool checks its place or its texts.
+
 The file of a table follows the [CSV profile](README.md#csv-profile) with one
 exception: a field may be empty. An empty field is the missing value, which is
 a value of its own. The header is the column names, in the order of
-`columns`; each further line is one row with one field per column. Every value
-is text as it stands in the source the engine reads. Where the source holds a
-placeholder of an absent value, the engine gives the missing value. The
-columns stand in the order of the source, in the first table with the model
-point id column first; the rows stand in the order of the source, without those
-the writer leaves out.
+`columns`; each further row has one field per column.
+
+Every value is text as it stands in the source the engine reads, with three
+exceptions. Where the source holds a placeholder of an absent value, the engine
+gives the missing value. Since 3.7 an engine may give a number of a `number`
+column in the reader grammar of the [number format](README.md#number-format)
+instead of its text in the source, when the decimal value stays the same: `0.50`
+for `.50`, or `0` for a zero with a space behind it. The reader grammar is
+unchanged, so reader rule 22 does not admit `.50` itself. The model point id is
+the one under which the run names the model point. An engine may build it from
+several values of its source, such as a folder, a location, and a factor. This
+holds for every version since 3.4. Every other value stays the text of its
+source. No command of the tool reads the source itself, so none compares with it
+a value, the order of the columns, or the order of the rows that an engine
+gives.
+
+The columns stand in the order of the source, but in the first table the model
+point id column stands first, and a second column with the values of a key
+stands directly behind its key column. The rows stand in the order of the
+source, without those the writer leaves out.
 
 - The first column of the first table is a key column that holds the model
   point id. Each id stands in one row, and every model point of the run's
@@ -558,12 +609,16 @@ run's response has no row of the first table, the writer writes no document.
 
 Schema assertions: all members above but `response`, `left_out`, and the
 `model_point_id` of an entry of `left_out` are present; `contract_version` is
-`3.4`, `3.5`, or `3.6`, and no other version; a document of 3.4 holds neither
+`3.4`, `3.5`, `3.6`, or `3.7`, and no other version; a document of 3.4 holds neither
 `response` nor `left_out`; `tables` holds at least one table, and a table at least one
 column; a name is a lower-case identifier; a kind is one of the four; `links`
 names no column twice; `left_out` holds at least one entry, whose `table` is a
 lower-case identifier, whose `row` is an integer from 1, whose `rules` are one
-of the three lists above, and which has no further member.
+of the three lists above, and which has no further member; two equal entries of
+`left_out` are refused in a document of 3.7 and admitted in one of 3.5 or of
+3.6. Where an implementation of JSON Schema compares the entries in pairs, its
+time grows with the square of their number; a reader may compare them by a key
+instead, under the equality of JSON Schema.
 
 Reader rules:
 
@@ -582,7 +637,7 @@ Reader rules:
     the document holds it, it holds every model point id of the response.
 22. Every value of a `number` column is the missing value or a number under the
     reader grammar of the number format, and every value of a `date` column is
-    the missing value or a calendar date `YYYY-MM-DD`.
+    the missing value or a calendar date `YYYY-MM-DD` of the years 0001 to 9999.
 23. Since 3.5: when the document holds `response`, the response it names is a
     run response of the `stage` of the document with the outcome `succeeded`,
     and its `run_id`, `release`, and `changes` are those of the document.

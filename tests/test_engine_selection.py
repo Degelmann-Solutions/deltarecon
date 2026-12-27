@@ -152,6 +152,21 @@ def test_a_missing_module_or_class_is_a_usage_error(world, engines, monkeypatch,
     assert not (world / "run" / "response.json").exists()
 
 
+@pytest.mark.parametrize("error, shown", [
+    ("PermissionError(13, 'Permission denied', __file__)", "[Errno 13] Permission denied: {!r}"),
+    ("OSError(5, 'Input/output error')", "[Errno 5] Input/output error")], ids=["opened", "read"])
+def test_a_module_that_cannot_be_read_is_a_usage_error(world, engines, monkeypatch, capsys, error, shown):
+    """The import of a module whose file cannot be opened or read raises the error of the operating system, as this
+    one does."""
+    module = engines / "stub_engine_closed.py"
+    module.write_text(f"raise {error}\n", "utf-8")
+    assert run_world(monkeypatch, world, "--engine", "stub_engine_closed:Engine", "--engine-path", engines) == 2
+    assert capsys.readouterr().err == (
+        "error: the engine 'stub_engine_closed:Engine' cannot be loaded: the module 'stub_engine_closed' cannot be "
+        f"imported ({shown.format(str(module))})\n")
+    assert not (world / "run" / "response.json").exists()
+
+
 @pytest.mark.parametrize("spec", ["os:sep", "os:path"])
 def test_an_attribute_that_is_not_a_class_is_a_usage_error(world, engines, monkeypatch, capsys, spec):
     assert run_world(monkeypatch, world, "--engine", spec) == 2

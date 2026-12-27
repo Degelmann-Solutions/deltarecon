@@ -208,7 +208,7 @@ not run or is not reproduced, these are all of them.
 ```json
 {
   "document": "walk_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "walk_id": "walk-run-n-full-run-n1-full",
   "manifest": { "path": "changes.json", "sha256": "…" },
@@ -245,10 +245,13 @@ their full content. [examples/walk/](examples/walk/) holds the walk result of a 
 | `totals` | Per quantity the signed sum of `newer - older` over every coordinate of the two recorded exports, computed and written as a contribution. |
 | `findings` | The findings, see [Findings](#findings). Each has a `code` and a `message`, and where they apply the `state`, the `revisions`, the `quantity`, the `diagnostic`, and the comparison (`compare`). |
 
-The walk result references the manifest, the responses and exports of the states,
-and the compare results with their deviation files. It references no run record,
-so the same two records and the same history give the same walk result, byte for
-byte, for a writer that writes the same value in the same way.
+The walk result references the manifest, the responses and exports of the
+states, and the compare results with their deviation files. It references no run
+record, so the same two records, the same tolerance profile or none, and the
+same history give the same walk result, byte for byte, for a writer that writes
+the same value in the same way and when every run gives the same response again:
+an error can pass, see [run.md](run.md#error-outcome), and an engine may not
+repeat its results exactly, see [compare.md](compare.md#replay-criterion).
 
 Ids: a state run has the run id `<walk_id>-state-<k>`. A step is numbered by the
 state it ends at; its comparison has the compare id `<walk_id>-step-<k>`. The
@@ -268,8 +271,8 @@ Orders:
   by state with its step, then the check of state n, then the totals.
 
 Schema assertions: every member above is present, apart from
-`not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`
-or `3.6` only; a state has an export exactly
+`not_shown_for_stage`, which an entry of `held` may hold in a document of `3.5`,
+`3.6`, or `3.7` only; a state has an export exactly
 when it succeeded, and a revision exactly when it is not state 0; an end has a
 comparison exactly when it is not reproduced; a step carries at least one
 revision, holds at least one contribution, and has a comparison exactly when one
@@ -431,8 +434,8 @@ Before anything runs, the search reads the walk folder under the
   another tolerance profile, other held kinds, or a manifest that differs, byte
   for byte, from the one the search derives again, apart from a
   `contract_version` the reader reads (a walk folder written under 1.0, 2.0,
-  3.0, 3.1, 3.2, 3.3, 3.4, or 3.5 holds the manifest with `1.0`, `2.0`, `3.0`,
-  `3.1`, `3.2`, `3.3`, `3.4`, or `3.5`), or when it fails the
+  3.0, 3.1, 3.2, 3.3, 3.4, 3.5, or 3.6 holds the manifest with `1.0`, `2.0`,
+  `3.0`, `3.1`, `3.2`, `3.3`, `3.4`, `3.5`, or `3.6`), or when it fails the
   [environment rule](#same-environment).
 
 The walk holds the same kinds as the search when the entries of `held` agree,
@@ -457,11 +460,18 @@ and nothing is written. A walk the search refuses, see
 [Check against a walk](#check-against-a-walk), is refused under the switch as
 well, before anything runs.
 
-The switch changes no value. The environment rule, see
+Without `target_only` the switch changes no value when every run of the walk
+would give the same response again. The environment rule, see
 [Same environment](#same-environment), has established before anything runs that
 every state of the walk ran on the request the search would send on the present
 engine. A state of the walk is therefore the run the search would make, and
-reading it instead of running it changes only who ran it.
+reading it instead of running it changes only who ran it. An error can pass, see
+[run.md](run.md#error-outcome): a state that ended with `error` in the walk is
+taken as it ended, also when a run of the search would succeed. With
+[`target_only`](#target-only-inner-states) the search would run an inner state on
+the target alone: one that did not succeed in the walk for a reason outside the
+target, such as a model check that is false, is still taken as it ended, although
+a run on the target would succeed.
 
 A **reused** state is no run of the search. It is read from the copy of the walk
 under `walk/` in the search folder: its request `request.json`, its response,
@@ -525,8 +535,14 @@ any other.
   periods of the time basis, and the rows of those windows; a point whose window
   is empty is left out. It is written once per state, into the folder
   `<state>.target/` at the root of the search folder, for example
-  `state-00.target/`, with `response.json`, `results.csv`, and, when the change
-  set names a manifest, a copy of `changes.json`. A view is derived and is no
+  `state-00.target/`, with `response.json`, `results.csv`, and a copy of the
+  manifest its change set names, the one that stands beside the response of the
+  state. A change set that enables no change needs no manifest; when it names one,
+  the view holds a copy only where that manifest stands beside the response of
+  the state with its hash. The manifest of a state taken from a walk folder of an
+  earlier version carries that version; the view repeats its hash, so it is this
+  manifest that stands beside the view, and not the `changes.json` that the
+  search writes at the root of its folder. A view is derived and is no
   run: it has no request and no run record, and the compare request names its
   response alone, so that comparison has no parameter diff.
 - The checks of the ends stay comparisons of the full states.
@@ -548,8 +564,14 @@ folder applies these rules; a folder that breaks one is no reference:
 - `states` holds the numbers 0 to n, each once, in order, where n is the number
   of changes of the manifest. State k names revision k of the manifest and the
   run id `<walk_id>-state-<k>`, and `walk_id` is that of the two records.
-- Every artifact the walk result and the documents it references list exists
-  with its hash.
+- Every artifact the walk result, its run record, and the request and the run
+  record of every state list exists with its hash, also through a referenced
+  document, except the manifest of a change set that enables no change. No rule
+  of this list asks for a file because such a manifest references it, directly
+  or through a referenced document, or because a release reference names it, be
+  it in a release identity or in `remainder`;
+  [README.md](README.md#artifact-references-and-byte-hashes) tells which release
+  references these are.
 - The steps lead from each state that succeeded to the next one that succeeded
   and carry exactly the revisions between them.
 - `ends` agree with the outcomes of state 0 and state n: an end that is
@@ -593,7 +615,10 @@ refuses a folder that breaks one with `search_mismatch`:
   succeeded and carries exactly the revisions between them.
 - Every artifact the search result, its run record, and the request and the run
   record of every state list exists with its hash, also through a referenced
-  document.
+  document, except the manifest of a change set that enables no change. No rule
+  of this list asks for a file because such a manifest references it, directly
+  or through a referenced document, or because a release reference names it, be
+  it in a release identity or in `remainder`.
 - The response of every state that succeeded names the domain reference of the
   two records, each read under the
   [reader rule for documents of earlier versions](README.md#version-compatibility).
@@ -640,7 +665,7 @@ A search has the findings of a walk, with these meanings, and one of its own:
 ```json
 {
   "document": "search_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "search_id": "search-run-n-full-run-n1-full",
   "walk": { "walk_id": "walk-run-n-full-run-n1-full", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -691,11 +716,18 @@ the walk; `search.result.json` and `search.run-record.json`. With a walk, the
 folder `walk/` holds byte copies of `walk.result.json`, `walk.run-record.json`,
 the request and the run record of every state, and every file any of them
 references, directly or through a referenced document, in their relative layout,
-so that every reference of the copied walk resolves inside the search folder.
+so that every reference of the copied walk resolves inside the search folder,
+with two exceptions. The artifact of a release reference in a release identity
+or in `remainder` is not copied: `walk/` holds the file only where something
+other than such a reference names it as well. The manifest of a change set that
+enables no change, which a walk folder need not hold, is copied with every file
+it references in turn, such an artifact again excepted, where the walk folder
+holds them all, each with its hash, and is left out otherwise.
 
 The search result references no run record, so the same two records, the same
-walk folder or none, the same switches, and the same history give the same search
-result, byte for byte.
+target, the same tolerance profile or none, the same walk folder or none, the
+same switches, and the same history give the same search result, byte for byte,
+when every run gives the same response again.
 
 Ids: a state run has the run id `<search_id>-state-<k>`; the comparison kept for
 a contribution the compare id `<search_id>-interval-<a>-<b>`; the checks of the
@@ -712,7 +744,8 @@ Orders:
 
 Schema assertions: every member above is present, `walk` and `missed` exactly
 together, `switches` optional; an entry of `held` may hold
-`not_shown_for_stage` in a document of `3.5` or `3.6` only; under `reuse_walk`
+`not_shown_for_stage` in a document of `3.5`, `3.6`, or `3.7` only; under
+`reuse_walk`
 `walk` and `runs.reused` are
 present, and without it neither `runs.reused` nor a state with `reused` is; a
 contribution has a comparison and contributes to at least one quantity; the
@@ -993,7 +1026,7 @@ none can be left out, and the isolation does not try them all.
 ```json
 {
   "document": "isolation_result",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "stage": "liability_cashflow",
   "isolation_id": "isolate-walk-run-n-run-n1-1",
   "walk": { "walk_id": "walk-run-n-run-n1", "result": { "path": "walk/walk.result.json", "sha256": "…" } },
@@ -1053,7 +1086,8 @@ of the elements, with an order file its copy `order.json`, the comparison of the
 step or the contribution in the copy, the response of every subset run, and the
 comparison of every subset run that succeeded. It references no run record and
 holds no time, so the same folder, the same order file or none, the same
-revision, and the same history give the same isolation result, byte for byte.
+revision, and the same history give the same isolation result, byte for byte,
+when every run gives the same response again.
 
 Orders:
 
@@ -1071,20 +1105,24 @@ Orders:
 
 Schema assertions: every member above is present, but `order`, which only an
 isolation given an order file holds, and `without_groups`, which a document of
-3.6 may hold and one of 3.5 does not, and of `walk` and `search` exactly one;
-`contract_version` is `3.5` or `3.6`, and no other version; `elements`,
-`selected`, the elements of a run, the `elements` of an entry of
+3.6 or 3.7 may hold and one of 3.5 does not, and of `walk` and `search` exactly
+one; `contract_version` is `3.5`, `3.6`, or `3.7`, and no other version;
+`elements`, `selected`, the elements of a run, the `elements` of an entry of
 `without_groups`, and every unit hold at least one id, and no id twice; `levels`
 holds at least one level, a level at least one unit, and `without` and
 `without_groups` at least one entry; a run has a comparison exactly when its
-outcome is `succeeded`, and a run without that outcome does not reproduce.
+outcome is `succeeded`, and a run without that outcome does not reproduce. In a
+document of 3.7 `reproduces` is `false` in every entry of `without` and in every
+entry of `without_groups`, since the selected set no longer reproduces without
+any one of its elements or any one of its groups; in a document of 3.5 or of 3.6
+the schema admits `true` there.
 
 ## Element order
 
 ```json
 {
   "document": "element_order",
-  "contract_version": "3.6",
+  "contract_version": "3.7",
   "groups": [ ["909eeec…:…/__init__.py:2"], ["909eeec…:…/__init__.py:1"] ]
 }
 ```
@@ -1108,8 +1146,8 @@ search: since 3.6 the levels over the groups of the selected elements, which the
 token rule forms and not the file, follow its levels.
 
 Schema assertions: every member above is present, and no other; `contract_version`
-is `3.5` or `3.6`, and no other version; `groups` holds at least one group, and a
-group at least one id.
+is `3.5`, `3.6`, or `3.7`, and no other version; `groups` holds at least one
+group, and a group at least one id.
 
 ## Run record of an isolation
 
@@ -1136,7 +1174,8 @@ search checked against a walk copies it, see [Search result](#search-result), or
 `search.run-record.json`, the request and the run record of every state, also of
 a state it took from the walk, and every file any of them references, directly
 or through a referenced document, in their relative layout, so that every
-reference of the copy resolves inside the folder. It further holds
+reference of the copy resolves inside the folder, with the same two exceptions.
+It further holds
 `elements.json`; with an order file its byte copy `order.json`; one folder
 `run-<n>/` per subset run with its request, its copy of the manifest, its
 response, its export when it succeeded, and its run record;

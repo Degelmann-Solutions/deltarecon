@@ -8,43 +8,51 @@ run and its replay (``conftest.py``).
 """
 from __future__ import annotations
 
+import ast
+import errno
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
-from pathlib import Path
+from contextlib import contextmanager, nullcontext
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 
 from degelmann.deltarecon import changes as changes_contract
 from degelmann.deltarecon.__main__ import main
 from degelmann.deltarecon.documents import (CHANGES_SCHEMA, CONTRACT_VERSION, RECORD_SCHEMA, RUN_REQUEST, RUN_SCHEMA,
-                                  Rejection, document_bytes, read_document, schema_errors, sha256_bytes, sha256_file)
+                                  SCHEMA_FOLDERS, Rejection, artifact_file, artifact_path, check_artifact,
+                                  document_bytes, is_file, load_schemas, read_document, schema_errors, sha256_bytes,
+                                  sha256_file)
 from degelmann.deltarecon.export import (check_export, export_bytes, export_errors, format_number,
                                is_profile_number, read_export)
 from degelmann.deltarecon.compare import COMPARE_SCHEMA
 from degelmann.deltarecon.protocol import LIABILITY_CASHFLOW, StageDeclaration
 from degelmann.deltarecon.regression import read_regression_input, regression
 from degelmann.deltarecon.replay import check_response, replay
-from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageError, run_request
+from degelmann.deltarecon.run import SCRATCH_PREFIX, ModelPointFailure, UsageError, error_message, run_request
 
-from conftest import (CLONE, CLONE_NAME, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
+from conftest import (CLONE, CLONE_NAME, ERRORS, EXACT, LAPSE_TABLE, MODEL_CODE, NEW_BUSINESS, PARAMS, PARAMS_RATE,
                       POINTS, POINTS_B, POINT_TABLE, PRODUCT_FOLDER, RECORD_ID, RELEASE_N, REPOSITORIES, START,
-                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_documents_valid, change, cli,
-                      clone_state, commit, committed, deviation_rows, edit_file, expected_deviations,
-                      folder_hashes, git, patch_text, rehash, require_clone, roles, run_stub, set_back_deep, stored,
-                      stub_regression, stub_release, stub_request, text, throwaway, with_columns, with_manifest,
-                      model_request, without_volatile, written_under)
+                      REPOSITORY_URL, ROOT, StubEngine, StubSession, assert_a_path_with_a_drive_counts_as_missing,
+                      assert_documents_valid, assert_each_unreadable_file_is_named, at_a_terminal,
+                      breaking_off, change, cli, clone_state, commit, committed, deviation_rows, edit_file,
+                      expected_deviations, folder_hashes, git, goes_on, patch_text, pressed, rehash, require_clone,
+                      roles, run_stub, set_back_deep, stops, store, stored, stub_regression, stub_release, stub_request,
+                      text, throwaway, unreadable, with_columns, with_manifest, model_request, without_volatile,
+                      written_under)
 
 CORE_MODULES = ["errors", "documents", "export", "changes", "run", "compare", "signature", "replay", "regression",
-                "elements", "derive", "walk", "search", "attributes", "workers", "engine_selection", "quickstart",
-                "__main__"]
+                "elements", "derive", "walk", "search", "attributes", "workers", "interruption", "engine_selection",
+                "quickstart", "__main__"]
 POINTS_PLUS_E = POINTS + "MP-E,0,1,7\n"
 
 
@@ -64,7 +72,7 @@ def test_full_run_exports_every_model_point_and_writes_the_record(world):
         stored(folder / "request.json")
     for member in ("stage", "run_id", "release", "changes", "selection"):
         assert response[member] == request[member]
-    assert response["contract_version"] == record["contract_version"] == "3.6"
+    assert response["contract_version"] == record["contract_version"] == "3.7"
     assert response["time_basis"] == {"id": "policy_month"}
     assert response["model_points"] == [
         {"model_point_id": "MP-A", "first_period": 12, "last_period": 13},
@@ -127,10 +135,13 @@ def request_bytes(world: Path, **members) -> bytes:
     ("duplicate-member", "duplicate_member"), ("wrong-version", "unsupported_version"),
     ("empty-selection", "schema_violation"), ("duplicate-selection", "schema_violation"),
     ("unknown-member", "schema_violation"), ("a-response", "schema_violation"),
-    ("no-version", "schema_violation")])
+    ("no-version", "schema_violation"),
+    ("change-as-a-list", "schema_violation"), ("changes-nested-deeply", "schema_violation")])
 def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
     valid = request_bytes(world)
     text = valid.decode("utf-8")
+    changes = {"enabled": [["a"]], "manifest": {"path": "changes.json", "sha256": "0" * 64}}
+    nested = b"[" * 2000 + b"]" * 2000
     data = {
         "not-json": b"{ this is not JSON",
         "non-finite": text.replace('"N"', "NaN", 1).encode("utf-8"),
@@ -150,6 +161,9 @@ def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
                                       "diagnostics": [{"code": "invalid_json", "message": "x"}]}),
         "no-version": document_bytes({k: v for k, v in stub_request(world).items()
                                       if k != "contract_version"}),
+        "change-as-a-list": request_bytes(world, changes=changes),
+        "changes-nested-deeply": request_bytes(world, changes={**changes, "enabled": ["@"]}).replace(
+            b'"@"', nested + b", " + nested),
     }[case]
     result, engine = run_stub(world, data)
     folder = world / "run"
@@ -158,7 +172,7 @@ def test_bad_request_is_rejected_with_the_response_alone(world, case, code):
     response = stored(folder / "response.json")
     assert not schema_errors(response, RUN_SCHEMA)
     assert [d["code"] for d in response["diagnostics"]] == [code]
-    assert response["contract_version"] == "3.6"
+    assert response["contract_version"] == "3.7"
     # Stage and run id are repeated where they can be read.
     readable = case not in {"not-json", "non-finite", "too-large", "not-an-object", "byte-order-mark",
                             "duplicate-member", "lone-surrogate"}
@@ -284,20 +298,23 @@ def test_diagnostics_follow_the_order_of_the_checks(world):
 # --- changes ------------------------------------------------------------------------
 
 
-def test_the_core_passes_on_every_realisation_type_the_engine_declares(world):
-    """The core does not cut the types down to text patches and applies no change itself."""
+@pytest.mark.parametrize("version, members", [(CONTRACT_VERSION, {}), ("3.3", {}), ("3.3", {"span": "x"})])
+def test_the_core_passes_on_every_realisation_type_the_engine_declares(world, version, members):
+    """The core does not cut the types down to text patches and applies no change itself. It leaves the members of such
+    a type to the engine, also one with the name ``span``, which no element has in a manifest of 3.3."""
     class SwitchEngine(StubEngine):
         realisations = frozenset({"text_patch", "engine_switch"})
 
-    switch = {"type": "engine_switch", "switch": "RC-1"}
+    switch = {"type": "engine_switch", "switch": "RC-1", **members}
     entries = [change("chg-switch", None, world / "run", realisation=switch, **{"class": "code"}),
                change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run"),
                change("chg-unused", None, world / "run", realisation={**switch, "switch": "RC-2"})]
-    changes = with_manifest(world, entries, ["chg-point-b", "chg-switch"])
+    changes = with_manifest(world, entries, ["chg-point-b", "chg-switch"], contract_version=version)
     result, engine = run_stub(world, stub_request(world, changes=changes), SwitchEngine())
     assert result.outcome == "succeeded"
     assert [(c["id"], c["realisation"]["type"]) for c in engine.received] == [
         ("chg-switch", "engine_switch"), ("chg-point-b", "text_patch")]
+    assert engine.received[0]["realisation"] == switch
     assert check_export(result.response, result.export_path)[("MP-B", 1)] == [4, 8]
     assert replay(world / "run" / "run-record.json", SwitchEngine(), repositories=world).outcome == \
         "reproduced_exactly"
@@ -626,6 +643,8 @@ def assert_error_run(world: Path, result, code: str, folder: str = "run") -> dic
     assert [d["code"] for d in response["diagnostics"]] == [code]
     for member in ("stage", "run_id", "release", "changes", "selection"):
         assert response[member] == request[member]
+    assert response.get("target") == request.get("target")
+    assert response["domain_reference"] == {"id": "liability_cashflow", "version": "3"}
     assert "failed_model_points" not in response and "export" not in response
     record = stored(path / "run-record.json")
     assert record["outcome"] == "error" and roles(record["outputs"]) == {"response": "response.json"}
@@ -720,9 +739,10 @@ def test_an_engine_that_raises_while_it_restores_or_reads_the_state_ends_with_th
     assert SCRATCH_PREFIX not in diagnostic["message"]
 
 
-def test_an_engine_error_with_an_empty_message_is_named_by_its_kind_alone(world):
-    result, _ = run_stub(world, engine=ScratchEngine("enter", lambda message: RuntimeError()), folder="empty")
-    assert assert_error_run(world, result, "state_not_readable", folder="empty")["message"] == "RuntimeError"
+@pytest.mark.parametrize("kind", [RuntimeError, SystemExit])
+def test_an_engine_error_with_an_empty_message_is_named_by_its_kind_alone(world, kind):
+    result, _ = run_stub(world, engine=ScratchEngine("enter", lambda message: kind()), folder="empty")
+    assert assert_error_run(world, result, "state_not_readable", folder="empty")["message"] == kind.__name__
 
 
 def test_a_rejection_and_a_usage_error_of_the_engine_keep_their_meaning(world):
@@ -731,6 +751,251 @@ def test_a_rejection_and_a_usage_error_of_the_engine_keep_their_meaning(world):
     with pytest.raises(UsageError):
         run_stub(world, engine=ScratchEngine("resolve", UsageError), folder="usage")
     assert sorted(p.name for p in (world / "usage").iterdir()) == ["request.json"]
+
+
+class ProjectionBreaks(ScratchEngine):
+    """Raises ``error`` while it projects the state through ``method``: in ``project`` for the second model point,
+    in ``project_many`` and ``project_target`` at the call or, with ``read``, after the first outcome was read."""
+
+    def __init__(self, method: str, read: bool = False, error=OSError):
+        super().__init__("projection", error)
+        self.method, self.read = method, read
+
+    @contextmanager
+    def open(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()):
+        with super().open(stage, release, enabled, manifest_dir, repositories, hold) as session:
+            project = session.project
+
+            def at_the_second(model_point_id):
+                if model_point_id != "MP-A":
+                    self.fail("projection", repositories)
+                return project(model_point_id)
+
+            def at_the_call(model_point_ids, *target):
+                self.fail("projection", repositories)
+
+            def while_read(model_point_ids, *target):
+                yield project(model_point_ids[0])
+                self.fail("projection", repositories)
+
+            setattr(session, self.method, at_the_second if self.method == "project" else
+                    while_read if self.read else at_the_call)
+            yield session
+
+
+# Each way a session projects a state: point by point, the selection at once, and a target, the last two also with
+# their outcomes read one by one.
+PROJECTIONS = [("project", False), ("project_many", False), ("project_many", True), ("project_target", False),
+               ("project_target", True)]
+each_projection = pytest.mark.parametrize("method, read", PROJECTIONS, ids=[
+    method + (" read one by one" if read else "") for method, read in PROJECTIONS])
+
+
+def projected_by(world: Path, method: str) -> dict:
+    """The stub request that makes a session project through ``method``."""
+    return stub_request(world, **({"target": {"quantities": ["Anzahl Verträge"]}} if method == "project_target" else {}))
+
+
+@each_projection
+def test_an_engine_that_raises_while_it_projects_the_state_ends_with_the_outcome_error(world, method, read):
+    result, _ = run_stub(world, projected_by(world, method), ProjectionBreaks(method, read))
+    # The kind of error and the last line of its message; no folder of this machine.
+    assert assert_error_run(world, result, "state_not_calculated") == {
+        "code": "state_not_calculated",
+        "message": "OSError: cannot read <scratch>/rel/points.csv beside <repositories>/rel/params.csv"}
+    # The inventory was read before the state was projected, so the record holds it, as that of a succeeded run.
+    run_stub(world, projected_by(world, method), folder="succeeded")
+    broken_off, succeeded = (stored(world / folder / "run-record.json") for folder in ("run", "succeeded"))
+    assert succeeded["outcome"] == "succeeded" and broken_off["parameters"] == succeeded["parameters"] != []
+
+
+@pytest.mark.parametrize("engine, outcome, message", [
+    (ScratchEngine("enter", lambda message: OSError("no table caf\udce9.csv")), "error", "OSError: no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: OSError("no table caf\udce9.csv")), "error",
+     "OSError: no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: ModelPointFailure("no table caf\udce9.csv")), "failed",
+     "no table caf\\udce9.csv"),
+    (ProjectionBreaks("project", error=lambda message: Rejection("invalid_manifest", "no table caf\udce9.csv")), "rejected",
+     "no table caf\\udce9.csv"),
+], ids=["read", "calculated", "failed", "rejected"])
+def test_a_message_writes_a_character_utf_8_cannot_encode_as_its_escape(world, engine, outcome, message):
+    """A text may name a file whose name is not UTF-8; no document can hold that character."""
+    result, _ = run_stub(world, engine=engine)
+    assert_documents_valid(world / "run")
+    response = stored(world / "run" / "response.json")
+    assert response["outcome"] == result.outcome == outcome
+    assert {entry["message"] for entry in response.get("diagnostics") or response["failed_model_points"]} == {message}
+
+
+def test_a_message_names_neither_folder_however_the_error_writes_the_path(monkeypatch, tmp_path):
+    """On Windows the text of a file error doubles every backslash of its path."""
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "C:\\Users\\someone\\Temp")
+    path = f"C:\\Users\\someone\\Temp\\{SCRATCH_PREFIX}ab12\\rel\\points.csv"
+    assert error_message(FileNotFoundError(2, "No such file", path), tmp_path) == \
+        "FileNotFoundError: [Errno 2] No such file: '<scratch>\\\\rel\\\\points.csv'"
+    assert error_message(ValueError(f"cannot read {path}"), tmp_path) == "ValueError: cannot read <scratch>\\rel\\points.csv"
+    assert error_message(ValueError("cannot read " + path.replace("\\", "/")), tmp_path) == \
+        "ValueError: cannot read <scratch>/rel/points.csv"
+    doubled = str(tmp_path).replace("/", "//").replace("\\", "\\\\")
+    assert error_message(ValueError(f"cannot read {doubled}/rel"), tmp_path) == "ValueError: cannot read <repositories>/rel"
+    # The slashes before the path stay, as in every message before contract 3.7.
+    assert error_message(ValueError(f"no repository file://{tmp_path.as_posix()}/rel"), tmp_path) == \
+        "ValueError: no repository file://<repositories>/rel"
+    # As Python reads the name of a folder that is not UTF-8.
+    latin = tmp_path / "caf\udce9"
+    for error in (FileNotFoundError(2, "No such file", f"{latin}/rel"), ValueError(f"No such file: '{latin}/rel'")):
+        assert error_message(error, latin).endswith("No such file: '<repositories>/rel'")
+    # A container may hold the clone at the root of its system, which has no name.
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "/")
+    assert error_message(ValueError(f"cannot read /{SCRATCH_PREFIX}ab12/rel beside /rel/params.csv"), Path("/")) == \
+        "ValueError: cannot read <scratch>/rel beside /rel/params.csv"
+
+
+def test_a_message_names_a_folder_beside_the_repositories_as_it_is(tmp_path):
+    """Its name may begin as theirs does."""
+    repositories = tmp_path / "repos"
+    for name in ("repos-old", "repos2", "repos_old", "repos.bak", "repos--old"):
+        text = f"cannot read {tmp_path / name}"
+        assert error_message(ValueError(text), repositories) == f"ValueError: {text}"
+    for named in ("{}", "'{}'", "{}.", "{}: it is no folder", "{}, a folder", "{}/rel", "{}->/rel", "{}...failed"):
+        assert error_message(ValueError(named.format(repositories)), repositories) == \
+            "ValueError: " + named.format("<repositories>")
+
+
+class ClosingFails(ProjectionBreaks):
+    """Raises ``closing`` while a state is closed whose projection raised ``error`` for the second model point."""
+
+    def __init__(self, closing: BaseException, error: BaseException = ValueError("no rate for age 37")):
+        super().__init__("project", error=lambda message: error)
+        self.closing = closing
+
+    @contextmanager
+    def open(self, *arguments):
+        with super().open(*arguments) as session:
+            try:
+                yield session
+            finally:
+                raise self.closing
+
+
+@pytest.mark.parametrize("closing", [PermissionError("the scratch folder is in use"), ERRORS["panic"](),
+                                     ERRORS["exit"]()], ids=["error", "panic", "exit"])
+def test_an_error_while_a_state_that_broke_off_is_closed_does_not_replace_the_first(world, closing):
+    result, _ = run_stub(world, engine=ClosingFails(closing))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == "ValueError: no rate for age 37"
+
+
+def test_an_error_while_a_state_is_closed_decides_after_a_failed_model_point_and_not_after_a_rejection(world):
+    """A rejection has ended the run already, as an error has; a model point that has failed has not."""
+    closing = PermissionError("the scratch folder is in use")
+    result, _ = run_stub(world, engine=ClosingFails(closing, ModelPointFailure("no rate for age 37")), folder="failed")
+    assert assert_error_run(world, result, "state_not_readable", folder="failed")["message"] == \
+        "PermissionError: the scratch folder is in use"
+    result, _ = run_stub(world, engine=ClosingFails(closing, Rejection("invalid_manifest", "no such table")))
+    assert result.outcome == "rejected"
+    assert result.response["diagnostics"] == [{"code": "invalid_manifest", "message": "no such table"}]
+
+
+@pytest.mark.parametrize("where", ENGINE_CALLS)
+def test_a_sys_exit_while_the_state_is_restored_or_read_is_an_error_of_that_state(world, where):
+    """In a worker process as well (``tests/test_workers.py``)."""
+    result, _ = run_stub(world, engine=ScratchEngine(where, lambda message: ERRORS["exit"]()))
+    assert assert_error_run(world, result, "state_not_readable")["message"] == "SystemExit: no licence"
+    for handler in (stops, goes_on):  # what the engine raises when it has a handler of its own for Ctrl+C is not
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            run_stub(world, engine=ScratchEngine(where, lambda message: pressed(handler)), folder=handler.__name__)
+        assert [p.name for p in (world / handler.__name__).iterdir()] == ["request.json"]
+
+
+@each_projection
+def test_a_sys_exit_while_the_state_is_projected_is_an_error_of_that_state(world, method, read):
+    result, _ = run_stub(world, projected_by(world, method),
+                         ProjectionBreaks(method, read, lambda message: ERRORS["exit"]()))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == "SystemExit: no licence"
+    for handler in (stops, goes_on):  # what the engine raises when it has a handler of its own for Ctrl+C is not
+        with at_a_terminal(), pytest.raises(KeyboardInterrupt):
+            run_stub(world, projected_by(world, method),
+                     ProjectionBreaks(method, read, lambda message: pressed(handler)), folder=handler.__name__)
+        assert [p.name for p in (world / handler.__name__).iterdir()] == ["request.json"]
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="Windows has no alarm")
+def test_an_alarm_that_limits_the_time_of_a_calculation_is_an_error_of_the_state(world):
+    def late(number, frame):
+        raise TimeoutError("the projection took more than 60 s")
+
+    with at_a_terminal():
+        result, _ = run_stub(world, engine=ProjectionBreaks(
+            "project", error=lambda message: pressed(late, signal.SIGALRM)))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == \
+        "TimeoutError: the projection took more than 60 s"
+
+
+@pytest.mark.parametrize("error, message", [(ValueError("no rate for age 37"), "ValueError: no rate for age 37"),
+                                            (SystemExit(0), "SystemExit: 0")], ids=["error", "exit"])
+def test_the_command_reports_a_run_whose_projection_broke_off(world, monkeypatch, capsys, error, message):
+    """Its exit status is that of a run with the outcome ``error``, whatever status a ``sys.exit`` names."""
+    path = store(world, stub_request(world))
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine",
+                        lambda: ProjectionBreaks("project", error=lambda message: error))
+    assert main(["run", str(path), "--repositories", str(world)]) == 1
+    output = capsys.readouterr()
+    assert "outcome: error" in output.out and output.err == ""
+    assert f"state_not_calculated: {message}" in output.out
+
+
+@each_projection
+def test_a_rejection_and_a_usage_error_while_the_state_is_projected_keep_their_meaning(world, method, read,
+                                                                                       monkeypatch, capsys):
+    request = projected_by(world, method)
+    rejecting = ProjectionBreaks(method, read, lambda message: Rejection("invalid_manifest", message))
+    result, _ = run_stub(world, request, rejecting)
+    assert result.outcome == "rejected" and result.response["diagnostics"][0]["code"] == "invalid_manifest"
+    assert stored(world / "run" / "run-record.json")["parameters"] == []
+    # What the engine calculated before it rejected the request is not returned.
+    assert set(result.response) == {"document", "contract_version", "stage", "domain_reference", "run_id", "outcome",
+                                    "diagnostics"}
+    assert sorted(p.name for p in (world / "run").iterdir()) == ["request.json", "response.json", "run-record.json"]
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks(method, read, UsageError))
+    path = store(world, request, "usage")
+    assert main(["run", str(path), "--repositories", str(world)]) == 2
+    assert capsys.readouterr().err.startswith("error: first line")
+    assert sorted(p.name for p in path.parent.iterdir()) == ["request.json"]
+
+
+def answered(method: str, answer):
+    """The stub engine whose session gives ``answer(outcomes)`` in the place of the outcomes of ``method``."""
+    class Answering(StubEngine):
+        @contextmanager
+        def open(self, *arguments):
+            with super().open(*arguments) as session:
+                outcomes = session.project_target if method == "project_target" else (
+                    lambda model_point_ids: [session.project(point) for point in model_point_ids])
+                setattr(session, method, lambda *arguments: answer(outcomes(*arguments)))
+                yield session
+    return Answering()
+
+
+@pytest.mark.parametrize("method", ["project_many", "project_target"])
+def test_an_answer_that_is_no_list_of_outcomes_is_an_error_and_a_list_of_another_length_stops_the_run(world, method):
+    request = projected_by(world, method)
+    result, _ = run_stub(world, request, answered(method, lambda outcomes: None))
+    assert assert_error_run(world, result, "state_not_calculated")["message"] == \
+        "TypeError: 'NoneType' object is not iterable"
+    # A failure of no model point: ``failed`` has to name one, so the call that raises it breaks the run off.
+    result, _ = run_stub(world, request, ProjectionBreaks(method, error=ModelPointFailure), folder="unnamed")
+    assert assert_error_run(world, result, "state_not_calculated", folder="unnamed")["message"].startswith(
+        "ModelPointFailure: cannot read <scratch>")
+    # As the outcome of its model point it fails that point.
+    result, _ = run_stub(world, request, folder="named", engine=answered(
+        method, lambda outcomes: outcomes[:3] + [ModelPointFailure("no lapse rate")]))
+    assert result.outcome == "failed"
+    assert result.response["failed_model_points"] == [{"model_point_id": "MP-D", "message": "no lapse rate"}]
+    for count, answer in ((3, lambda outcomes: outcomes[:3]), (5, lambda outcomes: outcomes + outcomes[:1])):
+        folder = f"count-{count}"
+        with pytest.raises(RuntimeError, match=f"^the engine returns {count} outcomes for 4 model points$"):
+            run_stub(world, request, answered(method, answer), folder=folder)
+        assert sorted(p.name for p in (world / folder).iterdir()) == ["request.json"]
 
 
 def test_a_model_point_failure_stays_failed_and_an_error_of_the_core_stops_the_run(world, monkeypatch):
@@ -776,24 +1041,51 @@ def test_a_run_whose_engine_raised_is_reproduced_with_another_scratch_folder(wor
     monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ScratchEngine("parameters", ValueError))
     assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 1
     assert "replay: not_reproduced" in capsys.readouterr().out
-    # An engine that raises while it resolves a recorded error run leaves it to the repeated run.
+    # An engine that raises while it resolves the release leaves it to the repeated run, also when what it raises is no
+    # ``Exception``.
+    for error in (OSError, lambda message: ERRORS["panic"](), lambda message: ERRORS["exit"]()):
+        shutil.rmtree(world / "run")
+        run_stub(world, engine=ScratchEngine("resolve", error))
+        assert replay(folder / "run-record.json", ScratchEngine("resolve", error), repositories=world).outcome == \
+            "reproduced_exactly"
+    # What ends the command ends it there as well: it is not left to the repeated run, in which the engine calls
+    # ``sys.exit``.
     remove_replay(folder)
-    shutil.rmtree(world / "run")
-    run_stub(world, engine=ScratchEngine("resolve"))
-    assert replay(folder / "run-record.json", ScratchEngine("resolve"), repositories=world).outcome == \
-        "reproduced_exactly"
+    for ends in (KeyboardInterrupt, UsageError):
+        raises = iter([ends])
+        with pytest.raises(ends):
+            replay(folder / "run-record.json", ScratchEngine("resolve", lambda message: next(raises, error)(message)),
+                   repositories=world)
+        assert not (folder / "replay").exists()
+
+
+def test_a_run_whose_projection_broke_off_is_replayed_by_its_response(world, monkeypatch, capsys):
+    run_stub(world, engine=ProjectionBreaks("project"))
+    folder = world / "run"
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks("project"))
+    assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 0
+    assert "replay: reproduced_exactly" in capsys.readouterr().out
+    assert (folder / "replay" / "response.json").read_bytes() == (folder / "response.json").read_bytes()
+    # The same error while the state is read, another error, and no error write another response.
+    for engine in (ScratchEngine("parameters"), ProjectionBreaks("project", error=ValueError), StubEngine()):
+        remove_replay(folder)
+        assert replay(folder / "run-record.json", engine, repositories=world).outcome == "not_reproduced"
 
 
 class ReadError(Exception):
     """The kind of error of the example ``state-not-readable``."""
 
 
+class RuleError(Exception):
+    """The kind of error of the example ``state-not-calculated``."""
+
+
 class AnyRelease(StubEngine):
     """Restores the stub folder ``rel`` for any release identity, as the examples name opaque ones."""
 
-    def __init__(self, points: str | None = None, raises: bool = False):
+    def __init__(self, points: str | None = None, raises: bool = False, breaks_off: bool = False):
         super().__init__()
-        self.points, self.raises = points, raises
+        self.points, self.raises, self.breaks_off = points, raises, breaks_off
 
     def _folder(self, release, repositories) -> Path:
         folder = Path(repositories) / "rel"
@@ -807,18 +1099,23 @@ class AnyRelease(StubEngine):
             if self.raises:
                 raise ReadError(f"the table {scratch}/tables/lapse_table.csv has no column policy_year")
             with super().open(stage, release, enabled, manifest_dir, repositories, hold) as session:
+                if self.breaks_off:
+                    session.project = breaking_off(session, RuleError(
+                        f"the rule {scratch}/rules/lapse_rate.txt uses a name that the state does not define"))
                 yield session
 
 
-@pytest.mark.parametrize("case, engine", [
-    ("no-model-point", lambda: AnyRelease("id,first,last,base\n")),
-    ("invalid-model-point-id", lambda: AnyRelease(POINTS + ",0,0,1\n")),
-    ("state-not-readable", lambda: AnyRelease(raises=True)),
+@pytest.mark.parametrize("case, engine, version", [
+    ("no-model-point", lambda: AnyRelease("id,first,last,base\n"), "3.0"),
+    ("invalid-model-point-id", lambda: AnyRelease(POINTS + ",0,0,1\n"), "3.0"),
+    ("state-not-readable", lambda: AnyRelease(raises=True), "3.0"),
+    ("state-not-calculated", lambda: AnyRelease(breaks_off=True), "3.7"),
 ])
-def test_the_error_examples_of_the_pack_are_written_by_the_core(world, case, engine):
+def test_the_error_examples_of_the_pack_are_written_by_the_core(world, case, engine, version):
     example = ROOT / "contracts" / "v3" / "examples" / "negative" / case
     shutil.copyfile(example / "request.json", world / "run" / "request.json")
-    with written_under("3.0"):  # the examples are 3.0 documents
+    assert stored(example / "request.json")["contract_version"] == version
+    with written_under(version):
         result = run_request(world / "run" / "request.json", engine(), repositories=world)
     assert result.outcome == "error"
     assert (world / "run" / "response.json").read_bytes() == (example / "response.json").read_bytes()
@@ -836,13 +1133,15 @@ def test_an_error_run_with_enabled_changes_lists_its_manifest_and_is_replayed(wo
     done = replay(world / "run" / "run-record.json", ScratchEngine("resolve"), repositories=world)
     assert done.outcome == "reproduced_exactly"
     assert (world / "run" / "replay" / "changes.json").read_bytes() == (world / "run" / "changes.json").read_bytes()
-    # A manifest that fails its artifact check is left out; the run still ends with an error.
-    path = world / "other" / "request.json"
-    path.parent.mkdir()
-    path.write_bytes(document_bytes(request))
-    (path.parent / "changes.json").write_bytes(b"{}")
-    assert run_request(path, ScratchEngine("resolve"), repositories=world).outcome == "error"
-    assert roles(stored(path.parent / "run-record.json")["inputs"]) == {"request": "request.json"}
+    # A manifest that fails its artifact check or cannot be read is left out; the run still ends with an error.
+    for name in ("altered", "unreadable"):
+        path, manifest = (world / name / file for file in ("request.json", "changes.json"))
+        path.parent.mkdir()
+        path.write_bytes(document_bytes(request))
+        manifest.write_bytes(b"{}" if name == "altered" else (world / "run" / "changes.json").read_bytes())
+        with unreadable(manifest) if name == "unreadable" else nullcontext():
+            assert run_request(path, ScratchEngine("resolve"), repositories=world).outcome == "error"
+        assert roles(stored(path.parent / "run-record.json")["inputs"]) == {"request": "request.json"}
 
 
 def test_a_run_of_one_request_repeated_differs_only_in_its_record(world):
@@ -926,6 +1225,7 @@ def test_export_quotes_only_where_the_profile_requires_it(tmp_path):
     ("MP-A,0\n", "export_format"), ("MP-A,0,1,2\n", "export_format"), (",0,1\n", "export_format"),
     ("MP-A,0,1\r\n", "export_format"), ("MP-A,0,1", "export_format"), ("\nMP-A,0,1\n", "export_format"),
     ('MP-"A,0,1\n', "export_format"), ('"MP-A",0,1\n', "export_format"), ('MP-A,0,"1"\n', "export_format"),
+    ('"MP\rA",0,1\n', "export_format"),  # quoted as the profile asks, but only a model point table may hold it
 ])
 def test_export_reader_grammar(tmp_path, body, code):
     path = tmp_path / "results.csv"
@@ -1030,7 +1330,7 @@ def test_replay_of_an_unchanged_run_is_reproduced_exactly(world, with_changes):
     record = stored(folder / "replay-record.json")
     assert not schema_errors(record, RECORD_SCHEMA)
     assert record["procedure"] == {"type": "replay"} and record["outcome"] == "reproduced_exactly"
-    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.6"
+    assert record["stage"] == "liability_cashflow" and record["contract_version"] == "3.7"
     # Every execution has its own record id: the replay, the repeated run, and the recorded run.
     repeated = stored(folder / "replay" / "run-record.json")
     assert RECORD_ID.fullmatch(record["record_id"]) and RECORD_ID.fullmatch(repeated["record_id"])
@@ -1301,6 +1601,21 @@ def test_a_repeated_run_that_does_not_succeed_is_not_reproduced(world, monkeypat
     assert compared["outcome"] == "rejected" and compared["diagnostics"][0]["code"] == "model_point_failed"
 
 
+def test_a_repeated_run_that_breaks_off_is_not_reproduced(world, monkeypatch, capsys):
+    """As for a repeated run whose state cannot be opened; under 3.6 the command ended with the engine's error."""
+    recorded_run(world)
+    folder = world / "run"
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda: ProjectionBreaks("project"))
+    assert main(["replay", str(folder / "run-record.json"), "--repositories", str(world)]) == 1
+    output = capsys.readouterr().out
+    assert "replay: not_reproduced" in output and "comparison: rejected" in output
+    assert "state_not_calculated" in output
+    assert stored(folder / "replay-record.json")["outcome"] == "not_reproduced"
+    assert stored(folder / "replay" / "response.json")["outcome"] == "error"
+    (diagnostic,) = stored(folder / "replay-compare.result.json")["diagnostics"]
+    assert diagnostic["code"] == "state_not_calculated"
+
+
 def test_not_reproduced_replay_prints_the_coordinates_and_exits_non_zero(world, monkeypatch, capsys):
     recorded_run(world)
     folder = world / "run"
@@ -1340,12 +1655,14 @@ def test_replay_removes_its_folder_when_the_repeated_run_raises(world, monkeypat
     with pytest.raises(RuntimeError, match="parameter inventory"):
         replay(folder / "run-record.json", CoreBreaker(), repositories=world)
     assert not (folder / "replay").exists() and folder_hashes(folder) == before
-    # An engine that raises is no error of the core: the repeated run ends with an error.
-    done = replay(folder / "run-record.json", OpenBreaks(), repositories=world)
-    assert done.outcome == "not_reproduced"
-    assert stored(folder / "replay" / "response.json")["outcome"] == "error"
-    assert done.compare_result["diagnostics"][0]["code"] == "state_not_readable"
-    remove_replay(folder)
+    # An engine that raises is no error of the core: the repeated run ends with an error, also when the engine asks for
+    # the end of the command with the status of a success.
+    for engine in (OpenBreaks(), ScratchEngine("resolve"), ScratchEngine("resolve", lambda message: SystemExit(0))):
+        done = replay(folder / "run-record.json", engine, repositories=world)
+        assert done.outcome == "not_reproduced"
+        assert stored(folder / "replay" / "response.json")["outcome"] == "error"
+        assert done.compare_result["diagnostics"][0]["code"] == "state_not_readable"
+        remove_replay(folder)
     assert replay(folder / "run-record.json", StubEngine(), repositories=world).outcome == "reproduced_exactly"
     # Neither does a comparison that raises leave a file behind.
     remove_replay(folder)
@@ -1506,6 +1823,17 @@ def test_regression_whose_run_does_not_succeed_compares_nothing_and_keeps_the_ru
     assert_documents_valid(out / "run")
 
 
+def test_regression_whose_run_breaks_off_compares_nothing_and_keeps_the_run(world):
+    recorded_run(world)
+    done = stub_regression(world, stub_release(world, "rel-new"), ProjectionBreaks("project"))
+    assert done.run.outcome == "error" and done.comparison is None and not done.no_deviation
+    assert [d["code"] for d in done.run.response["diagnostics"]] == ["state_not_calculated"]
+    out = world / "out"
+    assert sorted(p.name for p in out.iterdir()) == ["recorded", "run"]
+    assert sorted(p.name for p in (out / "run").iterdir()) == ["request.json", "response.json", "run-record.json"]
+    assert_documents_valid(out / "run")
+
+
 def test_regression_rejects_a_release_that_cannot_be_restored_and_writes_nothing_when_the_engine_raises(world):
     recorded_run(world)
     release = stub_release(world, "rel-new")
@@ -1591,6 +1919,220 @@ def test_regression_command_starts_nothing_for_a_record_it_does_not_take(world, 
                  "--output", str(out)]) == 2
     assert capsys.readouterr().err.startswith("error: ")
     assert folder_hashes(world) == before and out.exists() == (case == "existing-output")
+
+
+# --- files that cannot be read ------------------------------------------------------
+
+
+class Failing(io.RawIOBase):
+    """A file that opens and then fails, as on a damaged disk: the error names no file."""
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        raise OSError(errno.EIO, "Input/output error")
+
+
+@pytest.mark.parametrize("fault, reason", [("file", "Permission denied"), ("folder", "Permission denied"),
+                                           ("disk", "Input/output error")])
+@pytest.mark.parametrize("command, name", [
+    *((command, f"run/{name}") for command in ("regression", "request")
+      for name in ("run-record.json", "request.json", "response.json", "results.csv")),
+    ("regression", "tolerance.json"), ("request", "changes.json")])
+def test_a_file_that_cannot_be_read_is_named_and_nothing_is_written(world, monkeypatch, capsys, command, name, fault,
+                                                                    reason):
+    """The files given to the two commands and those the record lists: without read permission, in a folder without
+    permission, or failing once opened. ``request`` reads the manifest for its hash also without an enabled change."""
+    if fault == "file" and (os.name == "nt" or os.geteuid() == 0):
+        pytest.skip("a missing read permission binds no administrator")
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    record = recorded_run(world).record_path
+    (world / "changes.json").write_bytes(b"{}")
+    arguments = {"regression": [record, "--tolerance", tolerance_file(world, {}), "--output", world / "out"],
+                 "request": ["--input-data-from", record, "--manifest", world / "changes.json", "--label", "N",
+                             "--run-id", "run-new", "--output", world / "request.json"]}[command]
+    before, file, opened = folder_hashes(world), world / name, Path.open
+    with monkeypatch.context() as patch, unreadable(file, folder=True) if fault == "folder" else nullcontext():
+        if fault == "file":
+            file.chmod(0)
+        elif fault == "disk":
+            patch.setattr(Path, "open", lambda path, *mode, **options:
+                          Failing() if path == file else opened(path, *mode, **options))
+        status = main([command, *map(str, arguments), "--revision", "rel", "--repositories", str(world)])
+    file.chmod(0o644)
+    assert (status, *capsys.readouterr()) == (2, "", f"error: the file {file} cannot be read: {reason}\n")
+    assert folder_hashes(world) == before and not (world / "out").exists()
+
+
+def test_run_and_replay_name_each_file_they_cannot_read_and_write_nothing(world, monkeypatch, capsys):
+    """The files of a run with an enabled change, among them the patch, which no record lists, and the tolerance file
+    of a replay."""
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    folder = recorded_run(world, with_changes=True).record_path.parent
+    of_the_run = [folder / name for name in ("run-record.json", "response.json", "results.csv")]
+    of_the_request = [folder / name for name in ("request.json", "changes.json", "patches/chg-point-b.patch")]
+    tolerance = tolerance_file(world, {})
+    assert_each_unreadable_file_is_named(world, capsys, [*of_the_run, *of_the_request, tolerance], "replay",
+                                         of_the_run[0], "--tolerance", tolerance, "--repositories", world)
+    for path in of_the_run:
+        path.unlink()
+    assert_each_unreadable_file_is_named(world, capsys, of_the_request, "run", of_the_request[0],
+                                         "--repositories", world)
+
+
+def test_a_file_counts_as_missing_only_when_the_system_says_so(monkeypatch, tmp_path):
+    """Where there is no file ``is_file`` agrees with ``Path.is_file``, also on a name no system can hold. When the
+    system cannot tell, as in a folder without permission, the latter says no as well; that file cannot be read."""
+    file, loop = tmp_path / "folder" / "file", tmp_path / "loop"
+    file.parent.mkdir()
+    file.touch()
+    if os.name != "nt":
+        loop.symlink_to(loop)
+    assert is_file(file)
+    for path in (file.parent, tmp_path / "absent", file / "below", loop, tmp_path / ("a" * 300), tmp_path / "\0"):
+        assert not is_file(path) and not path.is_file()
+
+    def answer(number: int, windows: int | None = None) -> bool:
+        def failing(path, **options):
+            error = OSError(number, os.strerror(number), str(path))
+            if windows is not None:
+                error.winerror = windows
+            raise error
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "stat", failing)
+            return is_file(file)
+
+    # Most errors of Windows come as EINVAL: 123 is a name that is not allowed, 1921 a link to itself.
+    assert not answer(errno.EINVAL) and not answer(errno.EINVAL, 123) and not answer(errno.EINVAL, 1921)
+    # 64 is a network share that is gone, 1117 a device that fails.
+    for numbers in ((errno.EACCES,), (errno.EIO,), (errno.EINVAL, 64), (errno.EINVAL, 1117)):
+        with pytest.raises(UsageError) as raised:
+            answer(*numbers)
+        assert str(raised.value) == f"the file {file} cannot be read: {os.strerror(numbers[0])}"
+    if os.name == "nt" or os.geteuid() == 0:
+        pytest.skip("a missing permission binds no administrator")
+    file.parent.chmod(0)
+    try:
+        assert not file.is_file()
+        with pytest.raises(UsageError) as raised:
+            is_file(file)
+    finally:
+        file.parent.chmod(0o755)
+    assert str(raised.value) == f"the file {file} cannot be read: Permission denied"
+
+
+def test_a_schema_that_cannot_be_read_is_named(monkeypatch, tmp_path):
+    """The installation is incomplete then, and the message names the schema, not the document it checks."""
+    monkeypatch.setitem(SCHEMA_FOLDERS, "0.0", tmp_path)
+    with pytest.raises(UsageError) as raised:
+        load_schemas("0.0")
+    assert str(raised.value) == (f"the file {tmp_path / 'common.schema.json'} cannot be read: "
+                                 "No such file or directory")
+
+
+# --- paths that name a drive ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("drive", ["C:", "D:"])
+def test_a_path_that_names_a_drive_names_no_file_of_a_folder_on_any_drive(monkeypatch, drive):
+    """By the path rules of Windows, which the test puts in, ``D:x.json`` leads out of a folder on drive C: and to
+    ``x.json`` of one on drive D:. The folder is a path alone: a question for a file would raise another error."""
+    folder, reference = PureWindowsPath(drive, "/run"), {"path": "D:x.json", "sha256": "0" * 64}
+    monkeypatch.setattr("degelmann.deltarecon.documents.PurePath", PureWindowsPath)
+    for resolve in (artifact_path, check_artifact):
+        with pytest.raises(Rejection) as caught:
+            resolve(folder, reference)
+        assert (caught.value.code, caught.value.message) == (
+            "artifact_missing", "The path D:x.json names a drive and no file of the folder.")
+    assert artifact_file(folder, reference) is None
+    assert artifact_path(folder, {"path": "state-01/x.json"}) == folder / "state-01" / "x.json"
+    # By the path rules of Linux it is a name as any other.
+    monkeypatch.setattr("degelmann.deltarecon.documents.PurePath", PurePosixPath)
+    assert artifact_path(PurePosixPath("/run"), reference) == PurePosixPath("/run/D:x.json")
+
+
+def test_a_name_like_a_drive_is_read_where_the_system_takes_it_for_the_name_of_a_file(world):
+    """A run and its replay read the manifest and the patch as under other names."""
+    if PurePath("D:changes.json").drive:
+        pytest.skip("the system takes the name for a path with a drive")
+    entry = change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run")
+    plain, _ = run_stub(world, stub_request(world, changes=with_manifest(world, [entry], ["chg-point-b"])))
+    folder = world / "named"
+    folder.mkdir()
+    shutil.copyfile(world / "run" / "patches" / "chg-point-b.patch", folder / "D:point-b.patch")
+    entry["realisation"]["artifact"]["path"] = "D:point-b.patch"
+    changes = with_manifest(world, [entry], ["chg-point-b"], folder="named")
+    (folder / "changes.json").rename(folder / "D:changes.json")
+    changes["manifest"]["path"] = "D:changes.json"
+    named, _ = run_stub(world, stub_request(world, changes=changes), folder="named")
+    assert plain.outcome == named.outcome == "succeeded"
+    assert named.response["changes"]["manifest"]["path"] == "D:changes.json"
+    assert named.export_path.read_bytes() == plain.export_path.read_bytes()
+    assert replay(named.record_path, StubEngine(), repositories=world).outcome == "reproduced_exactly"
+    assert (folder / "replay" / "D:point-b.patch").is_file()
+
+
+def test_run_and_replay_count_a_path_with_a_drive_as_missing(world, monkeypatch, capsys):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    entry = change("chg-point-b", patch_text("points.csv", POINTS, POINTS_B), world / "run")
+    done, _ = run_stub(world, stub_request(world, changes=with_manifest(world, [entry], ["chg-point-b"])))
+    request, manifest = world / "run" / "request.json", world / "run" / "changes.json"
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [done.record_path, manifest],
+                                                 "replay", done.record_path, "--repositories", world)
+    for path in (done.record_path, done.response_path, done.export_path):
+        path.unlink()
+    assert_a_path_with_a_drive_counts_as_missing(world, capsys, "artifact_missing", [request, manifest], "run",
+                                                 request, "--repositories", world)
+
+
+def file_paths_of_references(module: str) -> set[tuple[str, str]]:
+    """The expressions of a module that make a file path of the path of an artifact reference, ``reference["path"]``,
+    or of a name its function gives to one, each with the name of the function."""
+    def of_a_reference(expression) -> bool:
+        return any(isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
+                   and node.slice.value == "path" or isinstance(node, ast.Name) and node.id in named
+                   for node in ast.walk(expression))
+
+    found = set()
+    for function in [node for node in ast.walk(ast.parse(module)) if isinstance(node, ast.FunctionDef)]:
+        nodes, named, known = list(ast.walk(function)), set(), None
+        given = [(node.targets[0], node.value) for node in nodes if isinstance(node, ast.Assign)]
+        given += [(node.target, node.value) for node in nodes if isinstance(node, ast.NamedExpr)]
+        given += [(node.target, node.iter) for node in nodes if isinstance(node, (ast.For, ast.comprehension))]
+        while known != len(named):  # a name may be given before the one it comes from is known
+            known = len(named)
+            named.update(node.id for target, value in given if of_a_reference(value)
+                         for node in ast.walk(target) if isinstance(node, ast.Name))
+        for node in nodes:
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                made_of = [node.right]
+            elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) in (
+                    "Path", "PurePath", "joinpath", "open"):
+                made_of = node.args
+            else:
+                continue
+            if any(map(of_a_reference, made_of)):
+                found.add((function.name, ast.unparse(node)))
+    return found
+
+
+def test_no_function_but_artifact_path_joins_the_path_of_a_reference_to_a_folder():
+    """So none looks for a file at a path that names a drive."""
+    package = ROOT / "degelmann" / "deltarecon"
+    found = {(source.relative_to(package).as_posix(), *place) for source in package.rglob("*.py")
+             for place in file_paths_of_references(source.read_text("utf-8"))}
+    assert found == {
+        ("documents.py", "artifact_path", "PurePath(reference['path'])"),
+        ("documents.py", "artifact_path", "base / reference['path']"),
+        # The first folder of the name alone: whether the search took the state from its walk folder.
+        ("search.py", "read_search_folder", "Path(state['response']['path'])")}
+    for place in ('return folder / reference["path"]', 'return folder.joinpath(reference["path"])',
+                  'return Path(reference["path"]).read_bytes()',
+                  'return [folder / entry["artifact"]["path"] for entry in reference]',
+                  'name = f"{reference[\'path\']}.csv"; return folder / name',
+                  'for name in [entry["path"] for entry in reference]: open(name)'):
+        assert len(file_paths_of_references(f"def place(folder, reference):\n    {place}\n")) == 1, place
 
 
 # --- the core and the engine --------------------------------------------------------
@@ -1723,6 +2265,18 @@ def test_request_command_with_a_misplaced_manifest_starts_nothing_before_it_reso
     assert printed.out == "" and printed.err == ("error: the manifest must be a file in the folder of the request "
                                                  "or below it\n")
     assert not output.parent.exists() and manifest.read_bytes() == b"{}"
+
+
+def test_request_command_names_a_manifest_below_its_folder_relative_to_that_folder(world, monkeypatch):
+    monkeypatch.setattr("degelmann.deltarecon.__main__.engine", lambda *workers: StubEngine())
+    output = world / "new" / "request.json"
+    manifest = output.parent / "changes" / "changes.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_bytes(b"{}")
+    assert cli(monkeypatch, "request", "--revision", "rel", "--repositories", world, "--label", "N", "--run-id", "x",
+               "--output", output, "--manifest", manifest) == 0
+    assert stored(output)["changes"] == {
+        "enabled": [], "manifest": {"path": "changes/changes.json", "sha256": sha256_file(manifest)}}
 
 
 def test_request_command_without_a_clone_names_where_it_is_expected(monkeypatch, tmp_path, capsys):
@@ -2612,6 +3166,64 @@ def test_regression_uses_the_model_point_table_of_the_recorded_run(monkeypatch, 
     request = stored(path)
     request["release"]["references"] = reference_model.release_references(without, START)
     assert run_model(path, request, repositories).outcome == "succeeded"
+
+
+@pytest.mark.parametrize("path", ["export", "modelx"])
+def test_a_request_on_recorded_input_data_names_the_release_a_regression_runs(monkeypatch, tmp_path, recorded_subset,
+                                                                              path):
+    """The newer commit changes a recorded policy and a lapse rate. From the same record, commit, label, and path
+    ``request --input-data-from`` names the release that ``regression`` runs."""
+    repositories, clone = throwaway(tmp_path)
+    columns, line = point_line(NEW_BUSINESS)
+    edit_file(clone, POINT_TABLE, line + "\n", with_columns(columns, line, policy_term="20", prem_term="20") + "\n")
+    edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,0.05,")
+    newer = commit(clone, "Shorten a policy and lower the lapse rate of policy year 1")
+    options = ["--label", "N+1", "--engine-option", f"path={path}"]
+    assert regress(monkeypatch, recorded_subset, newer, repositories, tmp_path / "out", *options) == 1
+    output = tmp_path / "new" / "request.json"
+    assert cli(monkeypatch, "request", "--revision", newer, "--repositories", repositories, "--run-id", "run-new",
+               "--input-data-from", recorded_subset / "run-record.json", "--output", output, *options) == 0
+    request = stored(output)
+    assert request["release"] == stored(tmp_path / "out" / "run" / "request.json")["release"]
+    named = named_revisions(request)
+    assert named["code_state"] == named["parameter_set"] == f"git:{REPOSITORY_URL}@{newer}"
+    assert named["input_data"] == RELEASE_VALUE
+
+
+def test_a_commit_without_a_model_point_table_runs_on_recorded_input_data(monkeypatch, tmp_path, capsys,
+                                                                          recorded_subset):
+    """The newer commit deletes the model point table and lowers a lapse rate: no request names it on its own input
+    data. On that of a recorded run it runs, here one model point on the path modelx with an enabled text patch of
+    the same table."""
+    from degelmann.deltarecon.engines.reference_model import engine_version
+    repositories, clone = throwaway(tmp_path)
+    (clone / POINT_TABLE).unlink()
+    edit_file(clone, LAPSE_TABLE, "\n1,0.06,", "\n1,0.05,")
+    newer = commit(clone, "Move the model points elsewhere and lower the lapse rate of policy year 1")
+    folder = tmp_path / "new"
+    folder.mkdir()
+    lapse = (clone / LAPSE_TABLE).read_text("utf-8")
+    entry = change("chg-lapse", patch_text(LAPSE_TABLE, lapse, lapse.replace("\n1,0.05,", "\n1,0.04,")), folder)
+    manifest = {"document": "change_manifest", "contract_version": CONTRACT_VERSION, "stage": "liability_cashflow",
+                "manifest_id": "changes-synthetic", "base_release": "N+1", "changes": [entry]}
+    (folder / "changes.json").write_bytes(document_bytes(manifest))
+    arguments = ["request", "--revision", newer, "--repositories", repositories, "--label", "N+1", "--run-id",
+                 "run-new", "--output", folder / "request.json", "--subset", NEW_BUSINESS, "--engine-option",
+                 "path=modelx", "--enable", "chg-lapse", "--manifest", folder / "changes.json"]
+    before = folder_hashes(folder)
+    capsys.readouterr()
+    assert cli(monkeypatch, *arguments) == 1
+    assert capsys.readouterr().out.startswith("request: rejected\ndiagnostic: unknown_reference: ")
+    assert folder_hashes(folder) == before
+    assert cli(monkeypatch, *arguments, "--input-data-from", recorded_subset / "run-record.json") == 0
+    named = named_revisions(stored(folder / "request.json"))
+    assert (named["input_data"], named["engine_version"]) == (RELEASE_VALUE, engine_version("modelx"))
+    assert cli(monkeypatch, "run", folder / "request.json", "--repositories", repositories) == 0
+    # The policy as recorded, and the lapse rate of the patch, which applies to that of the newer commit.
+    (point,) = stored(folder / "response.json")["model_points"]
+    assert point in stored(recorded_subset / "response.json")["model_points"]
+    parameters = {p["name"]: p for p in stored(folder / "run-record.json")["parameters"]}
+    assert parameters["lapse_table"]["rows"][0] == {"key": [1], "values": [0.04]}
 
 
 def test_regression_whose_run_is_rejected_compares_nothing(monkeypatch, tmp_path, capsys, recorded_subset):

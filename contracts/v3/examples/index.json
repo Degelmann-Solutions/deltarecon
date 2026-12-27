@@ -815,6 +815,26 @@
       "exports": []
     },
     {
+      "id": "element-manifest-span",
+      "expected": "accept",
+      "matrix_rows": [
+        "revision-elements"
+      ],
+      "rules": [
+        "changes.md#elements-of-several-revisions",
+        "changes.md#change-entry",
+        "README.md#deterministic-ordering"
+      ],
+      "shows": "The elements of the first three revisions of reference/changes.derived.json in one change manifest on the older state: one element of the revision that lowers a lapse rate, two of the one that reads the claim expense from a parameter, and none of the one that describes the release folder. The elements stand in the order of their revisions; each names the span in its realisation, the source of the history and the older and the newer revision of the span, with the same values in each. The lapse rate and the claim expense stand in different files, so any selection of the elements fits on the older state. A document of version 3.7, the first whose schema holds the member span.",
+      "documents": [
+        {
+          "path": "reference/changes.elements.span.json",
+          "schema": "changes.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
       "id": "empty-selection",
       "expected": "reject",
       "level": "schema",
@@ -1193,6 +1213,29 @@
         },
         {
           "path": "negative/state-not-readable/response.json",
+          "schema": "run.schema.json"
+        }
+      ],
+      "exports": []
+    },
+    {
+      "id": "state-not-calculated",
+      "expected": "error",
+      "diagnostic": "state_not_calculated",
+      "matrix_rows": [
+        "engine-error"
+      ],
+      "rules": [
+        "run.md#error-outcome"
+      ],
+      "shows": "The engine has read the restored state, and an error ends the calculation of the model points: a rule of the state uses a name that the state does not define. The engine reports it as an error of the state and not of a model point, so the outcome is error and not failed. The message is formed as for a state that cannot be read. Documents of version 3.7.",
+      "documents": [
+        {
+          "path": "negative/state-not-calculated/request.json",
+          "schema": "run.schema.json"
+        },
+        {
+          "path": "negative/state-not-calculated/response.json",
           "schema": "run.schema.json"
         }
       ],
