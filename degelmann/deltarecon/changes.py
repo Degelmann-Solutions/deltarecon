@@ -6,6 +6,7 @@ hunk applies only where its context and removed lines match exactly and in one p
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,15 +34,16 @@ def check_manifest_rules(manifest: dict) -> None:
     changes = manifest["changes"]
     ids = [change["id"] for change in changes]
 
-    repeated = sorted({i for i in ids if ids.count(i) > 1})  # rule 1
+    repeated = sorted(i for i, count in Counter(ids).items() if count > 1)  # rule 1
     if repeated:
         raise _invalid("Two changes of the manifest have the same id.", repeated)
 
+    known = set(ids)
     for change in changes:  # rule 2
         for member in ("prerequisites", "conflicts"):
             if change["id"] in change[member]:
                 raise _invalid(f"A change names itself in {member}.", [change["id"]])
-            if any(other not in ids for other in change[member]):
+            if any(other not in known for other in change[member]):
                 raise _invalid(f"A change names an id in {member} that the manifest does not hold.",
                                [change["id"]])
 
