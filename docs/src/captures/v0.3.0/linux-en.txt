@@ -4,7 +4,7 @@ The demo compares two states of the reference model delib-history, a term life i
 model points: release N and the state N+1, 32 revisions later. In four steps it shows how
 DeltaRecon finds a deviation between two releases and traces it back to the changes that cause it.
 The demo puts its files into a folder of its own, and every command runs there:
-  cd runs/quickstart-20261112T110707Z
+  cd runs/quickstart-20261227T085104Z
 
 Step 1 of 4: compute release N
 
@@ -135,4 +135,4 @@ each one alone stays below it. DeltaRecon therefore attributes this part of the 
 of them.
 Result: search/search.result.json.
 
-Done. Every file is in runs/quickstart-20261112T110707Z.
+Done. Every file is in runs/quickstart-20261227T085104Z.
