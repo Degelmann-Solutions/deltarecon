@@ -74,7 +74,7 @@ Zu einem Release, das für einen <Term id="run">Lauf</Term> geöffnet ist, muss 
 
 <Prose>
 
-Eine Klasse mit vier Angaben über sich selbst und sieben Operationen, und eine zweite, kleine Klasse für ein geöffnetes Release. Jedes Teil ist hier zuerst in einfachen Worten genannt; der Name im Protokoll folgt.
+Eine Klasse mit vier Angaben über sich selbst und sieben Operationen, und eine zweite, kleine Klasse für ein geöffnetes Release. Jedes Teil ist hier zuerst in einfachen Worten genannt; der Name im Protokoll folgt. Ein Teil mit dem Vermerk „optional“ dürfen Sie weglassen; seine Zeile sagt, was dann fehlt.
 
 </Prose>
 
@@ -82,7 +82,7 @@ Eine Klasse mit vier Angaben über sich selbst und sieben Operationen, und eine 
 
 <RowList>
   <Row name="Die Stufen, die sie anbietet, mit ihren Größen" code="stages" member="Engine">Je Stufe die fachliche Beschreibung, also der Text, der sagt, was ihre Größen bedeuten, und die Namen der Größen in der Reihenfolge dieses Textes.</Row>
-  <Row name="Die Arten von Änderungen, die sie anwenden kann" code="realisations" member="Engine">Zum Beispiel eine Revision ihrer eigenen Versionsgeschichte.</Row>
+  <Row name="Die Arten von Änderungen, die sie anwenden kann" code="realisations" member="Engine">Zum Beispiel eine Revision ihrer eigenen Versionsgeschichte oder ein <Term id="element">Element</Term> einer Revision.</Row>
   <Row name="Was eine Revision festlegt" code="determines" member="Engine">Die Teile eines Release, die eine Revision bestimmt. Beim Referenzmodell sind das der Code, die Parameter und die <Term id="input-data">Bestandsdaten</Term>.</Row>
   <Row name="Was sie festhalten kann, während Revisionen angewendet werden" code="holdable" member="Engine">Die Teile eines Release, die so bleiben können, wie die <Term id="run-request">Anfrage</Term> sie nennt, während Revisionen angewendet werden. Beim Referenzmodell sind das die Bestandsdaten.</Row>
 </RowList>
@@ -97,6 +97,9 @@ Eine Klasse mit vier Angaben über sich selbst und sieben Operationen, und eine 
   <Row name="Ein Release für einen Lauf öffnen" code="open" member="Engine">Das Release wiederherstellen, die eingeschalteten Änderungen anwenden und es zum Lesen öffnen.</Row>
   <Row name="Die Revisionen zwischen zwei Releases auflisten" code="history" member="Engine">Jede mit ihrer Nachricht und ihren <Term id="class">Einordnungen</Term>: Daten, Parameter, Code.</Row>
   <Row name="Den Stand nach einer Revision benennen" code="state_release" member="Engine">Das Release, wie die Engine es nach dieser Revision aufzeichnen würde.</Row>
+  <Row name="Die Dateien auflisten, die eine Revision ändert" code="revision_files" member="Engine" tag="optional">Jede mit ihrer Einordnung und ihrem Inhalt vor und nach der Revision. Ohne diese Operation kann `elements` keine Revision zerlegen und `isolate` in keiner suchen.</Row>
+  <Row name="Die Modellpunkte als Tabellen liefern" code="model_point_tables" member="Engine" tag="optional">Die Tabellen eines Stands, mit der Art jeder Spalte. Ohne diese Operation arbeiten `model-points` und `breakdown` nicht.</Row>
+  <Row name="Sagen, welche Revisionen eine Datei ändern, die die Stufe nutzt" code="stage_classes" member="Engine" tag="optional">Jede mit den Einordnungen dieser Dateien. Ohne diese Operation arbeiten `walk` und `search` ebenso; wo sie die Bestandsdaten festhalten, sagen sie dann nicht, wie viele Revisionen Bestandsdaten ändern, die die Stufe nutzt.</Row>
 </RowList>
 
 <SubHeading>Was ein geöffnetes Release kann</SubHeading>
@@ -131,7 +134,7 @@ Der Ausschnitt zeigt, wie das Referenzmodell die ersten beiden Fragen an ein ge�
 
 <Prose>
 
-Bei sieben der neun Befehle wählen Sie die Engine: bei allen außer `compare`, das nichts rechnet, und `quickstart`, das immer das Referenzmodell nimmt. Jeder der sieben nimmt die Engine von einer von drei Stellen, in dieser Reihenfolge:
+Bei elf der dreizehn Befehle wählen Sie die Engine: bei allen außer `compare`, das keine Engine braucht, und `quickstart`, das immer das Referenzmodell nimmt. Jeder der elf nimmt die Engine von einer von drei Stellen, in dieser Reihenfolge:
 
 </Prose>
 

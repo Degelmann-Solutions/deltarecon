@@ -32,6 +32,8 @@ const words = {
     open3: 'and hand out the opened release',
     history: 'the revisions between two releases, as a History',
     stateRelease: 'the release identity of the state after a revision',
+    engineOptional: 'Optional: revision_files(self, stage, revision, repositories),',
+    engineOptional2: 'stage_classes(self, stage, older, newer, repositories) and',
   },
   de: {
     module: 'Die Anbindung meiner Engine an DeltaRecon.',
@@ -58,6 +60,8 @@ const words = {
     open3: 'anwenden und das geöffnete Release herausgeben',
     history: 'die Revisionen zwischen zwei Releases, als History',
     stateRelease: 'die Beschreibung des Release für den Stand nach einer Revision',
+    engineOptional: 'Optional: revision_files(self, stage, revision, repositories),',
+    engineOptional2: 'stage_classes(self, stage, older, newer, repositories) und',
   },
 } as const;
 
@@ -133,5 +137,9 @@ export function skeleton(lang: Lang): string[] {
     '',
     '    def state_release(self, base, revision, hold, repositories):',
     `        raise NotImplementedError  # ${w.stateRelease}`,
+    '',
+    `    # ${w.engineOptional}`,
+    `    # ${w.engineOptional2}`,
+    '    # model_point_tables(self, stage, release, enabled, manifest_dir, repositories, hold=frozenset()).',
   ];
 }

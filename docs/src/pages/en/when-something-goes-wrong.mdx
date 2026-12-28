@@ -280,18 +280,20 @@ Status 1: a step ended with another status than the demo expects. Status 2: the 
 
 <Hint title="The command says in one line what is wrong and ends with exit status 2">
 
-The selection of your engine cannot be loaded, and the command writes nothing. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found, a name in the module that is no {cls}, and a {cls} that does not take the number of worker processes as its argument.
+The selection of your engine cannot be loaded, and the command writes nothing. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found or cannot be read, a name that the module does not have or that is no {cls}, and a {cls} that does not take the number of worker processes as its argument.
 
 </Hint>
 
 <Hint title="The command ends with a traceback of Python">
 
-In this release DeltaRecon answers four faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
+In this release DeltaRecon answers these faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
 
-- The module of your connection raises another error than a failed import while it is loaded, for example a syntax error.
-- Your {cls} raises an error of its own when it is called with the number of worker processes.
-- Your {cls} lacks a member of the <Term id="protocol">protocol</Term>.
+- The module of your connection raises an error while it is loaded that comes neither from a failed import nor from a file that cannot be read, for example a syntax error.
+- Your {cls} raises an error other than `UsageError` when it is called with the number of worker processes.
+- Your {cls} lacks a member of the <Term id="protocol">protocol</Term> that is not optional.
 - The <Term id="history">history</Term> that your connection gives breaks the protocol.
+- An opened release gives a quantity that `stages` does not name, an empty unit or time basis, a <Term id="value">value</Term> that is no number, or a parameter without one of its members; or `revision_files` gives a path twice.
+- An operation that a command calls outside a run raises an error that is neither a `Rejection` nor a `UsageError`, for example `describe` in `request`. For `model_point_tables` and `stage_classes` the command prints a message instead.
 
 If the last line does not tell you what to change, send us the last lines of the traceback. The contact details stand at the end of this page.
 

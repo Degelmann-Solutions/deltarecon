@@ -53,7 +53,7 @@ export const firstRun = {
 export const compareRequest = [
   '{',
   '  "document": "compare_request",',
-  '  "contract_version": "3.3",',
+  '  "contract_version": "3.7",',
   '  "stage": "<stage>",',
   '  "compare_id": "<id>",',
   '  "left": { "response": { "path": "<older>/response.json", "sha256": "<sha256>" } },',
@@ -84,9 +84,9 @@ export const components = { code: (props) => <code translate="no" {...props} /> 
 
 <StepCard steps={frontmatter.steps} anchor="class">
 
-Your connection, the <Term id="adapter">adapter</Term>, is a {cls} in a Python module. The module lies in a folder of your choice; it need not be a part of DeltaRecon. The <Term id="protocol">protocol</Term> is the file `degelmann/deltarecon/protocol.py`. It needs the standard library of Python alone, so your module can import the types of the protocol from there: `StageDeclaration`, `DomainReference`, `Revision` and `History`, the errors `Rejection`, `UsageError` and `ModelPointFailure`, and the constant `SCRATCH_PREFIX`.
+Your connection, the <Term id="adapter">adapter</Term>, is a {cls} in a Python module. The module lies in a folder of your choice; it need not be a part of DeltaRecon. The <Term id="protocol">protocol</Term> is the file `degelmann/deltarecon/protocol.py`. It needs the standard library of Python alone, so your module can import the types of the protocol from there: `StageDeclaration`, `DomainReference`, `Revision` and `History`, for the optional operations `ModelPointTable`, `TableColumn`, `RevisionFiles` and `ChangedFile`, the errors `Rejection`, `UsageError` and `ModelPointFailure`, and the constant `SCRATCH_PREFIX`.
 
-Your module needs two <span data-no-term>classes</span>: that of the <Term id="engine">engine</Term>, with four statements and seven operations (steps 1 to 3 and 5), and a small one for an opened <Term id="release">release</Term> (step 4).
+Your module needs two <span data-no-term>classes</span>: that of the <Term id="engine">engine</Term>, with four statements and seven operations (steps 1 to 3 and 5), and a small one for an opened <Term id="release">release</Term> (step 4). Five further operations are optional, three of the engine and two of the opened release; their cards are marked “optional”.
 
 This page goes through each part on its own. For each part you see its signature from the protocol, what DeltaRecon hands to you, what you give back and which errors you report. A part to unfold shows how the connection of the <Term id="reference-model">reference model</Term> does it, with lines of `degelmann/deltarecon/engines/reference_model.py`.
 
@@ -105,7 +105,7 @@ This page goes through each part on its own. For each part you see its signature
 
 <div class="prose-links">
 
-Begin with this skeleton. It holds both {cls}es with every part of the protocol; each operation is still to be written and raises `NotImplementedError` until then. Save it as <code translate="no">{skeletonFile}</code> in a folder of your choice; in step 6 you then name <code translate="no">{skeletonSelection}</code>. The names of the two {cls}es and of the file are a free choice.
+Begin with this skeleton. It holds both {cls}es with every part of the protocol; each operation is still to be written and raises `NotImplementedError` until then. The optional operations stand in it as comments; import their types when you write one. Save it as <code translate="no">{skeletonFile}</code> in a folder of your choice; in step 6 you then name <code translate="no">{skeletonSelection}</code>. The names of the two {cls}es and of the file are a free choice.
 
 <CodeBlock lines={skeleton('en')} label="Skeleton of an adapter" />
 
@@ -119,7 +119,7 @@ DeltaRecon calls your {cls} with the number of worker processes as its one, opti
 
 <Part label={GET}>
 
-- `workers`: no argument when the command names no `--workers`, so give the parameter a default such as `None`; the number `N` with `--workers N`; and 1 for `request` and `derive`, which project no <Term id="model-point">model point</Term>.
+- `workers`: no argument when the command names no `--workers`, so give the parameter a default such as `None`; the number `N` with `--workers N`; and 1 for `request`, `derive`, `elements`, `model-points` and `breakdown`, which project no <Term id="model-point">model point</Term>.
 
 </Part>
 
@@ -161,7 +161,7 @@ DeltaRecon accepts a request only for a stage named here. It checks the names of
 <Fold summary={REF}>
 
 <CodeExcerpt id="class-statements">
-  <p slot="caption">The four statements of the reference model: one stage with its domain reference and its quantities; two kinds of change, a text patch and a <Term id="revision">revision</Term>; the three kinds of reference that one revision fixes, namely code, parameters and <Term id="input-data">input data</Term>; and the input data as the one kind it can hold.</p>
+  <p slot="caption">The four statements of the reference model: one stage with its domain reference and its quantities; three kinds of change, a text patch, a <Term id="revision">revision</Term> and an <Term id="element">element</Term> of a revision; the three kinds of reference that one revision fixes, namely code, parameters and <Term id="input-data">input data</Term>; and the input data as the one kind it can hold.</p>
 </CodeExcerpt>
 
 The reference model offers one stage, `liability_cashflow`. Its domain reference is the file `contracts/v3/domain/liability_cashflow.md` of the repository.
@@ -178,6 +178,7 @@ An attribute of the {cls}: a set of names.
 
 - `revision`, when your engine can apply a revision of its own <Term id="history">history</Term>. `walk` and `search` need it: they compute each <Term id="state">state</Term> as a release with enabled revisions.
 - `text_patch`, when it can apply a text patch that a <Term id="change-manifest">change manifest</Term> brings along as a file.
+- `revision_element`, when it can apply an element of such a revision: a changed place in a file, or a whole file. `elements` and `isolate` need it, together with the operation `revision_files` (step 5).
 
 </Part>
 
@@ -189,7 +190,7 @@ Every enabled change that `open` is given (step 3) is of a kind that stands here
 
 <Fold summary={REF}>
 
-The reference model names both kinds, `text_patch` and `revision`. The line stands in the excerpt at `stages`.
+The reference model names all three kinds, `text_patch`, `revision` and `revision_element`. The line stands in the excerpt at `stages`.
 
 </Fold>
 
@@ -226,7 +227,7 @@ An attribute of the {cls}: the kinds of reference that can stay as the request n
 
 <Part label={USE}>
 
-A <Term id="regression">regression</Term> computes the newer revision on the input data of the <Term id="run">recorded run</Term>. For that DeltaRecon names in `hold` the kinds that are held (steps 3 and 5); each stands here.
+A <Term id="regression">regression</Term> computes the newer revision on the input data of the <Term id="run">recorded run</Term>, so both runs name the same input data. When their kind stands here, `walk` and `search` keep them in every state between the two: DeltaRecon then names the kind in `hold` (steps 3 and 5). When the kind stands under `determines` but not here, they refuse the two runs with `reference_mismatch`.
 
 </Part>
 
@@ -282,7 +283,7 @@ A `Path`: the folder given, else the default of your engine. You read nothing be
 <Fold summary={REF}>
 
 <CodeExcerpt id="repositories-folder">
-  <p slot="caption">How the reference model finds its folder: the one given, else the one a variable names, else the nearest folder `repositories/` that holds its repository, in the working directory or in one of the folders above it, and when there is none, `repositories/` in the working directory.</p>
+  <p slot="caption">How the reference model finds its folder: the one given, else the one a variable names, else the nearest folder `repositories/` that holds its repository, in the working directory or in one of the folders above it, which `_repositories_upward` looks for, and when there is none, `repositories/` in the working directory.</p>
 </CodeExcerpt>
 
 </Fold>
@@ -291,13 +292,13 @@ A `Path`: the folder given, else the default of your engine. You read nothing be
 
 <Member name="Describe a release by its revision" code="describe" of="Engine">
 
-`request` calls this operation and writes its result into the request. It turns a revision, as a person names it, into the complete release identity.
+`request` and `regression` call this operation and write its result into the request, and `elements` names with it the two states of `--older` and `--newer`. It turns a revision, as a person names it, into the complete release identity.
 
 <Part label={GET}>
 
 - `stage`: the stage of the request, one of `stages`.
 - `label`: the label that the command is given with `--label`, for example `N`.
-- `revision`: the revision as the command is given it with `--revision`. How a revision is named is your engine's matter, for example by a hash, a branch or a tag.
+- `revision`: the revision as the command is given it, with `--revision` or, for `elements`, with `--older` and `--newer`. How a revision is named is your engine's matter, for example by a hash, a branch or a tag.
 - `options`: the options of the engine from `--engine-option`, by key; empty when the command names none.
 - `repositories`: the folder from `repositories_folder`.
 - `input_revision`: `None`, or the identifier of a revision as `input_revision` gives it. The input data are then those of that revision. You take the identifier as it is and do not resolve it again.
@@ -331,7 +332,7 @@ The reference model writes four references: one each for code, parameters and in
 
 <Member name="Check that a release can be restored" code="resolve" of="Engine">
 
-`request` checks the release identity with it before it writes the request. `replay`, `walk` and `search` check a recorded release with it before they compute.
+`request` checks the release identity with it before it writes the request, and every run checks that of its request before it opens the release. `replay`, `walk`, `search` and `isolate` check with it, before they compute, the release they start from.
 
 <Part label={GET}>
 
@@ -369,7 +370,7 @@ Nothing. The operation ends without an error when the release identity names a s
 
 <Member name="Name the revision of the input data" code="input_revision" of="Engine">
 
-`regression` asks with it on which input data a recorded run was computed, and then has the newer revision described with those input data.
+`regression`, and `request` with `--input-data-from`, ask with it on which input data a recorded run was computed, and then have their revision described with those input data.
 
 <Part label={GET}>
 
@@ -458,6 +459,7 @@ The operation is a context manager: it hands out the opened release and clears t
 
 - Without enabled changes you restore the state that `release` names.
 - For changes of the kind `revision` you restore the state after the last enabled revision. The kinds in `hold` you take from `release`.
+- For changes of the kind `revision_element` you restore the state that `release` names and lay the new content of the files that they touch over it. `subset_contents` of `degelmann/deltarecon/elements.py` gives you this content per path, and `None` for a file that is deleted. Hand it the changes as you were given them, the kind of your history, a function that takes the identifier of a revision and gives its `RevisionFiles` (it calls `revision_files` of step 5 with `stage` and `repositories`), and one that takes a path and gives the bytes of that file of the release, or `None` where there is no such file, also when the path is a folder.
 - Restore the state in a new folder in the temporary folder of the system whose name begins with `SCRATCH_PREFIX`.
 - You are given a text patch only when your engine names `text_patch` under `realisations`. What an entry of `enabled` holds and how a text patch is applied is described in `contracts/v3/changes.md` of the repository.
 
@@ -472,8 +474,9 @@ The opened release: an object of your second {cls} (step 4).
 <Part label={REPORT}>
 
 - `Rejection("unsupported_realisation", …)` for a revision whose `source` is not the history of your engine, before you restore anything.
-- `Rejection("invalid_manifest", …)` for a change that does not apply.
-- Any other error ends the run with the outcome `error`.
+- `Rejection("invalid_manifest", …)` for a change that does not apply. Let the errors pass that `subset_contents` raises. A `Rejection` ends the run with the outcome `rejected`.
+- `UsageError` when the history at hand is cut off and the run needs it for an element. It ends the command.
+- Any other error, including one from a later call to the opened release, ends the run with the outcome `error`.
 
 </Part>
 
@@ -484,11 +487,54 @@ The opened release: an object of your second {cls} (step 4).
 </CodeExcerpt>
 
 <CodeExcerpt id="open-revisions">
-  <p slot="caption">Then it determines the files of the state: those of the release of the request, or those of the last enabled revision, with the model point table of the release when the input data are held.</p>
+  <p slot="caption">Then it determines the files of the release of the request and picks the revisions and the text patches out of the enabled changes.</p>
+</CodeExcerpt>
+
+<CodeExcerpt id="open-elements">
+  <p slot="caption">`subset_contents` gives the content of the files that the enabled elements touch. With enabled revisions the files of the state are those of the last one, with the model point table of the release when the input data are held.</p>
 </CodeExcerpt>
 
 <CodeExcerpt id="open-scratch">
-  <p slot="caption">The reference model creates the scratch folder, writes the files of the revision into it, applies the text patches there, reads the model from it and hands the opened release to the run. The excerpt shows one of the two <Term id="computation-path">computation paths</Term> of the reference model.</p>
+  <p slot="caption">The reference model creates the scratch folder, writes the files of the state into it, with the content that the enabled elements give, applies the text patches there, reads the model from it and hands the opened release to the run. The excerpt shows one of the two <Term id="computation-path">computation paths</Term> of the reference model.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
+<Member name="Give the model points as tables" code="model_point_tables" of="Engine" tag="optional">
+
+Without this operation `model-points` and `breakdown` do not work with your engine. The protocol describes it in a comment; the signature is that of the reference model.
+
+<Part label={GET}>
+
+The same arguments as `open`. `release` is a recorded release identity; it may come from another version of the core of your engine.
+
+</Part>
+
+<Part label={GIVE}>
+
+One `ModelPointTable(name, columns, rows, links)` per table of the state that `open` restores for the same arguments. The table with the ids comes first.
+
+- `name`: a name in small letters; the file of the table is named after it.
+- `columns`: a `TableColumn(name, kind)` per column. The kind is `category`, `number`, `date` or `key`. A `key` names a row or links two tables; by the columns of the other kinds `breakdown` breaks a comparison down. The first column of the first table is a `key` and holds the ids that `model_point_ids` gives (step 4).
+- `rows`: per row a tuple with one text per column, as it stands in the source. A number has a form like `35` or `0.5`, a date the form `YYYY-MM-DD`. For this you may rewrite a number, with the same decimal <span data-no-term>value</span>, for example `.50` as `0.50`, but not a date: a column with dates in another form gets the kind `category`. An empty text stands for a missing <span data-no-term>value</span>.
+- `links`: empty for the first table. For a further table, the `key` columns by which its rows belong to a model point; the first table has them as well.
+
+The operation reads no model. It writes nothing but a scratch folder where a change needs one.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection` and `UsageError` as in `open`. Any other error counts as a fault of your engine: the command says so and writes nothing.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="column-kinds">
+  <p slot="caption">The reference model has one table. It fixes the kind of each column, and it gives the two placeholders of a second life that is not there as missing <span data-no-term>values</span>.</p>
 </CodeExcerpt>
 
 </Fold>
@@ -550,7 +596,7 @@ An attribute: name and unit of each quantity, in the order of the result columns
 
 <Part label={SET}>
 
-A list of pairs `(name, unit)`. Each name must be one of the names that your engine names in step 1 under `stages` for the stage; DeltaRecon checks that. The order is that of the values that `project` gives per period, and that of the columns of `results.csv`.
+A list of pairs `(name, unit)`. Each name must be one of the names that your engine names in step 1 under `stages` for the stage, and they stand in the same order as there; DeltaRecon checks both. This is also the order of the values that `project` gives per period, and of the columns of `results.csv`.
 
 </Part>
 
@@ -596,13 +642,14 @@ The calculation itself: DeltaRecon calls the operation for every selected model 
 
 <Part label={GIVE}>
 
-A list with one entry per period of the model point. Each entry is a pair: the number of the period as an integer, and a list with one value per quantity, in the order of `quantities`. The periods follow one another without a gap, there is at least one, and every value is a finite number; otherwise DeltaRecon lets the model point fail.
+A list with one entry per period of the model point. Each entry is a pair: the number of the period as an integer, and a list with one value per quantity, in the order of `quantities`. The periods follow one another without a gap, there is at least one, and no value is infinite or `nan`; otherwise DeltaRecon lets the model point fail.
 
 </Part>
 
 <Part label={REPORT}>
 
 - `ModelPointFailure(…)` when the model point cannot be calculated. The run then ends with the outcome `failed`.
+- Any other error means what it means in `open` (step 3).
 
 </Part>
 
@@ -651,7 +698,7 @@ Without this operation DeltaRecon projects model point by model point with `proj
 
 <Part label={GIVE}>
 
-A list with one entry per id, in the order given: the periods as `project` gives them, or the `ModelPointFailure` that `project` would raise, as an object in the list. Any other error is raised.
+A list with one entry per id, in the order given: the periods as `project` gives them, or the `ModelPointFailure` that `project` would raise, as an object in the list. Raise any other error; it means what it means in `open` (step 3). A `ModelPointFailure` that the call raises itself names no model point: it ends the run with the outcome `error`.
 
 </Part>
 
@@ -679,7 +726,7 @@ Without this operation your engine cannot compute a run on a <Term id="target">t
 
 <Part label={GIVE}>
 
-A list with one entry per id, in the order given: a `ModelPointFailure`, or the periods of the window, with one value per name of `quantities`. The window reaches from the period of the valuation date plus `first` to that period plus `last`, at most to the last period of the model point. A model point whose window is empty has no period.
+A list with one entry per id, in the order given: a `ModelPointFailure`, or the periods of the window, with one value per name of `quantities`. The window reaches from the period of the valuation date plus `first` to that period plus `last`, at most to the last period of the model point. A model point whose window is empty has no period. An error means what it means in `open` (step 3); a `ModelPointFailure` that the call raises itself also ends the run with the outcome `error`.
 
 </Part>
 
@@ -705,7 +752,7 @@ Evaluate no check of the model here: a model point fails only when a value of th
 
 <StepCard steps={frontmatter.steps} anchor="history">
 
-`walk` and `search` compute the states between two releases one after the other. For that they need the history between the two as single revisions, and a name for the state after each. `derive` writes the change manifest from the same history.
+`walk` and `search` compute the states between two releases one after the other. For that they need the history between the two as single revisions, and a name for the state after each. `derive` writes the change manifest from the same history. Two further operations are optional: one lists the files that a revision changes, the other says which revisions change a file that the stage uses.
 
 What the main line is, your engine defines; in Git it is the chain of first parents.
 
@@ -725,7 +772,7 @@ What the main line is, your engine defines; in Git it is the chain of first pare
 
 <Member name="List the revisions between two releases" code="history" of="Engine">
 
-`derive`, `walk` and `search` call this operation. It also reads release identities that another version of the core of your engine recorded.
+`derive`, `walk`, `search` and `isolate` call this operation, and `elements` for the revisions between two states. It also reads release identities that another version of the core of your engine recorded.
 
 <Part label={GET}>
 
@@ -770,7 +817,7 @@ Each revision is a `Revision(id, message, classes)`: its full identifier; its me
 
 <Member name="Name the state after a revision" code="state_release" of="Engine">
 
-`walk` and `search` write with the result the request for each state they compute.
+`walk` and `search` write with the result the request for each state they compute, and `isolate` the request for each selection of elements.
 
 <Part label={GET}>
 
@@ -803,15 +850,90 @@ The release identity of the state after `revision`, in the form of `describe`, a
 
 </Member>
 
+<Member name="List the files that a revision changes" code="revision_files" of="Engine" tag="optional">
+
+Without this operation `elements` and `isolate` do not work with your engine. When you offer it, also name `revision_element` under `realisations` (step 1) and apply the elements in `open` (step 3); DeltaRecon does not notice an `open` that leaves them out. The protocol describes `revision_files` in a comment; the signature is that of the reference model.
+
+<Part label={GET}>
+
+- `stage`: the stage whose files are asked for, one of `stages`.
+- `revision`: a revision, named as for `describe`.
+- `repositories`: the folder from `repositories_folder`.
+
+</Part>
+
+<Part label={GIVE}>
+
+A `RevisionFiles(source, before, revision, files, left_out)`:
+
+- `source`: the kind of history, as in `history`.
+- `before` and `revision`: the full identifiers, first that of the revision before on the main line, then that of the revision itself.
+- `files`: a `ChangedFile(path, change_class, before, after)` per changed file that your engine uses for the stage: its path from the root of the history, with forward slashes, its class, and its bytes before and after the revision. `None` stands where the file is not there. A moved file is one deleted and one added file.
+- `left_out`: every other path that the revision touches: one without a class, one that the stage does not use, or one whose bytes stay the same.
+
+DeltaRecon itself splits the files into elements.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection("unknown_reference", …)` when the history holds no such revision, or none before it.
+- `UsageError` when the history at hand is cut off.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="revision-files">
+  <p slot="caption">The end of `revision_files` of the reference model: of the paths the revision touches it takes those that have a class and other bytes than before, and reads each from both states. Every other path is left out.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
+<Member name="Say which revisions change a file that the stage uses" code="stage_classes" of="Engine" tag="optional">
+
+`walk` and `search` call this operation when they hold a kind of reference, for example the input data. They do not show the effect of a revision on what is held; with this operation they say in how many of these revisions the stage uses a changed file of this kind. Without it they leave that number out, and everything else works. The protocol describes `stage_classes` in a comment; the signature is that of the reference model.
+
+<Part label={GET}>
+
+- `stage`: the stage of the two runs.
+- `older`, `newer` and `repositories`: as in `history`.
+
+</Part>
+
+<Part label={GIVE}>
+
+A mapping from the full identifier of a revision of `history` to the classes of the files it changes and your engine uses for the stage: a `frozenset` of `data`, `parameter` and `code`. Each of them must be a class that `history` gives for this revision. A file whose bytes stay the same does not count. Leave out a revision that changes no such file.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection` and `UsageError` as in `history`. Any other error counts as a fault of your engine: the command says so and computes nothing.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="stage-classes">
+  <p slot="caption">`stage_classes` of the reference model reads the history once more and asks for each revision which classes the changed files have. Its one stage uses every file that has a class.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
 </div>
 
 </StepCard>
 
 <StepCard steps={frontmatter.steps} anchor="select">
 
-Seven commands load an engine: `request`, `run`, `replay`, `regression`, `derive`, `walk` and `search`. Each takes the engine from the first of three places that names one, and looks for its module in a folder that you name.
+Eleven commands let you choose the engine: `request`, `run`, `replay`, `regression`, `derive`, `elements`, `model-points`, `breakdown`, `walk`, `search` and `isolate`. Each takes the engine from the first of three places that names one, and looks for its module in a folder that you name.
 
-When a selection cannot be loaded, the command says in one line what is wrong, writes nothing and ends with <Term id="exit-status">exit status</Term> 2. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found, a name in the module that is no class, and a class that does not take the number of worker processes as its argument.
+When a selection cannot be loaded, the command says in one line what is wrong, writes nothing and ends with <Term id="exit-status">exit status</Term> 2. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found or cannot be read, a name that the module does not have or that is no class, and a class that does not take the number of worker processes as its argument.
 
 <StepFigure slot="figure">
   <FileList
@@ -833,17 +955,21 @@ When a selection cannot be loaded, the command says in one line what is wrong, w
   <Row name="The variable for that folder" code="DELTARECON_ENGINE_PATH" selection>Read only when the command gives no `--engine`. With `--engine`, only `--engine-path` adds a folder.</Row>
 </RowList>
 
-<Callout tag="Known limits" title="Four faults that end in a traceback">
+<Callout tag="Known limits" title="Faults that end in a traceback">
 
-In this release DeltaRecon answers four faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
+In this release DeltaRecon answers these faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
 
-The module of your connection raises another error than a failed import while it is loaded, for example a syntax error.
+The module of your connection raises an error while it is loaded that comes neither from a failed import nor from a file that cannot be read, for example a syntax error.
 
-Your class raises an error of its own when it is called with the number of worker processes.
+Your class raises an error other than `UsageError` when it is called with the number of worker processes.
 
-Your class lacks a member of the protocol.
+Your class lacks a member of the protocol. A missing optional operation does not count: a command that needs it says so.
 
 The history that your connection gives breaks the protocol: its kind is not a name in small letters, its revisions do not lead from the older to the newer release, or a revision carries a class other than data, parameter and code.
+
+An opened release gives a quantity that does not stand under `stages` or stands there in another order, an empty unit or time basis, a value that is no number, such as `None`, a parameter without one of its members, or another number of entries from `project_many` than ids; or `revision_files` gives a path twice. With an empty unit or time basis the last line names the file `response.json` and its schema, not the cause, and `results.csv` stays behind: delete it before you repeat the run.
+
+An operation that a command calls outside a run raises an error that is neither a `Rejection` nor a `UsageError`, for example `describe` in `request`. For `model_point_tables` and `stage_classes` the command prints a message instead.
 
 </Callout>
 </div>
@@ -895,11 +1021,11 @@ Put your own words in the places between `<` and `>`:
 
 `request` prints the path of the request it wrote. `run` prints `outcome: succeeded`, the number of model points, the number of rows of the results and their SHA-256, and the paths of the three files it wrote. Both commands end with exit status 0. When a command ends with a traceback, look at the known limits in step 6.
 
-With a second run, of another revision, you can compare two results. `regression`, `replay`, `walk` and `search` write their <Term id="compare-request">compare requests</Term> themselves and run them. You write a compare request yourself only for `compare`, the comparison of two runs by hand. It is a JSON file with these members:
+With a second run, of another revision, you can compare two results. `regression`, `replay`, `walk`, `search` and `isolate` write their <Term id="compare-request">compare requests</Term> themselves and run them. You write a compare request yourself only for `compare`, the comparison of two runs by hand. It is a JSON file with these members:
 
 <RowList>
   <Row name="The kind of document">`document` is always `compare_request`.</Row>
-  <Row name="The version of the contracts">`contract_version`: the version the request is written for, `3.3` in this release.</Row>
+  <Row name="The version of the contracts">`contract_version`: the version the request is written for, `3.7` in this release.</Row>
   <Row name="The stage">`stage`: the stage of both runs.</Row>
   <Row name="An id">`compare_id`: a name that you give to this comparison.</Row>
   <Row name="The two responses">`left.response` and `right.response`: for each run the path of its `response.json` and the SHA-256 of that file in small hexadecimal digits. The path is relative to the folder of the request, with forward slashes and without `..`. By convention the left run is the older one.</Row>

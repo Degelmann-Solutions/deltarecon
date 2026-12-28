@@ -55,7 +55,7 @@ export const firstRun = {
 export const compareRequest = [
   '{',
   '  "document": "compare_request",',
-  '  "contract_version": "3.3",',
+  '  "contract_version": "3.7",',
   '  "stage": "<Stufe>",',
   '  "compare_id": "<ID>",',
   '  "left": { "response": { "path": "<älter>/response.json", "sha256": "<sha256>" } },',
@@ -84,9 +84,9 @@ export const components = { code: (props) => <code translate="no" {...props} /> 
 
 <StepCard steps={frontmatter.steps} anchor="class">
 
-Ihre Anbindung, der <Term id="adapter">Adapter</Term>, ist eine Klasse in einem Python-Modul. Das Modul liegt in einem Ordner Ihrer Wahl; es muss kein Teil von DeltaRecon sein. Das <Term id="protocol">Protokoll</Term> ist die Datei `degelmann/deltarecon/protocol.py`. Sie braucht nur die Standardbibliothek von Python, sodass Ihr Modul die Typen des Protokolls von dort importieren kann: `StageDeclaration`, `DomainReference`, `Revision` und `History`, die Fehler `Rejection`, `UsageError` und `ModelPointFailure` und die Konstante `SCRATCH_PREFIX`.
+Ihre Anbindung, der <Term id="adapter">Adapter</Term>, ist eine Klasse in einem Python-Modul. Das Modul liegt in einem Ordner Ihrer Wahl; es muss kein Teil von DeltaRecon sein. Das <Term id="protocol">Protokoll</Term> ist die Datei `degelmann/deltarecon/protocol.py`. Sie braucht nur die Standardbibliothek von Python, sodass Ihr Modul die Typen des Protokolls von dort importieren kann: `StageDeclaration`, `DomainReference`, `Revision` und `History`, für die optionalen Operationen `ModelPointTable`, `TableColumn`, `RevisionFiles` und `ChangedFile`, die Fehler `Rejection`, `UsageError` und `ModelPointFailure` und die Konstante `SCRATCH_PREFIX`.
 
-Ihr Modul braucht zwei Klassen: die Klasse der <Term id="engine">Engine</Term> mit vier Angaben und sieben Operationen (Schritte 1 bis 3 und 5) und eine kleine Klasse für ein geöffnetes <Term id="release">Release</Term> (Schritt 4).
+Ihr Modul braucht zwei Klassen: die Klasse der <Term id="engine">Engine</Term> mit vier Angaben und sieben Operationen (Schritte 1 bis 3 und 5) und eine kleine Klasse für ein geöffnetes <Term id="release">Release</Term> (Schritt 4). Fünf weitere Operationen sind optional, drei der Engine und zwei des geöffneten Release; ihre Karten tragen den Vermerk „optional“.
 
 Diese Seite geht jedes Teil einzeln durch. Zu jedem Teil sehen Sie seine Signatur aus dem Protokoll, was DeltaRecon Ihnen übergibt, was Sie zurückgeben und welche Fehler Sie melden. Ein Bereich zum Aufklappen zeigt, wie die Anbindung des <Term id="reference-model">Referenzmodells</Term> das Teil löst, mit Zeilen aus `degelmann/deltarecon/engines/reference_model.py`.
 
@@ -105,7 +105,7 @@ Diese Seite geht jedes Teil einzeln durch. Zu jedem Teil sehen Sie seine Signatu
 
 <div class="prose-links">
 
-Beginnen Sie mit diesem Gerüst. Es enthält beide Klassen mit jedem Teil des Protokolls; jede Operation ist noch zu schreiben und löst bis dahin `NotImplementedError` aus. Speichern Sie es als <code translate="no">{skeletonFile}</code> in einem Ordner Ihrer Wahl; in Schritt 6 nennen Sie dann <code translate="no">{skeletonSelection}</code>. Die Namen der beiden Klassen und der Datei sind frei gewählt.
+Beginnen Sie mit diesem Gerüst. Es enthält beide Klassen mit jedem Teil des Protokolls; jede Operation ist noch zu schreiben und löst bis dahin `NotImplementedError` aus. Die optionalen Operationen stehen darin als Kommentar; importieren Sie ihre Typen, wenn Sie eine schreiben. Speichern Sie es als <code translate="no">{skeletonFile}</code> in einem Ordner Ihrer Wahl; in Schritt 6 nennen Sie dann <code translate="no">{skeletonSelection}</code>. Die Namen der beiden Klassen und der Datei sind frei gewählt.
 
 <CodeBlock lines={skeleton('de')} label="Gerüst eines Adapters" />
 
@@ -119,7 +119,7 @@ DeltaRecon ruft Ihre Klasse mit der Zahl der Arbeitsprozesse als einzigem, optio
 
 <Part label={GET}>
 
-- `workers`: kein Argument, wenn der Befehl kein `--workers` nennt, geben Sie dem Parameter deshalb eine Voreinstellung wie `None`; die Zahl `N` bei `--workers N`; und 1 bei `request` und `derive`, die keinen <Term id="model-point">Modellpunkt</Term> projizieren.
+- `workers`: kein Argument, wenn der Befehl kein `--workers` nennt, geben Sie dem Parameter deshalb eine Voreinstellung wie `None`; die Zahl `N` bei `--workers N`; und 1 bei `request`, `derive`, `elements`, `model-points` und `breakdown`, die keinen <Term id="model-point">Modellpunkt</Term> projizieren.
 
 </Part>
 
@@ -161,7 +161,7 @@ DeltaRecon nimmt eine Anfrage nur für eine Stufe an, die hier genannt ist. Es p
 <Fold summary={REF}>
 
 <CodeExcerpt id="class-statements">
-  <p slot="caption">Die vier Angaben des Referenzmodells: eine Stufe mit ihrer fachlichen Beschreibung und ihren Größen; zwei Arten von Änderungen, ein Textpatch und eine <Term id="revision">Revision</Term>; die drei Arten von Verweisen, die eine Revision festlegt, nämlich Code, Parameter und <Term id="input-data">Bestandsdaten</Term>; und die Bestandsdaten als die eine Art, die es festhalten kann.</p>
+  <p slot="caption">Die vier Angaben des Referenzmodells: eine Stufe mit ihrer fachlichen Beschreibung und ihren Größen; drei Arten von Änderungen, ein Textpatch, eine <Term id="revision">Revision</Term> und ein <Term id="element">Element</Term> einer Revision; die drei Arten von Verweisen, die eine Revision festlegt, nämlich Code, Parameter und <Term id="input-data">Bestandsdaten</Term>; und die Bestandsdaten als die eine Art, die es festhalten kann.</p>
 </CodeExcerpt>
 
 Das Referenzmodell bietet eine Stufe an, `liability_cashflow`. Ihre fachliche Beschreibung ist die Datei `contracts/v3/domain/liability_cashflow.md` des Repositorys.
@@ -178,6 +178,7 @@ Ein Attribut der Klasse: eine Menge von Namen.
 
 - `revision`, wenn Ihre Engine eine Revision ihrer eigenen <Term id="history">Versionsgeschichte</Term> anwenden kann. Das brauchen `walk` und `search`, die jeden <Term id="state">Stand</Term> als Release mit eingeschalteten Revisionen rechnen.
 - `text_patch`, wenn sie einen Textpatch anwenden kann, den ein <Term id="change-manifest">Änderungsverzeichnis</Term> als Datei mitbringt.
+- `revision_element`, wenn sie ein Element einer solchen Revision anwenden kann: eine geänderte Stelle in einer Datei oder eine ganze Datei. Das brauchen `elements` und `isolate`, zusammen mit der Operation `revision_files` (Schritt 5).
 
 </Part>
 
@@ -189,7 +190,7 @@ Jede eingeschaltete Änderung, die `open` erhält (Schritt 3), ist von einer Art
 
 <Fold summary={REF}>
 
-Das Referenzmodell nennt beide Arten, `text_patch` und `revision`. Die Zeile steht im Auszug bei `stages`.
+Das Referenzmodell nennt alle drei Arten, `text_patch`, `revision` und `revision_element`. Die Zeile steht im Auszug bei `stages`.
 
 </Fold>
 
@@ -226,7 +227,7 @@ Ein Attribut der Klasse: die Arten von Verweisen, die so bleiben können, wie di
 
 <Part label={USE}>
 
-Eine <Term id="regression">Regression</Term> rechnet die neuere Revision auf den Bestandsdaten des aufgezeichneten <Term id="run">Laufs</Term>. Dafür nennt DeltaRecon in `hold` die Arten, die festgehalten werden (Schritte 3 und 5); jede steht hier.
+Eine <Term id="regression">Regression</Term> rechnet die neuere Revision auf den Bestandsdaten des aufgezeichneten <Term id="run">Laufs</Term>; beide Läufe nennen dann dieselben Bestandsdaten. Steht deren Art hier, halten `walk` und `search` sie in jedem Stand zwischen den beiden fest: DeltaRecon nennt die Art dann in `hold` (Schritte 3 und 5). Steht die Art unter `determines`, aber nicht hier, lehnen `walk` und `search` die beiden Läufe mit `reference_mismatch` ab.
 
 </Part>
 
@@ -282,7 +283,7 @@ Einen `Path`: den übergebenen Ordner, sonst die Voreinstellung Ihrer Engine. Ü
 <Fold summary={REF}>
 
 <CodeExcerpt id="repositories-folder">
-  <p slot="caption">Wie das Referenzmodell seinen Ordner findet: den übergebenen, sonst den, den eine Variable nennt, sonst den nächsten Ordner `repositories/`, der sein Repository enthält, im Arbeitsverzeichnis oder in einem der Ordner darüber, und wenn es keinen gibt, `repositories/` im Arbeitsverzeichnis.</p>
+  <p slot="caption">Wie das Referenzmodell seinen Ordner findet: den übergebenen, sonst den, den eine Variable nennt, sonst den nächsten Ordner `repositories/`, der sein Repository enthält, im Arbeitsverzeichnis oder in einem der Ordner darüber, nach dem `_repositories_upward` sucht, und wenn es keinen gibt, `repositories/` im Arbeitsverzeichnis.</p>
 </CodeExcerpt>
 
 </Fold>
@@ -291,13 +292,13 @@ Einen `Path`: den übergebenen Ordner, sonst die Voreinstellung Ihrer Engine. Ü
 
 <Member name="Ein Release durch seine Revision beschreiben" code="describe" of="Engine">
 
-`request` ruft diese Operation auf und schreibt ihr Ergebnis in die Anfrage. Sie macht aus einer Revision, wie ein Mensch sie nennt, die vollständige Beschreibung des Release.
+`request` und `regression` rufen diese Operation auf und schreiben ihr Ergebnis in die Anfrage, und `elements` benennt mit ihr die beiden Stände von `--older` und `--newer`. Sie macht aus einer Revision, wie ein Mensch sie nennt, die vollständige Beschreibung des Release.
 
 <Part label={GET}>
 
 - `stage`: die Stufe der Anfrage, eine aus `stages`.
 - `label`: die Bezeichnung, die der Befehl mit `--label` erhält, zum Beispiel `N`.
-- `revision`: die Revision, wie der Befehl sie mit `--revision` erhält. Wie eine Revision benannt wird, ist Sache Ihrer Engine, zum Beispiel durch einen Hash, einen Branch oder ein Tag.
+- `revision`: die Revision, wie der Befehl sie erhält, mit `--revision` oder bei `elements` mit `--older` und `--newer`. Wie eine Revision benannt wird, ist Sache Ihrer Engine, zum Beispiel durch einen Hash, einen Branch oder ein Tag.
 - `options`: die Optionen der Engine aus `--engine-option`, nach Schlüssel; leer, wenn der Befehl keine nennt.
 - `repositories`: der Ordner aus `repositories_folder`.
 - `input_revision`: `None`, oder die Kennung einer Revision, wie `input_revision` sie liefert. Dann kommen die Bestandsdaten aus dieser Revision. Sie nehmen die Kennung, wie sie ist, und lösen sie nicht noch einmal auf.
@@ -331,7 +332,7 @@ Das Referenzmodell schreibt vier Verweise: je einen für Code, Parameter und Bes
 
 <Member name="Prüfen, ob sich ein Release wiederherstellen lässt" code="resolve" of="Engine">
 
-`request` prüft damit die Beschreibung, bevor es die Anfrage schreibt. `replay`, `walk` und `search` prüfen damit ein aufgezeichnetes Release, bevor sie rechnen.
+`request` prüft damit die Beschreibung, bevor es die Anfrage schreibt, und jeder Lauf die seiner Anfrage, bevor er das Release öffnet. `replay`, `walk`, `search` und `isolate` prüfen damit, bevor sie rechnen, das Release, von dem sie ausgehen.
 
 <Part label={GET}>
 
@@ -369,7 +370,7 @@ Nichts. Die Operation endet ohne Fehler, wenn die Beschreibung einen Stand der S
 
 <Member name="Die Revision der Bestandsdaten nennen" code="input_revision" of="Engine">
 
-`regression` fragt damit, auf welchen Bestandsdaten ein aufgezeichneter Lauf gerechnet wurde, und lässt dann die neuere Revision mit diesen Bestandsdaten beschreiben.
+`regression` fragt damit, und ebenso `request` mit `--input-data-from`, auf welchen Bestandsdaten ein aufgezeichneter Lauf gerechnet wurde; beide lassen dann ihre Revision mit diesen Bestandsdaten beschreiben.
 
 <Part label={GET}>
 
@@ -458,6 +459,7 @@ Die Operation ist ein Kontextmanager: Sie gibt das geöffnete Release heraus und
 
 - Ohne eingeschaltete Änderungen stellen Sie den Stand wieder her, den `release` nennt.
 - Bei Änderungen der Art `revision` stellen Sie den Stand nach der letzten eingeschalteten Revision wieder her. Die Arten in `hold` nehmen Sie dabei aus `release`.
+- Bei Änderungen der Art `revision_element` stellen Sie den Stand wieder her, den `release` nennt, und legen den neuen Inhalt der Dateien darüber, die von den Änderungen berührt werden. Diesen Inhalt liefert Ihnen `subset_contents` aus `degelmann/deltarecon/elements.py` je Pfad, und `None` für eine Datei, die gelöscht wird. Übergeben Sie der Funktion die Änderungen, wie Sie sie erhalten haben, die Art Ihrer Versionsgeschichte, eine Funktion, die zur Kennung einer Revision deren `RevisionFiles` liefert (sie ruft `revision_files` aus Schritt 5 mit `stage` und `repositories` auf), und eine, die zu einem Pfad die Bytes dieser Datei des Release liefert oder `None`, wo es keine solche Datei gibt, auch wenn der Pfad ein Ordner ist.
 - Stellen Sie den Stand in einem neuen Ordner im temporären Ordner des Systems wieder her, dessen Name mit `SCRATCH_PREFIX` beginnt.
 - Einen Textpatch erhalten Sie nur, wenn Ihre Engine `text_patch` unter `realisations` nennt. Was ein Eintrag von `enabled` enthält und wie ein Textpatch angewendet wird, beschreibt `contracts/v3/changes.md` im Repository.
 
@@ -472,8 +474,9 @@ Das geöffnete Release: ein Objekt Ihrer zweiten Klasse (Schritt 4).
 <Part label={REPORT}>
 
 - `Rejection("unsupported_realisation", …)` für eine Revision, deren `source` nicht die Versionsgeschichte Ihrer Engine ist, bevor Sie etwas wiederherstellen.
-- `Rejection("invalid_manifest", …)` für eine Änderung, die sich nicht anwenden lässt.
-- Jeder andere Fehler beendet den Lauf mit dem Ausgang `error`.
+- `Rejection("invalid_manifest", …)` für eine Änderung, die sich nicht anwenden lässt. Die Fehler, die `subset_contents` auslöst, lassen Sie durch. `Rejection` beendet den Lauf mit dem Ausgang `rejected`.
+- `UsageError`, wenn die Versionsgeschichte, die vorliegt, abgeschnitten ist und der Lauf sie für ein Element braucht. Er beendet den Befehl.
+- Jeder andere Fehler, auch einer aus einem späteren Aufruf des geöffneten Release, beendet den Lauf mit dem Ausgang `error`.
 
 </Part>
 
@@ -484,11 +487,54 @@ Das geöffnete Release: ein Objekt Ihrer zweiten Klasse (Schritt 4).
 </CodeExcerpt>
 
 <CodeExcerpt id="open-revisions">
-  <p slot="caption">Dann bestimmt es die Dateien des Stands: die des Release der Anfrage, oder die der letzten eingeschalteten Revision, mit der Tabelle der Modellpunkte des Release, wenn die Bestandsdaten festgehalten werden.</p>
+  <p slot="caption">Dann bestimmt es die Dateien des Release der Anfrage und sucht aus den eingeschalteten Änderungen die Revisionen und die Textpatches heraus.</p>
+</CodeExcerpt>
+
+<CodeExcerpt id="open-elements">
+  <p slot="caption">`subset_contents` liefert den Inhalt der Dateien, die die eingeschalteten Elemente berühren. Mit eingeschalteten Revisionen sind die Dateien des Stands die der letzten, mit der Tabelle der Modellpunkte des Release, wenn die Bestandsdaten festgehalten werden.</p>
 </CodeExcerpt>
 
 <CodeExcerpt id="open-scratch">
-  <p slot="caption">Das Referenzmodell legt den Arbeitsordner an, schreibt die Dateien der Revision hinein, wendet dort die Textpatches an, liest das Modell daraus und übergibt das geöffnete Release an den Lauf. Der Auszug zeigt einen der beiden <Term id="computation-path">Rechenwege</Term> des Referenzmodells.</p>
+  <p slot="caption">Das Referenzmodell legt den Arbeitsordner an, schreibt die Dateien des Stands hinein, mit dem Inhalt, den die eingeschalteten Elemente ergeben, wendet dort die Textpatches an, liest das Modell daraus und übergibt das geöffnete Release an den Lauf. Der Auszug zeigt einen der beiden <Term id="computation-path">Rechenwege</Term> des Referenzmodells.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
+<Member name="Die Modellpunkte als Tabellen liefern" code="model_point_tables" of="Engine" tag="optional">
+
+Ohne diese Operation arbeiten `model-points` und `breakdown` nicht mit Ihrer Engine. Das Protokoll beschreibt sie in einem Kommentar; die Signatur ist die des Referenzmodells.
+
+<Part label={GET}>
+
+Dieselben Argumente wie `open`. `release` ist die aufgezeichnete Beschreibung eines Release; sie kann von einer anderen Version des Kerns Ihrer Engine stammen.
+
+</Part>
+
+<Part label={GIVE}>
+
+Ein `ModelPointTable(name, columns, rows, links)` je Tabelle des Stands, den `open` für dieselben Argumente wiederherstellt. Die Tabelle mit den Kennungen kommt zuerst.
+
+- `name`: ein Name in Kleinbuchstaben; nach ihm heißt die Datei der Tabelle.
+- `columns`: ein `TableColumn(name, kind)` je Spalte. Die Art ist `category`, `number`, `date` oder `key`. Ein `key` benennt eine Zeile oder verbindet zwei Tabellen; nach den Spalten der anderen Arten gliedert `breakdown` einen Vergleich auf. Die erste Spalte der ersten Tabelle ist ein `key` und enthält die Kennungen, die `model_point_ids` liefert (Schritt 4).
+- `rows`: je Zeile ein Tupel mit einem Text je Spalte, wie er in der Quelle steht. Eine Zahl hat eine Form wie `35` oder `0.5`, ein Datum die Form `YYYY-MM-DD`. Dafür dürfen Sie eine Zahl umschreiben, mit demselben Dezimalwert, zum Beispiel `.50` als `0.50`, ein Datum aber nicht: Eine Spalte mit Datumsangaben in einer anderen Form bekommt die Art `category`. Ein leerer Text steht für einen fehlenden <span data-no-term>Wert</span>.
+- `links`: leer bei der ersten Tabelle. Bei einer weiteren Tabelle die `key`-Spalten, über die ihre Zeilen zu einem Modellpunkt gehören; die erste Tabelle hat sie auch.
+
+Die Operation liest kein Modell. Sie schreibt nichts außer einem Arbeitsordner, wo eine Änderung einen braucht.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection` und `UsageError` wie bei `open`. Jeder andere Fehler gilt als Fehler Ihrer Engine: Der Befehl sagt das und schreibt nichts.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="column-kinds">
+  <p slot="caption">Das Referenzmodell hat eine Tabelle. Es legt die Art jeder Spalte fest, und es liefert die beiden Platzhalter für eine zweite versicherte Person, die es nicht gibt, als fehlende <span data-no-term>Werte</span>.</p>
 </CodeExcerpt>
 
 </Fold>
@@ -550,7 +596,7 @@ Ein Attribut: Name und Einheit jeder Größe, in der Reihenfolge der Ergebnisspa
 
 <Part label={SET}>
 
-Eine Liste von Paaren `(Name, Einheit)`. Jeder Name muss einer der Namen sein, die Ihre Engine in Schritt 1 unter `stages` für die Stufe nennt; DeltaRecon prüft das. Die Reihenfolge ist die der Werte, die `project` je Periode liefert, und die der Spalten von `results.csv`.
+Eine Liste von Paaren `(Name, Einheit)`. Jeder Name muss einer der Namen sein, die Ihre Engine in Schritt 1 unter `stages` für die Stufe nennt, und sie stehen in derselben Reihenfolge wie dort; DeltaRecon prüft beides. Das ist auch die Reihenfolge der Werte, die `project` je Periode liefert, und die der Spalten von `results.csv`.
 
 </Part>
 
@@ -596,13 +642,14 @@ Die eigentliche Rechnung: DeltaRecon ruft die Operation für jeden gewählten Mo
 
 <Part label={GIVE}>
 
-Eine Liste mit einem Eintrag je Periode des Modellpunkts. Jeder Eintrag ist ein Paar: die Nummer der Periode als ganze Zahl und eine Liste mit einem Wert je Größe, in der Reihenfolge von `quantities`. Die Perioden folgen lückenlos aufeinander, es gibt mindestens eine, und jeder Wert ist eine endliche Zahl; sonst lässt DeltaRecon den Modellpunkt fehlschlagen.
+Eine Liste mit einem Eintrag je Periode des Modellpunkts. Jeder Eintrag ist ein Paar: die Nummer der Periode als ganze Zahl und eine Liste mit einem Wert je Größe, in der Reihenfolge von `quantities`. Die Perioden folgen lückenlos aufeinander, es gibt mindestens eine, und kein Wert ist unendlich oder `nan`; sonst lässt DeltaRecon den Modellpunkt fehlschlagen.
 
 </Part>
 
 <Part label={REPORT}>
 
 - `ModelPointFailure(…)`, wenn sich der Modellpunkt nicht rechnen lässt. Der Lauf endet dann mit dem Ausgang `failed`.
+- Jeder andere Fehler bedeutet, was er bei `open` bedeutet (Schritt 3).
 
 </Part>
 
@@ -651,7 +698,7 @@ Ohne diese Operation projiziert DeltaRecon Modellpunkt für Modellpunkt mit `pro
 
 <Part label={GIVE}>
 
-Eine Liste mit einem Eintrag je Kennung, in der übergebenen Reihenfolge: die Perioden, wie `project` sie liefert, oder das `ModelPointFailure`, das `project` auslösen würde, als Objekt in der Liste. Jeder andere Fehler wird ausgelöst.
+Eine Liste mit einem Eintrag je Kennung, in der übergebenen Reihenfolge: die Perioden, wie `project` sie liefert, oder das `ModelPointFailure`, das `project` auslösen würde, als Objekt in der Liste. Jeden anderen Fehler lösen Sie aus; er bedeutet, was er bei `open` bedeutet (Schritt 3). Ein `ModelPointFailure`, das der Aufruf selbst auslöst, nennt keinen Modellpunkt: Es beendet den Lauf mit dem Ausgang `error`.
 
 </Part>
 
@@ -679,7 +726,7 @@ Ohne diese Operation kann Ihre Engine keinen Lauf nur auf einem <Term id="target
 
 <Part label={GIVE}>
 
-Eine Liste mit einem Eintrag je Kennung, in der übergebenen Reihenfolge: ein `ModelPointFailure` oder die Perioden des Fensters, mit einem Wert je Name aus `quantities`. Das Fenster reicht von der Periode des Bewertungsstichtags plus `erste` bis zu dieser Periode plus `letzte`, höchstens bis zur letzten Periode des Modellpunkts. Ein Modellpunkt, dessen Fenster leer ist, hat keine Periode.
+Eine Liste mit einem Eintrag je Kennung, in der übergebenen Reihenfolge: ein `ModelPointFailure` oder die Perioden des Fensters, mit einem Wert je Name aus `quantities`. Das Fenster reicht von der Periode des Bewertungsstichtags plus `erste` bis zu dieser Periode plus `letzte`, höchstens bis zur letzten Periode des Modellpunkts. Ein Modellpunkt, dessen Fenster leer ist, hat keine Periode. Ein Fehler bedeutet, was er bei `open` bedeutet (Schritt 3); auch ein `ModelPointFailure`, das der Aufruf selbst auslöst, beendet den Lauf mit dem Ausgang `error`.
 
 </Part>
 
@@ -705,7 +752,7 @@ Werten Sie dabei keine Prüfung des Modells aus: Ein Modellpunkt schlägt nur fe
 
 <StepCard steps={frontmatter.steps} anchor="history">
 
-`walk` und `search` rechnen die Stände zwischen zwei Releases einen nach dem anderen. Dafür brauchen sie die Versionsgeschichte zwischen den beiden als einzelne Revisionen und einen Namen für den Stand nach jeder. `derive` schreibt aus derselben Versionsgeschichte das Änderungsverzeichnis.
+`walk` und `search` rechnen die Stände zwischen zwei Releases einen nach dem anderen. Dafür brauchen sie die Versionsgeschichte zwischen den beiden als einzelne Revisionen und einen Namen für den Stand nach jeder. `derive` schreibt aus derselben Versionsgeschichte das Änderungsverzeichnis. Zwei weitere Operationen sind optional: Die eine listet die Dateien auf, die eine Revision ändert, die andere sagt, welche Revisionen eine Datei ändern, die die Stufe nutzt.
 
 Was die Hauptlinie ist, legt Ihre Engine fest; in Git ist es die Kette der ersten Eltern.
 
@@ -725,7 +772,7 @@ Was die Hauptlinie ist, legt Ihre Engine fest; in Git ist es die Kette der erste
 
 <Member name="Die Revisionen zwischen zwei Releases auflisten" code="history" of="Engine">
 
-`derive`, `walk` und `search` rufen diese Operation auf. Sie liest auch Beschreibungen, die eine andere Version des Kerns Ihrer Engine aufgezeichnet hat.
+`derive`, `walk`, `search` und `isolate` rufen diese Operation auf, und `elements` für die Revisionen zwischen zwei Ständen. Sie liest auch Beschreibungen, die eine andere Version des Kerns Ihrer Engine aufgezeichnet hat.
 
 <Part label={GET}>
 
@@ -770,7 +817,7 @@ Jede Revision ist ein `Revision(id, message, classes)`: ihre vollständige Kennu
 
 <Member name="Den Stand nach einer Revision benennen" code="state_release" of="Engine">
 
-`walk` und `search` schreiben mit dem Ergebnis die Anfrage für jeden Stand, den sie rechnen.
+`walk` und `search` schreiben mit dem Ergebnis die Anfrage für jeden Stand, den sie rechnen, und `isolate` die Anfrage für jede Auswahl von Elementen.
 
 <Part label={GET}>
 
@@ -803,15 +850,90 @@ Die Beschreibung des Release für den Stand nach `revision`, in der Form von `de
 
 </Member>
 
+<Member name="Die Dateien auflisten, die eine Revision ändert" code="revision_files" of="Engine" tag="optional">
+
+Ohne diese Operation arbeiten `elements` und `isolate` nicht mit Ihrer Engine. Wenn Sie sie anbieten, nennen Sie auch `revision_element` unter `realisations` (Schritt 1) und wenden Sie die Elemente in `open` an (Schritt 3); lässt `open` sie weg, bemerkt DeltaRecon das nicht. Das Protokoll beschreibt `revision_files` in einem Kommentar; die Signatur ist die des Referenzmodells.
+
+<Part label={GET}>
+
+- `stage`: die Stufe, um deren Dateien es geht, eine aus `stages`.
+- `revision`: eine Revision, benannt wie bei `describe`.
+- `repositories`: der Ordner aus `repositories_folder`.
+
+</Part>
+
+<Part label={GIVE}>
+
+Ein `RevisionFiles(source, before, revision, files, left_out)`:
+
+- `source`: die Art der Versionsgeschichte, wie bei `history`.
+- `before` und `revision`: die vollständigen Kennungen, zuerst die der Revision davor auf der Hauptlinie, dann die der Revision selbst.
+- `files`: ein `ChangedFile(path, change_class, before, after)` je geänderter Datei, die Ihre Engine für die Stufe nutzt: ihr Pfad ab der Wurzel der Versionsgeschichte, mit Schrägstrichen, ihre Einordnung und ihre Bytes vor und nach der Revision. `None` steht dort, wo es die Datei nicht gibt. Eine verschobene Datei ist eine gelöschte und eine hinzugefügte Datei.
+- `left_out`: jeder andere Pfad, den die Revision berührt: einer ohne Einordnung, einer, den die Stufe nicht nutzt, oder einer, dessen Bytes gleich bleiben.
+
+Die Dateien in Elemente zu zerlegen übernimmt DeltaRecon.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection("unknown_reference", …)`, wenn die Versionsgeschichte keine solche Revision enthält oder keine vor ihr.
+- `UsageError`, wenn die Versionsgeschichte, die vorliegt, abgeschnitten ist.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="revision-files">
+  <p slot="caption">Das Ende von `revision_files` des Referenzmodells: Von den Pfaden, die die Revision berührt, nimmt es die, die eine Einordnung und andere Bytes als zuvor haben, und liest jeden aus beiden Ständen. Jeder andere Pfad wird ausgelassen.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
+<Member name="Sagen, welche Revisionen eine Datei ändern, die die Stufe nutzt" code="stage_classes" of="Engine" tag="optional">
+
+`walk` und `search` rufen diese Operation auf, wenn sie eine Art von Verweis festhalten, zum Beispiel die Bestandsdaten. Die Wirkung einer Revision auf das, was festgehalten wird, zeigen sie nicht; mit dieser Operation sagen sie, bei wie vielen dieser Revisionen die Stufe eine geänderte Datei dieser Art nutzt. Ohne diese Operation lassen sie die Zahl weg; alles andere bleibt gleich. Das Protokoll beschreibt `stage_classes` in einem Kommentar; die Signatur ist die des Referenzmodells.
+
+<Part label={GET}>
+
+- `stage`: die Stufe der beiden Läufe.
+- `older`, `newer` und `repositories`: wie bei `history`.
+
+</Part>
+
+<Part label={GIVE}>
+
+Eine Zuordnung von der vollständigen Kennung einer Revision aus `history` zu den Einordnungen der Dateien, die sie ändert und die Ihre Engine für die Stufe nutzt: ein `frozenset` aus `data`, `parameter` und `code`. Jede davon muss eine Einordnung sein, die `history` für diese Revision liefert. Eine Datei, deren Bytes gleich bleiben, zählt nicht. Eine Revision, die keine solche Datei ändert, lassen Sie weg.
+
+</Part>
+
+<Part label={REPORT}>
+
+- `Rejection` und `UsageError` wie bei `history`. Jeder andere Fehler gilt als Fehler Ihrer Engine: Der Befehl sagt das und rechnet nichts.
+
+</Part>
+
+<Fold summary={REF}>
+
+<CodeExcerpt id="stage-classes">
+  <p slot="caption">`stage_classes` des Referenzmodells liest die Versionsgeschichte noch einmal und fragt zu jeder Revision, welche Einordnungen die geänderten Dateien haben. Seine eine Stufe nutzt jede Datei, die eine Einordnung hat.</p>
+</CodeExcerpt>
+
+</Fold>
+
+</Member>
+
 </div>
 
 </StepCard>
 
 <StepCard steps={frontmatter.steps} anchor="select">
 
-Sieben Befehle laden eine Engine: `request`, `run`, `replay`, `regression`, `derive`, `walk` und `search`. Jeder nimmt die Engine von der ersten von drei Stellen, die eine nennt, und sucht ihr Modul in einem Ordner, den Sie nennen.
+Bei elf Befehlen wählen Sie die Engine: `request`, `run`, `replay`, `regression`, `derive`, `elements`, `model-points`, `breakdown`, `walk`, `search` und `isolate`. Jeder nimmt die Engine von der ersten von drei Stellen, die eine nennt, und sucht ihr Modul in einem Ordner, den Sie nennen.
 
-Lässt sich eine Auswahl nicht laden, sagt der Befehl in einer Zeile, was nicht stimmt, schreibt nichts und endet mit <Term id="exit-status">Exit-Status</Term> 2. Das gilt für einen Ordner, der kein Ordner ist, für eine Auswahl, die nicht die Form `<module>:<class>` hat, für ein Modul, das nicht gefunden wird, für einen Namen im Modul, der keine Klasse ist, und für eine Klasse, die die Zahl der Arbeitsprozesse nicht als Argument annimmt.
+Lässt sich eine Auswahl nicht laden, sagt der Befehl in einer Zeile, was nicht stimmt, schreibt nichts und endet mit <Term id="exit-status">Exit-Status</Term> 2. Das gilt für einen Ordner, der kein Ordner ist, für eine Auswahl, die nicht die Form `<module>:<class>` hat, für ein Modul, das nicht gefunden wird oder sich nicht lesen lässt, für einen Namen, den das Modul nicht hat oder der keine Klasse ist, und für eine Klasse, die die Zahl der Arbeitsprozesse nicht als Argument annimmt.
 
 <StepFigure slot="figure">
   <FileList
@@ -833,17 +955,21 @@ Lässt sich eine Auswahl nicht laden, sagt der Befehl in einer Zeile, was nicht 
   <Row name="Die Variable für diesen Ordner" code="DELTARECON_ENGINE_PATH" selection>Wird nur gelesen, wenn der Befehl kein `--engine` nennt. Mit `--engine` fügt nur `--engine-path` einen Ordner hinzu.</Row>
 </RowList>
 
-<Callout tag="Bekannte Grenzen" title="Vier Fehler, die in einem Traceback enden">
+<Callout tag="Bekannte Grenzen" title="Fehler, die in einem Traceback enden">
 
-In diesem Release beantwortet DeltaRecon vier Fehler einer Anbindung mit einem Traceback von Python und Exit-Status 1, nicht mit einer eigenen Meldung. Das ist eine Grenze dieses Release und kein Fehler in der Art, wie Sie den Befehl aufrufen. Die letzte Zeile des Tracebacks nennt die Ursache.
+In diesem Release beantwortet DeltaRecon diese Fehler einer Anbindung mit einem Traceback von Python und Exit-Status 1, nicht mit einer eigenen Meldung. Das ist eine Grenze dieses Release und kein Fehler in der Art, wie Sie den Befehl aufrufen. Die letzte Zeile des Tracebacks nennt die Ursache.
 
-Das Modul Ihrer Anbindung löst beim Laden einen anderen Fehler aus als einen fehlgeschlagenen Import, zum Beispiel einen Syntaxfehler.
+Das Modul Ihrer Anbindung löst beim Laden einen Fehler aus, der weder von einem fehlgeschlagenen Import noch von einer Datei kommt, die sich nicht lesen lässt, zum Beispiel einen Syntaxfehler.
 
-Ihre Klasse löst selbst einen Fehler aus, wenn sie mit der Zahl der Arbeitsprozesse aufgerufen wird.
+Ihre Klasse löst einen anderen Fehler als `UsageError` aus, wenn sie mit der Zahl der Arbeitsprozesse aufgerufen wird.
 
-Ihrer Klasse fehlt ein Teil des Protokolls.
+Ihrer Klasse fehlt ein Teil des Protokolls. Eine fehlende optionale Operation zählt nicht dazu: Ein Befehl, der sie braucht, sagt das.
 
 Die Versionsgeschichte, die Ihre Anbindung liefert, verletzt das Protokoll: Ihre Art ist kein Name in Kleinbuchstaben, ihre Revisionen führen nicht vom älteren zum neueren Release, oder eine Revision trägt eine andere Einordnung als Daten, Parameter und Code.
+
+Ein geöffnetes Release liefert eine Größe, die nicht unter `stages` steht oder dort in anderer Reihenfolge, eine leere Einheit oder Zeitbasis, einen Wert, der keine Zahl ist, etwa `None`, einen Parameter, dem ein Teil fehlt, oder aus `project_many` eine andere Zahl von Einträgen als Kennungen; oder `revision_files` liefert einen Pfad zweimal. Bei einer leeren Einheit oder Zeitbasis nennt die letzte Zeile die Datei `response.json` und ihr Schema, nicht die Ursache, und `results.csv` bleibt liegen: Löschen Sie diese Datei, bevor Sie den Lauf wiederholen.
+
+Eine Operation, die ein Befehl außerhalb eines Laufs aufruft, löst einen Fehler aus, der weder `Rejection` noch `UsageError` ist, zum Beispiel `describe` bei `request`. Bei `model_point_tables` und `stage_classes` gibt der Befehl stattdessen eine Meldung aus.
 
 </Callout>
 </div>
@@ -895,11 +1021,11 @@ Setzen Sie an den Stellen zwischen `<` und `>` Ihre eigenen Angaben ein:
 
 `request` gibt den Pfad der Anfrage aus, die es geschrieben hat. `run` gibt `outcome: succeeded` aus, die Zahl der Modellpunkte, die Zahl der Zeilen der Ergebnisse und deren SHA-256 sowie die Pfade der drei Dateien, die es geschrieben hat. Beide Befehle enden mit Exit-Status 0. Endet ein Befehl mit einem Traceback, sehen Sie bei den bekannten Grenzen in Schritt 6 nach.
 
-Mit einem zweiten Lauf, einer anderen Revision, können Sie zwei Ergebnisse vergleichen. `regression`, `replay`, `walk` und `search` schreiben ihre <Term id="compare-request">Vergleichsanfragen</Term> selbst und führen sie aus. Eine Vergleichsanfrage schreiben Sie nur für `compare` selbst, den Vergleich zweier Läufe von Hand. Sie ist eine JSON-Datei mit diesen Teilen:
+Mit einem zweiten Lauf, einer anderen Revision, können Sie zwei Ergebnisse vergleichen. `regression`, `replay`, `walk`, `search` und `isolate` schreiben ihre <Term id="compare-request">Vergleichsanfragen</Term> selbst und führen sie aus. Eine Vergleichsanfrage schreiben Sie nur für `compare` selbst, den Vergleich zweier Läufe von Hand. Sie ist eine JSON-Datei mit diesen Teilen:
 
 <RowList>
   <Row name="Die Art des Dokuments">`document` ist immer `compare_request`.</Row>
-  <Row name="Die Version der Verträge">`contract_version`: die Version, für die die Anfrage geschrieben ist, in diesem Release `3.3`.</Row>
+  <Row name="Die Version der Verträge">`contract_version`: die Version, für die die Anfrage geschrieben ist, in diesem Release `3.7`.</Row>
   <Row name="Die Stufe">`stage`: die Stufe beider Läufe.</Row>
   <Row name="Eine Kennung">`compare_id`: ein Name, den Sie diesem Vergleich geben.</Row>
   <Row name="Die beiden Antworten">`left.response` und `right.response`: zu jedem Lauf der Pfad seiner `response.json` und die SHA-256 dieser Datei in kleinen Hexadezimalziffern. Der Pfad ist relativ zum Ordner der Anfrage, mit Schrägstrichen und ohne `..`. Üblicherweise ist der linke Lauf der ältere.</Row>
