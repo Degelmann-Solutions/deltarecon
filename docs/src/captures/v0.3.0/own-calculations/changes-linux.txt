@@ -1,4 +1,4 @@
-command: .\deltarecon.cmd derive $Q\own\older\run-record.json $Q\own\regression\run\run-record.json --output $Q\own\changes.json
+command: ./deltarecon derive $Q/own/older/run-record.json $Q/own/regression/run/run-record.json --output $Q/own/changes.json
 derive: 8 changes from d61b1ed82a3afe9f48f3d98aed3c011c8bcec78a to 6a117fc70a8ce6c06897eccdf8497cf2d9b1407f
   e23137a8de69bcbda4119718c4b75725ac66cdef [code] Raise the sum-related gamma loading from 0.30 to 0.35 per mille
   29c4a03a59bb65aae909d736dd0b0c4229d38804 [code] Revert "Raise the sum-related gamma loading from 0.30 to 0.35 per mille"
@@ -9,5 +9,5 @@ derive: 8 changes from d61b1ed82a3afe9f48f3d98aed3c011c8bcec78a to 6a117fc70a8ce
   3deff146f04c8845ebdcf37eef72788eceaceb3e [code] Lower the claim expense from 275 to 260 EUR per death
   6a117fc70a8ce6c06897eccdf8497cf2d9b1407f [code] Shorten the suicide exclusion from three to two policy years
 remainder: none
-manifest: runs\quickstart-20261117T201341Z\own\changes.json
+manifest: runs/quickstart-20261227T085104Z/own/changes.json
 exit status: 0

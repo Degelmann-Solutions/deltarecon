@@ -361,8 +361,8 @@ deviation: liability_cashflow / model point RLV-000347: 876 coordinates, periods
 deviation: liability_cashflow / model point RLV-000348: 72 coordinates, periods 0 to 35
 deviation: liability_cashflow / model point RLV-000349: 840 coordinates, periods 0 to 407
 deviation: liability_cashflow / model point RLV-000350: 756 coordinates, periods 0 to 359
-compare result: runs/quickstart-20261117T202512Z/own/regression/compare.result.json
-deviation file: runs/quickstart-20261117T202512Z/own/regression/compare.deviations.csv
-signature table: runs/quickstart-20261117T202512Z/own/regression/signature-table.json
-compare record: runs/quickstart-20261117T202512Z/own/regression/compare.run-record.json
+compare result: runs/quickstart-20261227T085104Z/own/regression/compare.result.json
+deviation file: runs/quickstart-20261227T085104Z/own/regression/compare.deviations.csv
+signature table: runs/quickstart-20261227T085104Z/own/regression/signature-table.json
+compare record: runs/quickstart-20261227T085104Z/own/regression/compare.run-record.json
 exit status: 1

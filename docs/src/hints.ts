@@ -52,6 +52,8 @@ export const hintGroups: readonly HintGroup[] = [
   group('own-calculations', 'step', 'search'),
   group('single-commands', 'section', 'start'),
   group('single-commands', 'section', 'run'),
+  group('single-commands', 'section', 'elements'),
+  group('single-commands', 'section', 'isolate'),
   group('single-commands', 'section', 'quickstart'),
   group('build-an-adapter', 'step', 'select'),
   group('build-an-adapter', 'step', 'first-run'),

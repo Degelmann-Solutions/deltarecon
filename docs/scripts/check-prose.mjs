@@ -181,32 +181,32 @@ const prosePages = {
     switches: { places: ['search'], plain: 0 },
   },
   'single-commands': {
-    sections: ['start', 'request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart', 'shared-options'],
+    sections: ['start', 'request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart', 'shared-options'],
     counterpart: 'search',
-    rows: 91,
+    rows: 129,
     // The sections the content links to: the section the sections of the
     // commands link to, and the section of each command, which the name of
     // the command links to wherever the text names it.
-    linked: ['shared-options', 'request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart'],
+    linked: ['shared-options', 'request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart'],
     // The chapter tree lists the sections of this page under the page.
     tree: true,
     // The sections of the commands: the name of a command in the text is a
     // link to its section, apart from its own section.
-    commands: ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart'],
+    commands: ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart'],
     // The platform switches: the place each switch with a command names, in
     // order, and the number of switches without a command.
     switches: {
-      places: ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart'],
+      places: ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart'],
       plain: 1,
     },
   },
   'engine-requirements': {
     sections: ['answers', 'to-build', 'size', 'selection'],
     counterpart: 'size',
-    rows: 24,
+    rows: 27,
     // The rows that carry a code name, the rows with a tag, the sub-headings.
-    codes: 23,
-    tags: 2,
+    codes: 26,
+    tags: 5,
     subHeadings: 3,
     // The connection figure: its boxes in order, the one that is built
     // (dashed), and the label of the first trace.

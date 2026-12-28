@@ -4,7 +4,7 @@ state 0 against the older record: reproduced
 state 32 against the newer record: reproduced
 target: Provisionen; periods 0 to 59
 inner states: run on the target only, without the model checks
-held: input_data; the effect on it of 1 revisions is not shown
+held: input_data; the effect on it of 1 revision is not shown; 1 of them changes a path the stage uses
 intervals judged: 41
 contribution from state 1 to 2: 936e50dee4f7a01bdd60ff9105b5e3f3c1ef0d0f
   Provisionen: sum 133.621167775, absolute sum 133.621167775
@@ -24,5 +24,5 @@ contribution from state 26 to 27: e13c628782d077bed74f085bf636cb0dccfb5b36
   Provisionen: sum 0.816324198199, absolute sum 0.816324198199
 contribution from state 29 to 30: 7f1dc645848ad55a18986435353290aafd94938d
   Provisionen: sum 1890.69555207, absolute sum 1890.69555207
-search result: runs/quickstart-20261117T202512Z/search-provisionen/search.result.json
+search result: runs/quickstart-20261227T085104Z/search-provisionen/search.result.json
 exit status: 0

@@ -206,7 +206,7 @@ No command overwrites an existing file. A command whose output exists already do
 
 <Hint title="A command ends with exit status 1">
 
-There is something to look at, or the command refused: <Term id="run">a run</Term> that failed, was rejected or ended with an error; a replay that is not reproduced; a comparison or a <Term id="regression">regression</Term> with a deviation; a <Term id="change-manifest">change manifest</Term> that cannot be derived; a walk or a search that is refused or stops.
+There is something to look at, or the command refused: <Term id="run">a run</Term> that failed, was rejected or ended with an error; a replay that is not reproduced; a comparison or a <Term id="regression">regression</Term> with a deviation; a <Term id="change-manifest">change manifest</Term> that cannot be derived; a walk or a search that is refused or stops; an isolation that is refused; a revision that does not exist; a <Term id="record">record</Term> that is rejected, for example because a file it lists was altered.
 
 For the regression of the quick start, status 1 is expected: it reports the deviation between the two revisions, and the next commands <span data-no-term>run</span> all the same.
 
@@ -214,7 +214,7 @@ For the regression of the quick start, status 1 is expected: it reports the devi
 
 <Hint title="A command ends with exit status 2">
 
-The command could not start. For example: an output exists already, the selected <Term id="engine">engine</Term> cannot be loaded, the file of a tolerance or the <Term id="target">target</Term> of a search is faulty, or a <Term id="record">record</Term> is not that of a run that succeeded.
+The command could not start. For example: an output exists already, a file cannot be read, the selected <Term id="engine">engine</Term> cannot be loaded or does not offer what the command needs, the file of a tolerance or the <Term id="target">target</Term> of a search is faulty, or a record is not that of a run that succeeded.
 
 </Hint>
 
@@ -226,9 +226,40 @@ The command could not start. For example: an output exists already, the selected
 <Hint>
 <span slot="title">A run ends with <code translate="no">failed</code>, <code translate="no">error</code> or <code translate="no">rejected</code></span>
 
-Then there are no results. `failed`: a model point raised an error, a check is false, or a result is not a finite number. `error`: the request was accepted, but the engine could not restore or read the state. `rejected`: the request broke a rule, and nothing ran.
+Then there are no results. `failed`: a model point could not be calculated, a check is false, or a result is not a finite number. `error`: the request was accepted, but the engine could not restore or read the state, or an error broke off its calculation. `rejected`: the request breaks a rule and was not accepted.
 
 The record is written for every outcome, except for a file that cannot be read as a <Term id="run-request">run request</Term>.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-elements">
+<span slot="title"><code translate="no">elements</code>: split a revision into its elements</span>
+
+<Hint>
+<span slot="title">A run with some of the elements ends with <code translate="no">failed</code> or <code translate="no">error</code></span>
+
+Expected for some selections. A part of a revision need not be a program that runs: the calculation rules may ask for a column of a table that only another <Term id="element">element</Term> adds, for example. Enable that element as well.
+
+</Hint>
+
+<Hint>
+<span slot="title">A run is rejected with <code translate="no">elements_not_applicable</code></span>
+
+Among the elements of several revisions one may need an earlier one, for example because it changes a line that the earlier one wrote. The message names the element that does not fit, and its file, but not the earlier one; there may be several. Enable elements of that file from the earlier revisions as well, the latest first, until the run is no longer rejected. Then take out again each one without which it is not rejected either: every element you enable can change the results.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-isolate">
+<span slot="title"><code translate="no">isolate</code>: find the part of a revision that causes its deviation</span>
+
+<Hint>
+<span slot="title"><code translate="no">isolate</code> refuses the revision and ends with exit status 1</span>
+
+The folder attributes no deviation to this revision, or one only together with other revisions; the line `diagnostic:` says which of the two it is. A search attributes nothing inside an <Term id="interval">interval</Term> whose ends agree, nor inside one that is “not resolved”. A `walk` compares every state with the state before it: when a search leaves your revision out, compute a `walk` over the same two records and give its folder to `isolate`.
 
 </Hint>
 
@@ -249,18 +280,20 @@ Status 1: a step ended with another status than the demo expects. Status 2: the 
 
 <Hint title="The command says in one line what is wrong and ends with exit status 2">
 
-The selection of your engine cannot be loaded, and the command writes nothing. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found, a name in the module that is no {cls}, and a {cls} that does not take the number of worker processes as its argument.
+The selection of your engine cannot be loaded, and the command writes nothing. This holds for a folder that is no folder, a selection that is not of the form `<module>:<class>`, a module that is not found or cannot be read, a name that the module does not have or that is no {cls}, and a {cls} that does not take the number of worker processes as its argument.
 
 </Hint>
 
 <Hint title="The command ends with a traceback of Python">
 
-In this release DeltaRecon answers four faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
+In this release DeltaRecon answers these faults of a connection with a traceback of Python and exit status 1, not with a message of its own. That is a limit of this release, not an error in how you call the command. The last line of the traceback names the cause.
 
-- The module of your connection raises another error than a failed import while it is loaded, for example a syntax error.
-- Your {cls} raises an error of its own when it is called with the number of worker processes.
-- Your {cls} lacks a member of the <Term id="protocol">protocol</Term>.
+- The module of your connection raises an error while it is loaded that comes neither from a failed import nor from a file that cannot be read, for example a syntax error.
+- Your {cls} raises an error other than `UsageError` when it is called with the number of worker processes.
+- Your {cls} lacks a member of the <Term id="protocol">protocol</Term> that is not optional.
 - The <Term id="history">history</Term> that your connection gives breaks the protocol.
+- An opened release gives a quantity that `stages` does not name, an empty unit or time basis, a <Term id="value">value</Term> that is no number, or a parameter without one of its members; or `revision_files` gives a path twice.
+- An operation that a command calls outside a run raises an error that is neither a `Rejection` nor a `UsageError`, for example `describe` in `request`. For `model_point_tables` and `stage_classes` the command prints a message instead.
 
 If the last line does not tell you what to change, send us the last lines of the traceback. The contact details stand at the end of this page.
 

@@ -77,13 +77,13 @@ export const entries: readonly Entry[] = [
       term: 'Change manifest',
       forms: ['change manifests'],
       explanation:
-        'The list of every change between two states, each on its own, in the order in which it was made.',
+        'The list of every change between two states, each on its own, in the order in which it was made. A change in it is a whole revision or, in the list that the command <code translate="no">elements</code> writes, an element of one.',
     },
     de: {
       term: 'Änderungsverzeichnis',
       forms: ['Änderungsverzeichnisses', 'Änderungsverzeichnisse', 'Änderungsverzeichnissen'],
       explanation:
-        'Die Liste aller Änderungen zwischen zwei Ständen, jede einzeln, in der Reihenfolge, in der sie gemacht wurde.',
+        'Die Liste aller Änderungen zwischen zwei Ständen, jede einzeln, in der Reihenfolge, in der sie gemacht wurde. Eine Änderung darin ist eine ganze Revision oder, in der Liste, die der Befehl <code translate="no">elements</code> schreibt, ein Element einer Revision.',
     },
   },
   {
@@ -107,13 +107,13 @@ export const entries: readonly Entry[] = [
       term: 'Compare request',
       forms: ['compare requests'],
       explanation:
-        'The file that says what a comparison compares: it names the two runs and holds the tolerance profile. The commands <code translate="no">replay</code>, <code translate="no">regression</code>, <code translate="no">walk</code> and <code translate="no">search</code> write theirs themselves; you write one by hand only for the command <code translate="no">compare</code>.',
+        'The file that says what a comparison compares: it names the two runs and holds the tolerance profile. The commands <code translate="no">replay</code>, <code translate="no">regression</code>, <code translate="no">walk</code>, <code translate="no">search</code> and <code translate="no">isolate</code> write theirs themselves; you write one by hand only for the command <code translate="no">compare</code>.',
     },
     de: {
       term: 'Vergleichsanfrage',
       forms: ['Vergleichsanfragen'],
       explanation:
-        'Die Datei, die sagt, was ein Vergleich vergleicht: Sie nennt die beiden Läufe und enthält das Toleranzprofil. Die Befehle <code translate="no">replay</code>, <code translate="no">regression</code>, <code translate="no">walk</code> und <code translate="no">search</code> schreiben ihre selbst; von Hand schreiben Sie eine nur für den Befehl <code translate="no">compare</code>.',
+        'Die Datei, die sagt, was ein Vergleich vergleicht: Sie nennt die beiden Läufe und enthält das Toleranzprofil. Die Befehle <code translate="no">replay</code>, <code translate="no">regression</code>, <code translate="no">walk</code>, <code translate="no">search</code> und <code translate="no">isolate</code> schreiben ihre selbst; von Hand schreiben Sie eine nur für den Befehl <code translate="no">compare</code>.',
     },
   },
   {
@@ -129,6 +129,21 @@ export const entries: readonly Entry[] = [
       forms: ['Abweichungen'],
       explanation:
         'Ein Unterschied zwischen den Ergebnissen zweier Releases. In der Suche des Quick Starts zählt eine Änderung des Bruttobeitrags um mehr als einen Cent je Modellpunkt und Monat als Abweichung.',
+    },
+  },
+  {
+    anchor: 'element',
+    en: {
+      term: 'Element',
+      forms: ['elements'],
+      explanation:
+        'One part of a revision: one changed place in a file, or a whole file that the revision adds or deletes. The command <code translate="no">elements</code> splits a revision into its elements, so that a part of it can be computed; <code translate="no">isolate</code> searches them for the ones that cause a deviation.',
+    },
+    de: {
+      term: 'Element',
+      forms: ['Elements', 'Elemente', 'Elementen'],
+      explanation:
+        'Ein Teil einer Revision: eine geänderte Stelle in einer Datei oder eine ganze Datei, die die Revision hinzufügt oder löscht. Der Befehl <code translate="no">elements</code> zerlegt eine Revision in ihre Elemente, damit sich ein Teil von ihr rechnen lässt; <code translate="no">isolate</code> sucht unter ihnen die, die eine Abweichung verursachen.',
     },
   },
   {

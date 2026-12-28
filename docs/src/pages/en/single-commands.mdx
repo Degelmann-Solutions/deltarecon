@@ -3,7 +3,7 @@ layout: ../../layouts/Page.astro
 lang: en
 page: single-commands
 lead: "Every command of DeltaRecon explained: what it does, an example to copy, its options, and the files it reads and writes."
-description: "The nine single commands of the DeltaRecon package, from request to quickstart: what each does, its synopsis, an example for Windows and Linux, its options and its files."
+description: "The thirteen single commands of the DeltaRecon package, from request to quickstart: what each does, its synopsis, an example for Windows and Linux, its options and its files."
 sections:
   - { anchor: start, title: "Start a command" }
   - { anchor: request, title: request, code: true }
@@ -12,8 +12,12 @@ sections:
   - { anchor: compare, title: compare, code: true }
   - { anchor: regression, title: regression, code: true }
   - { anchor: derive, title: derive, code: true }
+  - { anchor: elements, title: elements, code: true }
+  - { anchor: model-points, title: model-points, code: true }
+  - { anchor: breakdown, title: breakdown, code: true }
   - { anchor: walk, title: walk, code: true }
   - { anchor: search, title: search, code: true }
+  - { anchor: isolate, title: isolate, code: true }
   - { anchor: quickstart, title: quickstart, code: true }
   - { anchor: shared-options, title: "Shared options" }
 ---
@@ -27,15 +31,16 @@ import SectionHeading from '../../components/SectionHeading.astro';
 import SubHeading from '../../components/SubHeading.astro';
 import Synopsis from '../../components/Synopsis.astro';
 import Term from '../../components/Term.astro';
-import { searchCounts } from '../../captures';
+import { changeOf, searchCounts } from '../../captures';
 import { findPage, pageAddress } from '../../site';
 
 export const commands = {
   // The example of each command, per platform: a line of the guide of the
-  // package (README.txt, LIESMICH.txt). `walk` and `compare` stand in no
-  // guide: the example of `walk` has the form of the guide's line of
-  // `search`, and that of `compare` runs the compare request that the
-  // example of `replay` wrote.
+  // package (README.txt, LIESMICH.txt). Six commands stand in no guide. The
+  // example of `walk` has the form of the guide's line of `search`, that of
+  // `compare` runs the compare request that the example of `replay` wrote,
+  // and those of `elements`, `model-points`, `breakdown` and `isolate` are
+  // the examples that `degelmann/deltarecon/__main__.py` names at its top.
   // scripts/check-release.mjs holds them against the release.
   request: {
     windows: [String.raw`.\deltarecon.cmd request --revision fa368575a66d97c94e96dffc62b273ec95511b12 --label N --run-id run-n-full --output runs\n-full\request.json`],
@@ -61,6 +66,18 @@ export const commands = {
     windows: [String.raw`.\deltarecon.cmd derive runs\n-full\run-record.json runs\regression-n\run\run-record.json --output runs\changes.json`],
     linux: ['./deltarecon derive runs/n-full/run-record.json runs/regression-n/run/run-record.json --output runs/changes.json'],
   },
+  elements: {
+    windows: [String.raw`.\deltarecon.cmd elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd --label before --output runs\elements.json`],
+    linux: ['./deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd --label before --output runs/elements.json'],
+  },
+  'model-points': {
+    windows: [String.raw`.\deltarecon.cmd model-points runs\n-full\run-record.json --output runs\n-full-points`],
+    linux: ['./deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points'],
+  },
+  breakdown: {
+    windows: [String.raw`.\deltarecon.cmd breakdown runs\regression-n\compare.run-record.json --output runs\regression-n.breakdown.json`],
+    linux: ['./deltarecon breakdown runs/regression-n/compare.run-record.json --output runs/regression-n.breakdown.json'],
+  },
   walk: {
     windows: [String.raw`.\deltarecon.cmd walk runs\n-full\run-record.json runs\regression-n\run\run-record.json --tolerance profiles\tolerance-bruttobeitrag.json --output runs\walk`],
     linux: ['./deltarecon walk runs/n-full/run-record.json runs/regression-n/run/run-record.json --tolerance profiles/tolerance-bruttobeitrag.json --output runs/walk'],
@@ -68,6 +85,10 @@ export const commands = {
   search: {
     windows: [String.raw`.\deltarecon.cmd search runs\n-full\run-record.json runs\regression-n\run\run-record.json --quantity Bruttobeitrag --periods 0-59 --tolerance profiles\tolerance-bruttobeitrag.json --target-only --output runs\search`],
     linux: ['./deltarecon search runs/n-full/run-record.json runs/regression-n/run/run-record.json --quantity Bruttobeitrag --periods 0-59 --tolerance profiles/tolerance-bruttobeitrag.json --target-only --output runs/search'],
+  },
+  isolate: {
+    windows: [String.raw`.\deltarecon.cmd isolate runs\walk --revision 54b4bca --output runs\isolate`],
+    linux: ['./deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate'],
   },
   quickstart: {
     windows: [String.raw`.\quickstart.cmd`],
@@ -81,9 +102,10 @@ export const works = findPage('how-deltarecon-works');
 export const enginePage = findPage('engine-requirements');
 export const adapterPage = findPage('build-an-adapter');
 export const counts = searchCounts('en');
+export const change = (revision) => changeOf('en', revision);
 // The commands of the package, in the order of the help: each has a
 // section under the anchor of its name.
-export const commandNames = ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart'];
+export const commandNames = ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart'];
 // Inline code of this page names commands, options, files and outcomes:
 // none of it is to be translated. The name of a command, written in
 // backticks, is a link to the section of that command. In its own section a
@@ -138,7 +160,7 @@ Open a terminal in the package folder. Every command begins with the launcher `.
 
 <Prose>
 
-The examples of this page are the commands that the guide `README.txt` in the package folder lists; the examples of `compare` and `walk` are the exceptions, the guide does not list them. They write to the folder `runs` in the package folder, and they build on each other in the order of this page: `request` writes what `run` reads, and so on. The folder `runs` is a free choice; the files of <Term id="run">a run</Term> may lie in any folder.
+Seven examples of this page are commands that the guide `README.txt` in the package folder lists. The guide does not list those of `compare`, `elements`, `model-points`, `breakdown`, `walk` and `isolate`. All examples write to the folder `runs` in the package folder, and they build on each other in the order of this page: `request` writes what `run` reads, and so on. The folder `runs` is a free choice; the files of <Term id="run">a run</Term> may lie in any folder.
 
 No command overwrites an existing file. A command whose output exists already does not start. To repeat a calculation, give it an output that does not exist yet.
 
@@ -157,9 +179,9 @@ Every command ends with an <Term id="exit-status">exit status</Term>, a number t
 </Prose>
 
 <RowList plain>
-  <Row name="Status 0: Done, and nothing to report">A run that succeeded, a replay that is reproduced, a comparison or a <Term id="regression">regression</Term> without a <Term id="deviation">deviation</Term>, a request or a <Term id="change-manifest">change manifest</Term> that was written, a walk that attributes every <Term id="revision">revision</Term>, a search whose two ends are reproduced.</Row>
-  <Row name="Status 1: Something to look at, or a refusal">A run that failed, was rejected or ended with an error; a replay that is not reproduced; a comparison or a regression with a deviation; a change manifest that cannot be derived; a walk or a search that is refused or stops. The regression of the quick start ends with status 1 by design: it reports the deviation between the two revisions, and the next commands run all the same.</Row>
-  <Row name="Status 2: The command could not start">For example: an output exists already, the selected <Term id="engine">engine</Term> cannot be loaded, the file of a tolerance or the <Term id="target">target</Term> of a search is faulty, or a <Term id="record">record</Term> is not that of a run that succeeded.</Row>
+  <Row name="Status 0: Done, and nothing to report">A run that succeeded, a replay that is reproduced, a comparison or a <Term id="regression">regression</Term> without a <Term id="deviation">deviation</Term>, a request, a <Term id="change-manifest">change manifest</Term>, a set of tables or a breakdown that was written, a walk that attributes every <Term id="revision">revision</Term>, a search whose two ends are reproduced, an isolation that finds a selection of <Term id="element">elements</Term>.</Row>
+  <Row name="Status 1: Something to look at, or a refusal">A run that failed, was rejected or ended with an error; a replay that is not reproduced; a comparison or a regression with a deviation; a change manifest that cannot be derived; a walk or a search that is refused or stops; an isolation that is refused; a revision that does not exist; a <Term id="record">record</Term> that is rejected, for example because a file it lists was altered. The regression of the quick start ends with status 1 by design: it reports the deviation between the two revisions, and the next commands run all the same.</Row>
+  <Row name="Status 2: The command could not start">For example: an output exists already, a file cannot be read, the selected <Term id="engine">engine</Term> cannot be loaded or does not offer what the command needs, the file of a tolerance or the <Term id="target">target</Term> of a search is faulty, or a record is not that of a run that succeeded.</Row>
 </RowList>
 
 <HintLink section="start" />
@@ -191,10 +213,11 @@ The options of <code translate="no">request</code>:
   <Row name="A label for the release" code="--label" tag="required" option>A name of your choice for the release, for example `N`.</Row>
   <Row name="A name for the run" code="--run-id" tag="required" option>Names the request. Two runs of one request carry the same name; the record of each run has an id of its own beside it.</Row>
   <Row name="Where the request is written" code="--output" tag="required" option>The path of the request to write.</Row>
+  <Row name="The input data of a recorded run" code="--input-data-from" option>The record of a run. The request then takes the input data from that run and everything else from `--revision`; so a revision without a model point table of its own can be computed too. The run must have succeeded, be of the same stage and have no enabled changes; it may be one on some model points only. Not together with an enabled change that is a whole revision.</Row>
   <Row name="The stage" code="--stage" option>The stage of the request, one that the engine declares. You may leave it out when the engine declares one stage only.</Row>
   <Row name="Some model points only" code="--subset" option>The ids of the model points to run, separated by spaces, for example `--subset RLV-000001 RLV-000002`. Without it the run is full: every model point.</Row>
-  <Row name="Changes to enable" code="--enable" option>The ids of the changes of a change manifest that the run enables. Give it together with `--manifest`.</Row>
-  <Row name="The change manifest of these changes" code="--manifest" option>The change manifest that holds the changes of `--enable`. It lies in the folder of the request or below it.</Row>
+  <Row name="Changes to enable" code="--enable" option>The ids of the changes of a change manifest that the run enables. Give it together with `--manifest`. A change that `derive` lists can be enabled only together with every change before it.</Row>
+  <Row name="The change manifest of these changes" code="--manifest" option>The change manifest that holds the changes of `--enable`, as `derive` or `elements` writes it. It lies in the folder of the request or below it.</Row>
   <Row name="Shared options">{shared(['--engine', '--engine-path', '--engine-option', '--repositories'])}</Row>
 </RowList>
 
@@ -207,6 +230,7 @@ The files of <code translate="no">request</code>:
 <RowList label="Reads">
   <Row name="The history of the model" code="delib-history/">The folder of the package from which every command reads the releases of the reference model.</Row>
   <Row name="A change manifest">The file that `--manifest` names. Only with that option.</Row>
+  <Row name="The record of a run">The file that `--input-data-from` names, and with it the files of the run that the record lists. Only with that option.</Row>
 </RowList>
 
 <RowList label="Writes">
@@ -221,7 +245,7 @@ The files of <code translate="no">request</code>:
 
 <code translate="no">run</code> checks the request, restores the files of the named revision to a scratch folder, projects the selected model points and evaluates the five built-in checks of the model for each. It writes its files beside the request.
 
-A run ends with one of four outcomes. `succeeded`: there are results. `failed`: a model point raised an error, a check is false, or a result is not a finite number; there are no results. `error`: the request was accepted, but the engine could not restore or read the <Term id="state">state</Term>; there are no results. `rejected`: the request broke a rule, and nothing ran. The record is written for every outcome, except for a file that cannot be read as a run request.
+A run ends with one of four outcomes. `succeeded`: there are results. `failed`: a model point could not be calculated, a check is false, or a result is not a finite number; there are no results. `error`: the request was accepted, but the engine could not restore or read the <Term id="state">state</Term>, or an error broke off its calculation; there are no results. `rejected`: the request breaks a rule and was not accepted; there are no results. The record is written for every outcome, except for a file that cannot be read as a run request.
 
 </Prose>
 
@@ -307,7 +331,7 @@ The files of <code translate="no">replay</code>:
 
 <code translate="no">compare</code> compares the two runs that a compare request names, value by value, under the tolerance profile of that request. When the two runs can be compared, it writes the values that deviate and a <Term id="signature-table">signature table</Term>, which has one row per <Term id="quantity">quantity</Term> that deviates.
 
-You will rarely start it yourself: `replay`, `regression`, `walk` and `search` write and run their compare requests themselves. The file `replay-compare.request.json` that `replay` writes is such a request; the example runs it once more. <a href={`${pageAddress(adapterPage, 'en')}#first-run`}>{adapterPage.name.en}</a> shows how to write a compare request yourself.
+You will rarely start it yourself: `replay`, `regression`, `walk`, `search` and `isolate` write and run their compare requests themselves. The file `replay-compare.request.json` that `replay` writes is such a request; the example runs it once more. <a href={`${pageAddress(adapterPage, 'en')}#first-run`}>{adapterPage.name.en}</a> shows how to write a compare request yourself.
 
 </Prose>
 
@@ -329,7 +353,7 @@ The files of <code translate="no">compare</code>:
   <Row name="The result" code="compare.result.json">Written beside the request. It lists the model points that deviate.</Row>
   <Row name="The values that deviate" code="compare.deviations.csv">One row per value above the tolerance. Written when the two runs are compared.</Row>
   <Row name="The signature table" code="signature-table.json">Per quantity that deviates: in how many model points and values, in which <Term id="period">periods</Term>, and the largest increase and decrease. Written when the two runs are compared.</Row>
-  <Row name="The record of the comparison" code="compare.run-record.json">Written when the release of both runs can be read.</Row>
+  <Row name="The record of the comparison" code="compare.run-record.json">Written when the release of both runs can be read. `breakdown` reads it.</Row>
 </RowList>
 
 <SectionHeading id="regression" command="regression"><code translate="no">regression</code>: check a recorded run against a newer revision</SectionHeading>
@@ -338,7 +362,7 @@ The files of <code translate="no">compare</code>:
 
 <Prose>
 
-<code translate="no">regression</code> starts from the record of a run that succeeded, a full run without enabled changes. It computes a newer revision that you name for the same model points as the recorded run, and compares the two runs. In the new run the code and the parameters are those of the newer revision, and the input data are those of the recorded run.
+<code translate="no">regression</code> starts from the record of a run that succeeded, without enabled changes; the run may cover only some of the model points. It computes a newer revision that you name for the same model points as the recorded run, and compares the two runs. In the new run the code and the parameters are those of the newer revision, and the input data are those of the recorded run.
 
 It reports that nothing deviates above the tolerance, or it prints every model point that deviates and the signature table. When the new run fails, ends with an error or is rejected, nothing is compared.
 
@@ -376,7 +400,7 @@ The files of <code translate="no">regression</code>:
 <RowList label="Writes">
   <Row name="A copy of the recorded run" code="recorded/">In the new folder that `--output` names.</Row>
   <Row name="The new run" code="run/">The run of the newer revision with its own `run-record.json`, which `derive`, `walk` and `search` read as the newer record.</Row>
-  <Row name="The comparison" code="compare.request.json">The compare request that <code translate="no">regression</code> writes and runs itself, with the files that `compare` writes: among them `compare.result.json` and `signature-table.json`.</Row>
+  <Row name="The comparison" code="compare.request.json">The compare request that <code translate="no">regression</code> writes and runs itself, with the files that `compare` writes: among them `compare.result.json`, `signature-table.json` and `compare.run-record.json`.</Row>
 </RowList>
 
 <SectionHeading id="derive" command="derive"><code translate="no">derive</code>: list the changes between two recorded runs</SectionHeading>
@@ -385,7 +409,7 @@ The files of <code translate="no">regression</code>:
 
 <Prose>
 
-<code translate="no">derive</code> starts from the records of two runs that succeeded, both full runs without enabled changes, the older one first. It reads the history of the model between their two revisions and writes the change manifest: one change per revision on the <Term id="main-line">main line</Term> of the history, after the older revision and up to the newer one, in the order of the history. A branch that was merged is one change, the merge.
+<code translate="no">derive</code> starts from the records of two runs that succeeded, both without enabled changes, the older one first. It reads the history of the model between their two revisions and writes the change manifest: one change per revision on the <Term id="main-line">main line</Term> of the history, after the older revision and up to the newer one, in the order of the history. A branch that was merged is one change, the merge.
 
 Each change carries its <Term id="class">class</Term>: data, parameter, code, several of them or none. What differs between the two records and belongs to no revision, another version of the core of the engine, is named as the <Term id="remainder">remainder</Term> and belongs to no change. The command prints the changes and the remainder.
 
@@ -421,6 +445,153 @@ The files of <code translate="no">derive</code>:
   <Row name="The change manifest" code="changes.json">The file that `--output` names.</Row>
 </RowList>
 
+<SectionHeading id="elements" command="elements"><code translate="no">elements</code>: split a revision into its elements</SectionHeading>
+
+<Synopsis command="elements" />
+
+<Prose>
+
+<code translate="no">elements</code> splits one revision into its elements and writes them as a change manifest on the state before the revision. An element is one changed place in a file, with the three lines before and after it, or a whole file: one that the revision adds or deletes, or one that is not UTF-8 text. Changed places with at most six unchanged lines between them form one element. A run can enable any element, so you can compute what a part of the revision does. <code translate="no">elements</code> itself computes nothing.
+
+With `--older` and `--newer` in place of `--revision` it splits every revision after the older one, up to and including the newer one, and writes all elements into one change manifest on the older state, in the order of the history.
+
+The command prints the state before the revision, each element with its id, its class and its lines, and the files that it left out: those without a class, those that the stage does not use, and those whose content stays the same. Neither the output nor the change manifest shows a line of the model. A revision that changes no file with a class, for example only documentation, has no element. With `--revision` the command then ends with exit status 2; with `--older` and `--newer` it names such a revision and goes on, and it ends with exit status 2 only when none of the revisions has an element.
+
+To compute a selection of the elements, name in `request` the state before the revision, as the command prints it, with `--revision` and with the same label as for <code translate="no">elements</code>, the change manifest with `--manifest` and the ids of the elements with `--enable`, and compute the request with `run`. The change manifest must lie in the folder of the request or below it, and `run` writes its files beside the request: so give each selection a folder of its own with a copy of the change manifest.
+
+Without an element the run gives the results of the state before the revision, with every element those of the state after it. A selection need not be a program that runs: the run may then end with `failed` or `error`. Among the elements of several revisions one may also need an earlier one. When that one is not enabled, the run ends with `rejected` and the diagnostic `elements_not_applicable`, and nothing is computed.
+
+The example splits change {change('54b4bca').number} of the quick start, “<span data-no-term>{change('54b4bca').description}</span>”. It touches a table and the calculation rules.
+
+</Prose>
+
+<PlatformSwitch place="elements" windows={commands.elements.windows} linux={commands.elements.linux} />
+
+<Prose>
+
+The options of <code translate="no">elements</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="The revision to split" code="--revision" option>Named as for `request`. Give either this option or `--older` and `--newer`.</Row>
+  <Row name="The older of two states" code="--older" option>The state to start from, named as for `request`. This revision itself is not split. Only together with `--newer`.</Row>
+  <Row name="The newer of two states" code="--newer" option>The last revision to split. The older one must lie on its main line. Only together with `--older`.</Row>
+  <Row name="A label for the state before" code="--label" tag="required" option>The label of the state before the revision, or of the older of the two states. A request that enables elements names that state with the same label.</Row>
+  <Row name="Where the change manifest is written" code="--output" tag="required" option>The path of the file to write. Its folder must exist.</Row>
+  <Row name="The stage" code="--stage" option>As for `request`.</Row>
+  <Row name="Shared options">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+The files of <code translate="no">elements</code>:
+
+</Prose>
+
+<RowList label="Reads">
+  <Row name="The history of the model" code="delib-history/">The files that the revision changes, before and after it.</Row>
+</RowList>
+
+<RowList label="Writes">
+  <Row name="The change manifest" code="elements.json">The file that `--output` names. The same revision and the same label give the same file, byte for byte.</Row>
+</RowList>
+
+<HintLink section="elements" />
+
+<SectionHeading id="model-points" command="model-points"><code translate="no">model-points</code>: write the model points of a recorded run as tables</SectionHeading>
+
+<Synopsis command="model-points" />
+
+<Prose>
+
+<code translate="no">model-points</code> writes down what the model knew about its model points in a recorded run: the tables of the state that the run computed, one CSV file each. The reference model has one, `model_point_table`, with the id `policy_id` in its first column. The command takes the record of a run that succeeded, also of one on some model points only or with enabled changes. It asks the engine for the tables and computes nothing. The tables hold every model point of that state, also those that a run on some model points only did not compute.
+
+The file `model-points.json` names each table and the kind of each of its columns: `category`, `number`, `date` or `key`. A `key` names a row or links two tables. Every other column is an attribute of the model points; by these attributes `breakdown` breaks a comparison down. An empty field is a missing value, for the reference model for example the issue age of a second life where there is none.
+
+A row is faulty when a number or a date in it is not valid; in the first table, which has one row per model point, also when it has no id or when its id stands in a second row. When a faulty row belongs to a model point of the run, the command ends with exit status 2. Otherwise the row is left out; the command prints how many it left out, and `model-points.json` names them. A row with too few or too many fields always ends the command.
+
+The example writes the table of release N.
+
+</Prose>
+
+<PlatformSwitch place="model-points" windows={commands['model-points'].windows} linux={commands['model-points'].linux} />
+
+<Prose>
+
+The options of <code translate="no">model-points</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="The folder to write" code="--output" tag="required" option>A new folder; it must not exist.</Row>
+  <Row name="Shared options">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+The files of <code translate="no">model-points</code>:
+
+</Prose>
+
+<RowList label="Reads">
+  <Row name="The record" code="run-record.json">The path that the command is given, and with it the files of the run that the record lists.</Row>
+  <Row name="The history of the model" code="delib-history/">The table of the model points of the state that the run computed.</Row>
+</RowList>
+
+<RowList label="Writes">
+  <Row name="The list of the tables" code="model-points.json">In the new folder that `--output` names.</Row>
+  <Row name="The tables" code="model_point_table.csv">One CSV file per table, under the name of the table.</Row>
+  <Row name="A copy of the response" code="response.json">The response of the recorded run.</Row>
+</RowList>
+
+<SectionHeading id="breakdown" command="breakdown"><code translate="no">breakdown</code>: see what the deviating model points have in common</SectionHeading>
+
+<Synopsis command="breakdown" />
+
+<Prose>
+
+<code translate="no">breakdown</code> breaks a recorded comparison down by the attributes of its model points, for the reference model for example by `issue_age`, the issue age, or `prem_freq`, the premium frequency. It takes the record that `compare`, `regression`, `walk` and `search` write for a comparison, reads the model point tables of both states and computes no run. A `walk` writes such a record for each step that contributes, for example `step-03.compare.run-record.json`, and a `search` for each change that contributes, for example `interval-05-06.compare.run-record.json`; the numbers are those of the states.
+
+Quantities that deviate for the same model points form one group. For each group the command prints one line per attribute: the values that the deviating model points have, for a number or a date their range, and how many of the compared model points have such a value. The attribute with the fewest model points stands first. When that number equals the number of deviating model points, the values fit exactly the model points that deviate. An attribute that confines nothing, because every compared model point has such a value, is left out; for some groups none remains.
+
+In the search of the quick start, for instance, `prem_freq` stands first for the two changes to the instalment loadings. Such a line is a finding about the portfolio and names no cause. A range counts every model point inside it.
+
+The command also names the attributes whose value differs between the two runs, and it breaks down the model points that only one of the two runs holds.
+
+The example breaks down the regression of release N against the state N+1.
+
+</Prose>
+
+<PlatformSwitch place="breakdown" windows={commands.breakdown.windows} linux={commands.breakdown.linux} />
+
+<Prose>
+
+The options of <code translate="no">breakdown</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="Where the breakdown is written" code="--output" tag="required" option>The path of the file to write. Its folder must exist.</Row>
+  <Row name="One attribute in detail" code="--attribute" option>The name of an attribute of the older run, for example `prem_freq`. The breakdown then adds, for each group, one line per value of this attribute: the compared model points that have it, those of them that deviate, and per quantity the sum of “newer minus older” over the values that deviate, over all periods and undiscounted. A `key` column is no attribute. When two tables have an attribute of the same name, write `TABLE.COLUMN`.</Row>
+  <Row name="Shared options">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+The files of <code translate="no">breakdown</code>:
+
+</Prose>
+
+<RowList label="Reads">
+  <Row name="The record of the comparison" code="compare.run-record.json">The path that the command is given, and with it the compare request, its result, the values that deviate, the signature table and the responses of the two runs.</Row>
+  <Row name="The history of the model" code="delib-history/">The tables of the model points of both states.</Row>
+</RowList>
+
+<RowList label="Writes">
+  <Row name="The breakdown">The file that `--output` names; in the example `regression-n.breakdown.json`. The same comparison gives the same file, byte for byte.</Row>
+</RowList>
+
 <SectionHeading id="walk" command="walk"><code translate="no">walk</code>: compute every state between two recorded runs</SectionHeading>
 
 <Synopsis command="walk" />
@@ -431,7 +602,7 @@ The files of <code translate="no">derive</code>:
 
 It then compares each state with the state before it. Its result says for each change and each quantity whether the change contributes, and gives the signed sum of the differences and the sum of their absolute values. Where the walk compares exactly, the signed sums of a quantity add up exactly to the deviation between the two records.
 
-The input data move with the states when each record names its own revision as its input data. They stay at the older revision when both records name the same one, as the record of a `regression` does; that is the case in the example. A state that does not run is reported, and the next state that runs carries its change as well.
+The input data move with the states when each record names its own revision as its input data. They stay the same in every state when both records name the same revision as their input data, as after a `regression` or after a `request` with `--input-data-from`; in the example that is the older revision. The command then prints for how many revisions it does not show the effect on the input data and, when the engine can say so, how many of them change input data that the stage uses. A state that does not run is reported, and the next state that runs carries its change as well.
 
 The walk is the reference result, and it computes the most: one state per change and one more, {counts.states} in the example. <a href={pageAddress(works, 'en')}>{works.name.en}</a> sets it beside the search.
 
@@ -463,7 +634,7 @@ The files of <code translate="no">walk</code>:
 </RowList>
 
 <RowList label="Writes">
-  <Row name="The result" code="walk.result.json">In the new folder that `--output` names. The same two records give the same file, byte for byte.</Row>
+  <Row name="The result" code="walk.result.json">In the new folder that `--output` names. The same two records and the same tolerance profile give the same file, byte for byte, as long as every run ends as before.</Row>
   <Row name="The record of the walk" code="walk.run-record.json">What the walk was computed with.</Row>
   <Row name="Copies of the two recorded runs" code="older/">The older run, and in `newer/` the newer one.</Row>
   <Row name="The states and their comparisons" code="state-00/">One folder per state, the change manifest, and the comparison of every step that contributes.</Row>
@@ -475,7 +646,7 @@ The files of <code translate="no">walk</code>:
 
 <Prose>
 
-<code translate="no">search</code> takes the same two records as `walk` and makes the same checks before it computes. It needs no walk. It computes state 0 and the last state, checks them against the two records, and then halves the history: it judges an <Term id="interval">interval</Term> of the history by comparing the states at its two ends, does not divide an interval whose ends agree, and attributes a deviation to an interval that holds a single change. <a href={pageAddress(works, 'en')}>{works.name.en}</a> explains the method and its limits.
+<code translate="no">search</code> takes the same two records as `walk`, makes the same checks before it computes and treats the input data in the same way. It needs no walk. It computes state 0 and the last state, checks them against the two records, and then halves the history: it judges an <Term id="interval">interval</Term> of the history by comparing the states at its two ends, does not divide an interval whose ends agree, and attributes a deviation to an interval that holds a single change. <a href={pageAddress(works, 'en')}>{works.name.en}</a> explains the method and its limits.
 
 You can narrow the search to a target with `--quantity` and `--periods`. Only the values of the target are then judged and summed. The example searches in the <Term id="bruttobeitrag" /> in the periods 0 to 59, the first five projection years.
 
@@ -522,6 +693,65 @@ The files of <code translate="no">search</code>:
   <Row name="The states and their comparisons" code="state-00/">One folder per state that the search computed, and the comparison of every change that contributes.</Row>
   <Row name="The copy of the walk" code="walk/">Only with `--walk`.</Row>
 </RowList>
+
+<SectionHeading id="isolate" command="isolate"><code translate="no">isolate</code>: find the part of a revision that causes its deviation</SectionHeading>
+
+<Synopsis command="isolate" />
+
+<Prose>
+
+<code translate="no">isolate</code> searches inside one revision. It takes the folder of a `walk` or a `search` and a revision to which that folder attributes a deviation, splits the revision into its elements as `elements` does, and looks for a selection of them that alone gives the same results: with the selection enabled, the state before the revision gives the results of the state after it, and no element of the selection can be left out.
+
+For this it computes one selection after the other, each as a run of its own, in every quantity and every period; the two states before and after the revision come from the folder. It begins with whole files, goes on with groups of elements of one file that add or remove the same name, for example that of a parameter, and then takes single elements. After that it groups the elements it has found over all files and tries to leave out such a group as a whole. It compares under the tolerance profile of the folder, for a walk in every quantity, for a search in its target. A selection that does not fit or does not run counts as one that does not give the results.
+
+The result names the selected elements by their ids and shows no line of the model. It is one such selection; there may be another, smaller one. When it holds more than three elements, several of them together may still be dispensable.
+
+When the `walk` or the search kept the input data the same in every state, the elements of the model point table are left out, and the result names them. A revision to which the folder attributes nothing, or only together with others, is refused with exit status 1.
+
+To compute the selection yourself, proceed as for `elements`, with the file `elements.json` that <code translate="no">isolate</code> wrote. `--revision` names the revision before the one searched, in the example <code translate="no">{change('936e50d').revision}</code>, change {change('936e50d').number} of the quick start, and `--label` the label of the older run, in the example `N`. When the input data stayed the same in every state, give `request` the older record as well, with `--input-data-from`.
+
+The example searches change {change('54b4bca').number} of the quick start in the folder of the `walk` above.
+
+</Prose>
+
+<PlatformSwitch place="isolate" windows={commands.isolate.windows} linux={commands.isolate.linux} />
+
+<Prose>
+
+The options of <code translate="no">isolate</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="The revision to search" code="--revision" tag="required" option>Its full hash, or a beginning of it that names one revision of the folder.</Row>
+  <Row name="The folder to write" code="--output" tag="required" option>A new folder; it must not exist.</Row>
+  <Row name="Groups of your own to begin with" code="--order" option>A JSON file with groups of elements, named by their ids. The search then begins with these groups, in their order, and not with the files. `contracts/v3/localise.md` in the repository describes the form of the file.</Row>
+  <Row name="Shared options">{shared(['--workers', '--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+The files of <code translate="no">isolate</code>:
+
+</Prose>
+
+<RowList label="Reads">
+  <Row name="The folder of a walk or a search">The path that the command is given.</Row>
+  <Row name="The history of the model" code="delib-history/">The files of the revision, and the state before it for every selection that is computed.</Row>
+  <Row name="A file with groups">The file that `--order` names. Only with that option.</Row>
+</RowList>
+
+<RowList label="Writes">
+  <Row name="The result" code="isolate.result.json">In the new folder that `--output` names.</Row>
+  <Row name="The record of the isolation" code="isolate.run-record.json">What the result was computed with.</Row>
+  <Row name="The elements of the revision" code="elements.json">The change manifest, as `elements` writes it.</Row>
+  <Row name="The selections and their comparisons" code="run-001/">One folder per selection that was computed, and beside it its comparison with the state after the revision when the run succeeded.</Row>
+  <Row name="The duration of each run" code="wall-times.csv">In seconds.</Row>
+  <Row name="The copy of the folder" code="walk/">In `search/` when the folder is that of a search.</Row>
+  <Row name="The copy of the file with groups" code="order.json">Only with `--order`.</Row>
+</RowList>
+
+<HintLink section="isolate" />
 
 <SectionHeading id="quickstart" command="quickstart"><code translate="no">quickstart</code>: the guided demo</SectionHeading>
 
@@ -593,8 +823,8 @@ Six options mean the same in every command that takes them. The section of a com
 </Prose>
 
 <RowList>
-  <Row name="The tolerance profile" code="--tolerance" option>A file in JSON that sets for each quantity how far a value may deviate. Without it the comparison is exact: there is no tolerance profile that holds by default. The package holds one in its folder `profiles/`, `tolerance-bruttobeitrag.json`: it lets a change of the <span lang="de">Bruttobeitrag</span> of at most one cent per model point and month pass and compares every other quantity exactly. `compare` takes the tolerance profile of its request.</Row>
-  <Row name="The number of worker processes" code="--workers" option>How many processes project the model points of a state at the same time: a whole number of at least 1. Without it the number is the one that the environment variable `DELTARECON_WORKERS` names, else one per processor. The number changes no file that a command writes.</Row>
+  <Row name="The tolerance profile" code="--tolerance" option>A file in JSON that sets for each quantity how far a value may deviate. Without it the comparison is exact: there is no tolerance profile that holds by default. The package holds one in its folder `profiles/`, `tolerance-bruttobeitrag.json`: it lets a change of the <span lang="de">Bruttobeitrag</span> of at most one cent per model point and month pass and compares every other quantity exactly. `compare` takes the tolerance profile of its request, `isolate` that of its folder.</Row>
+  <Row name="The number of worker processes" code="--workers" option>How many processes project the model points of a state at the same time: a whole number of at least 1. Without it the number is the one that the environment variable `DELTARECON_WORKERS` names, else one per processor; on Windows it is at most 61. The number changes no result, as long as no worker process breaks off.</Row>
   <Row name="The engine" code="--engine" option>The engine to load, as `MODULE:CLASS`. Without it the command takes the engine that the environment variable `DELTARECON_ENGINE` names, else the reference model.</Row>
   <Row name="The folder of the engine" code="--engine-path" option>A folder that is put on the import path before the engine is loaded, so that a module in it can be named. Without `--engine` and without this option the command takes the folder that `DELTARECON_ENGINE_PATH` names.</Row>
   <Row name="An option of the engine" code="--engine-option" option>An option that the engine reads, as `KEY=VALUE`. You may give it several times, each key once. The reference model takes the key `path` alone, the way it computes: `path=export`, the default, through the export of the model that modelx writes, or `path=modelx`, through modelx itself. A run never falls back to the other way.</Row>
@@ -604,5 +834,7 @@ Six options mean the same in every command that takes them. The section of a com
 <Callout tag="Hint" title="The engine options are for an engine of your own">
 
 Without `--engine` and without the variable `DELTARECON_ENGINE` every command computes with the reference model, and you need none of the three engine options to follow this page. With an engine of your own, DeltaRecon reaches it through its <Term id="adapter">adapter</Term>, which `--engine` and `--engine-path` select. <a href={pageAddress(enginePage, 'en')}>{enginePage.name.en}</a> describes what an engine has to provide.
+
+Four commands ask more of the adapter than the others: `elements` and `isolate`, `model-points` and `breakdown`. An adapter may leave out what they need. Such a command then ends with exit status 2, and every other command works.
 
 </Callout>

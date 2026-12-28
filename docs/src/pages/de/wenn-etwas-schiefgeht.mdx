@@ -204,7 +204,7 @@ Kein Befehl überschreibt eine vorhandene Datei. Ein Befehl, dessen Ausgabe es s
 
 <Hint title="Ein Befehl endet mit dem Exit-Status 1">
 
-Es gibt etwas anzusehen, oder der Befehl hat abgelehnt: ein <Term id="run">Lauf</Term>, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine <Term id="regression">Regression</Term> mit einer Abweichung; ein <Term id="change-manifest">Änderungsverzeichnis</Term>, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält.
+Es gibt etwas anzusehen, oder der Befehl hat abgelehnt: ein <Term id="run">Lauf</Term>, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine <Term id="regression">Regression</Term> mit einer Abweichung; ein <Term id="change-manifest">Änderungsverzeichnis</Term>, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält; ein `isolate`, das abgelehnt wird; eine Revision, die es nicht gibt; ein <Term id="record">Nachweis</Term>, der abgelehnt wird, zum Beispiel weil eine Datei, die er auflistet, verändert wurde.
 
 Bei der Regression des Quick Starts ist der Status 1 erwartet: Sie meldet die Abweichung zwischen den beiden Revisionen, und die folgenden Befehle laufen trotzdem.
 
@@ -212,7 +212,7 @@ Bei der Regression des Quick Starts ist der Status 1 erwartet: Sie meldet die Ab
 
 <Hint title="Ein Befehl endet mit dem Exit-Status 2">
 
-Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein <Term id="record">Nachweis</Term> ist nicht der eines gelungenen Laufs.
+Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, eine Datei lässt sich nicht lesen, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden oder bietet nicht, was der Befehl braucht, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein Nachweis ist nicht der eines gelungenen Laufs.
 
 </Hint>
 
@@ -224,9 +224,40 @@ Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, die g
 <Hint>
 <span slot="title">Ein Lauf endet mit <code translate="no">failed</code>, <code translate="no">error</code> oder <code translate="no">rejected</code></span>
 
-Dann gibt es keine Ergebnisse. `failed`: Ein Modellpunkt hat einen Fehler ausgelöst, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl. `error`: Die <Term id="run-request">Anfrage</Term> wurde angenommen, aber die Engine konnte den Stand nicht wiederherstellen oder nicht lesen. `rejected`: Die Anfrage hat eine Regel verletzt, und nichts ist gelaufen.
+Dann gibt es keine Ergebnisse. `failed`: Ein Modellpunkt ließ sich nicht rechnen, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl. `error`: Die <Term id="run-request">Anfrage</Term> wurde angenommen, aber die Engine konnte den Stand nicht wiederherstellen oder nicht lesen, oder ein Fehler hat seine Rechnung abgebrochen. `rejected`: Die Anfrage verletzt eine Regel und wurde nicht angenommen.
 
 Der Nachweis wird bei jedem Ausgang geschrieben, außer bei einer Datei, die sich nicht als Anfrage für einen Lauf lesen lässt.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-elements">
+<span slot="title"><code translate="no">elements</code>: eine Revision in ihre Elemente zerlegen</span>
+
+<Hint>
+<span slot="title">Ein Lauf mit einem Teil der Elemente endet mit <code translate="no">failed</code> oder <code translate="no">error</code></span>
+
+Bei manchen Auswahlen erwartet. Ein Teil einer Revision ist nicht immer ein lauffähiges Programm: Die Rechenvorschriften können zum Beispiel eine Spalte einer Tabelle verlangen, die erst ein anderes <Term id="element">Element</Term> hinzufügt. Schalten Sie dieses Element mit ein.
+
+</Hint>
+
+<Hint>
+<span slot="title">Ein Lauf wird mit <code translate="no">elements_not_applicable</code> abgelehnt</span>
+
+Unter den Elementen mehrerer Revisionen kann eines ein früheres brauchen, zum Beispiel weil es eine Zeile ändert, die das frühere geschrieben hat. Die Meldung nennt das Element, das nicht passt, und seine Datei, aber nicht das frühere; es können mehrere sein. Schalten Sie Elemente dieser Datei aus den früheren Revisionen mit ein, das jüngste zuerst, bis der Lauf nicht mehr abgelehnt wird. Nehmen Sie danach jedes wieder heraus, ohne das er auch nicht abgelehnt wird: Jedes eingeschaltete Element kann die Ergebnisse ändern.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-isolate">
+<span slot="title"><code translate="no">isolate</code>: den Teil einer Revision finden, der ihre Abweichung verursacht</span>
+
+<Hint>
+<span slot="title"><code translate="no">isolate</code> lehnt die Revision ab und endet mit dem Exit-Status 1</span>
+
+Der Ordner ordnet dieser Revision keine Abweichung zu oder nur zusammen mit anderen Revisionen; die Zeile `diagnostic:` sagt, was von beidem zutrifft. Eine Suche ordnet nichts zu in einem <Term id="interval">Abschnitt</Term>, dessen Enden übereinstimmen, und auch nichts in einem, der „nicht aufgelöst“ ist. Ein `walk` vergleicht jeden Stand mit dem davor: Lässt eine Suche Ihre Revision aus, rechnen Sie einen `walk` mit denselben zwei Nachweisen und geben Sie `isolate` dessen Ordner.
 
 </Hint>
 
@@ -247,18 +278,20 @@ Status 1: Ein Schritt hat mit einem anderen Status geendet, als der Quick Start 
 
 <Hint title="Der Befehl sagt in einer Zeile, was nicht stimmt, und endet mit dem Exit-Status 2">
 
-Die Auswahl Ihrer Engine lässt sich nicht laden, und der Befehl schreibt nichts. Das gilt für einen Ordner, der kein Ordner ist, für eine Auswahl, die nicht die Form `<module>:<class>` hat, für ein Modul, das nicht gefunden wird, für einen Namen im Modul, der keine Klasse ist, und für eine Klasse, die die Zahl der Arbeitsprozesse nicht als Argument annimmt.
+Die Auswahl Ihrer Engine lässt sich nicht laden, und der Befehl schreibt nichts. Das gilt für einen Ordner, der kein Ordner ist, für eine Auswahl, die nicht die Form `<module>:<class>` hat, für ein Modul, das nicht gefunden wird oder sich nicht lesen lässt, für einen Namen, den das Modul nicht hat oder der keine Klasse ist, und für eine Klasse, die die Zahl der Arbeitsprozesse nicht als Argument annimmt.
 
 </Hint>
 
 <Hint title="Der Befehl endet mit einem Traceback von Python">
 
-In diesem Release beantwortet DeltaRecon vier Fehler einer Anbindung mit einem Traceback von Python und dem Exit-Status 1, nicht mit einer eigenen Meldung. Das ist eine Grenze dieses Release und kein Fehler in der Art, wie Sie den Befehl aufrufen. Die letzte Zeile des Tracebacks nennt die Ursache.
+In diesem Release beantwortet DeltaRecon diese Fehler einer Anbindung mit einem Traceback von Python und dem Exit-Status 1, nicht mit einer eigenen Meldung. Das ist eine Grenze dieses Release und kein Fehler in der Art, wie Sie den Befehl aufrufen. Die letzte Zeile des Tracebacks nennt die Ursache.
 
-- Das Modul Ihrer Anbindung löst beim Laden einen anderen Fehler aus als einen fehlgeschlagenen Import, zum Beispiel einen Syntaxfehler.
-- Ihre Klasse löst selbst einen Fehler aus, wenn sie mit der Zahl der Arbeitsprozesse aufgerufen wird.
-- Ihrer Klasse fehlt ein Teil des <Term id="protocol">Protokolls</Term>.
+- Das Modul Ihrer Anbindung löst beim Laden einen Fehler aus, der weder von einem fehlgeschlagenen Import noch von einer Datei kommt, die sich nicht lesen lässt, zum Beispiel einen Syntaxfehler.
+- Ihre Klasse löst einen anderen Fehler als `UsageError` aus, wenn sie mit der Zahl der Arbeitsprozesse aufgerufen wird.
+- Ihrer Klasse fehlt ein Teil des <Term id="protocol">Protokolls</Term>, der nicht optional ist.
 - Die <Term id="history">Versionsgeschichte</Term>, die Ihre Anbindung liefert, verletzt das Protokoll.
+- Ein geöffnetes Release liefert eine Größe, die `stages` nicht nennt, eine leere Einheit oder Zeitbasis, einen <Term id="value">Wert</Term>, der keine Zahl ist, oder einen Parameter, dem ein Teil fehlt; oder `revision_files` liefert einen Pfad zweimal.
+- Eine Operation, die ein Befehl außerhalb eines Laufs aufruft, löst einen Fehler aus, der weder `Rejection` noch `UsageError` ist, zum Beispiel `describe` bei `request`. Bei `model_point_tables` und `stage_classes` gibt der Befehl stattdessen eine Meldung aus.
 
 Sagt Ihnen die letzte Zeile nicht, was zu ändern ist, schicken Sie uns die letzten Zeilen des Tracebacks. Die Kontaktdaten stehen am Ende dieser Seite.
 

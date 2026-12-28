@@ -3,7 +3,7 @@ layout: ../../layouts/Page.astro
 lang: de
 page: single-commands
 lead: "Jeder Befehl von DeltaRecon erklärt: was er tut, ein Beispiel zum Kopieren, seine Optionen und die Dateien, die er liest und schreibt."
-description: "Die neun einzelnen Befehle des DeltaRecon-Pakets, von request bis quickstart: was jeder tut, sein Aufbau, ein Beispiel für Windows und Linux, seine Optionen und seine Dateien."
+description: "Die dreizehn einzelnen Befehle des DeltaRecon-Pakets, von request bis quickstart: was jeder tut, sein Aufbau, ein Beispiel für Windows und Linux, seine Optionen und seine Dateien."
 sections:
   - { anchor: start, title: "Einen Befehl starten" }
   - { anchor: request, title: request, code: true }
@@ -12,8 +12,12 @@ sections:
   - { anchor: compare, title: compare, code: true }
   - { anchor: regression, title: regression, code: true }
   - { anchor: derive, title: derive, code: true }
+  - { anchor: elements, title: elements, code: true }
+  - { anchor: model-points, title: model-points, code: true }
+  - { anchor: breakdown, title: breakdown, code: true }
   - { anchor: walk, title: walk, code: true }
   - { anchor: search, title: search, code: true }
+  - { anchor: isolate, title: isolate, code: true }
   - { anchor: quickstart, title: quickstart, code: true }
   - { anchor: shared-options, title: "Geteilte Optionen" }
 ---
@@ -27,15 +31,16 @@ import SectionHeading from '../../components/SectionHeading.astro';
 import SubHeading from '../../components/SubHeading.astro';
 import Synopsis from '../../components/Synopsis.astro';
 import Term from '../../components/Term.astro';
-import { searchCounts } from '../../captures';
+import { changeOf, searchCounts } from '../../captures';
 import { findPage, pageAddress } from '../../site';
 
 export const commands = {
   // The example of each command, per platform: a line of the guide of the
-  // package (README.txt, LIESMICH.txt). `walk` and `compare` stand in no
-  // guide: the example of `walk` has the form of the guide's line of
-  // `search`, and that of `compare` runs the compare request that the
-  // example of `replay` wrote.
+  // package (README.txt, LIESMICH.txt). Six commands stand in no guide. The
+  // example of `walk` has the form of the guide's line of `search`, that of
+  // `compare` runs the compare request that the example of `replay` wrote,
+  // and those of `elements`, `model-points`, `breakdown` and `isolate` are
+  // the examples that `degelmann/deltarecon/__main__.py` names at its top.
   // scripts/check-release.mjs holds them against the release.
   request: {
     windows: [String.raw`.\deltarecon.cmd request --revision fa368575a66d97c94e96dffc62b273ec95511b12 --label N --run-id run-n-full --output runs\n-full\request.json`],
@@ -61,6 +66,18 @@ export const commands = {
     windows: [String.raw`.\deltarecon.cmd derive runs\n-full\run-record.json runs\regression-n\run\run-record.json --output runs\changes.json`],
     linux: ['./deltarecon derive runs/n-full/run-record.json runs/regression-n/run/run-record.json --output runs/changes.json'],
   },
+  elements: {
+    windows: [String.raw`.\deltarecon.cmd elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd --label before --output runs\elements.json`],
+    linux: ['./deltarecon elements --revision 54b4bcac9cb6d2966da6860f485fbd05df6200cd --label before --output runs/elements.json'],
+  },
+  'model-points': {
+    windows: [String.raw`.\deltarecon.cmd model-points runs\n-full\run-record.json --output runs\n-full-points`],
+    linux: ['./deltarecon model-points runs/n-full/run-record.json --output runs/n-full-points'],
+  },
+  breakdown: {
+    windows: [String.raw`.\deltarecon.cmd breakdown runs\regression-n\compare.run-record.json --output runs\regression-n.breakdown.json`],
+    linux: ['./deltarecon breakdown runs/regression-n/compare.run-record.json --output runs/regression-n.breakdown.json'],
+  },
   walk: {
     windows: [String.raw`.\deltarecon.cmd walk runs\n-full\run-record.json runs\regression-n\run\run-record.json --tolerance profiles\tolerance-bruttobeitrag.json --output runs\walk`],
     linux: ['./deltarecon walk runs/n-full/run-record.json runs/regression-n/run/run-record.json --tolerance profiles/tolerance-bruttobeitrag.json --output runs/walk'],
@@ -68,6 +85,10 @@ export const commands = {
   search: {
     windows: [String.raw`.\deltarecon.cmd search runs\n-full\run-record.json runs\regression-n\run\run-record.json --quantity Bruttobeitrag --periods 0-59 --tolerance profiles\tolerance-bruttobeitrag.json --target-only --output runs\search`],
     linux: ['./deltarecon search runs/n-full/run-record.json runs/regression-n/run/run-record.json --quantity Bruttobeitrag --periods 0-59 --tolerance profiles/tolerance-bruttobeitrag.json --target-only --output runs/search'],
+  },
+  isolate: {
+    windows: [String.raw`.\deltarecon.cmd isolate runs\walk --revision 54b4bca --output runs\isolate`],
+    linux: ['./deltarecon isolate runs/walk --revision 54b4bca --output runs/isolate'],
   },
   quickstart: {
     windows: [String.raw`.\quickstart.cmd`],
@@ -81,9 +102,10 @@ export const works = findPage('how-deltarecon-works');
 export const enginePage = findPage('engine-requirements');
 export const adapterPage = findPage('build-an-adapter');
 export const counts = searchCounts('de');
+export const change = (revision) => changeOf('de', revision);
 // The commands of the package, in the order of the help: each has a
 // section under the anchor of its name.
-export const commandNames = ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'walk', 'search', 'quickstart'];
+export const commandNames = ['request', 'run', 'replay', 'compare', 'regression', 'derive', 'elements', 'model-points', 'breakdown', 'walk', 'search', 'isolate', 'quickstart'];
 // Inline code of this page names commands, options, files and outcomes:
 // none of it is to be translated. The name of a command, written in
 // backticks, is a link to the section of that command. In its own section a
@@ -138,7 +160,7 @@ Der <a href={pageAddress(quickStart, 'de')}>{quickStart.name.de}</a> führt mehr
 
 <Prose>
 
-Die Beispiele dieser Seite sind die Befehle, die die Anleitung `LIESMICH.txt` im Paketordner auflistet; die Ausnahmen sind die Beispiele zu `compare` und `walk`, die die Anleitung nicht auflistet. Sie schreiben in den Ordner `runs` im Paketordner und bauen in der Reihenfolge dieser Seite aufeinander auf: `request` schreibt, was `run` liest, und so weiter. Der Ordner `runs` ist frei gewählt; die Dateien eines <Term id="run">Laufs</Term> können in jedem Ordner liegen.
+Sieben Beispiele dieser Seite sind Befehle, die die Anleitung `LIESMICH.txt` im Paketordner auflistet. Die zu `compare`, `elements`, `model-points`, `breakdown`, `walk` und `isolate` listet die Anleitung nicht auf. Alle Beispiele schreiben in den Ordner `runs` im Paketordner und bauen in der Reihenfolge dieser Seite aufeinander auf: `request` schreibt, was `run` liest, und so weiter. Der Ordner `runs` ist frei gewählt; die Dateien eines <Term id="run">Laufs</Term> können in jedem Ordner liegen.
 
 Kein Befehl überschreibt eine vorhandene Datei. Ein Befehl, dessen Ausgabe es schon gibt, startet nicht. Um eine Rechnung zu wiederholen, geben Sie ihr eine Ausgabe, die es noch nicht gibt.
 
@@ -157,9 +179,9 @@ Jeder Befehl endet mit einem <Term id="exit-status">Exit-Status</Term>, einer Za
 </Prose>
 
 <RowList plain>
-  <Row name="Status 0: Fertig, und nichts zu melden">Ein Lauf, der gelungen ist, ein `replay`, das den Lauf wieder ergibt, ein Vergleich oder eine <Term id="regression">Regression</Term> ohne <Term id="deviation">Abweichung</Term>, eine <Term id="run-request">Anfrage</Term> oder ein <Term id="change-manifest">Änderungsverzeichnis</Term>, das geschrieben wurde, ein `walk`, der jede <Term id="revision">Revision</Term> zuordnet, eine Suche, deren beide Enden sich wieder ergeben.</Row>
-  <Row name="Status 1: Etwas zum Ansehen, oder eine Ablehnung">Ein Lauf, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine Regression mit einer Abweichung; ein Änderungsverzeichnis, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält. Die Regression des Quick Starts endet absichtlich mit dem Status 1: Sie meldet die Abweichung zwischen den beiden Revisionen, und die folgenden Befehle laufen trotzdem.</Row>
-  <Row name="Status 2: Der Befehl konnte nicht starten">Zum Beispiel: Eine Ausgabe gibt es schon, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein <Term id="record">Nachweis</Term> ist nicht der eines gelungenen Laufs.</Row>
+  <Row name="Status 0: Fertig, und nichts zu melden">Ein Lauf, der gelungen ist, ein `replay`, das den Lauf wieder ergibt, ein Vergleich oder eine <Term id="regression">Regression</Term> ohne <Term id="deviation">Abweichung</Term>, eine <Term id="run-request">Anfrage</Term>, ein <Term id="change-manifest">Änderungsverzeichnis</Term>, Tabellen oder eine Aufgliederung, die geschrieben wurden, ein `walk`, der jede <Term id="revision">Revision</Term> zuordnet, eine Suche, deren beide Enden sich wieder ergeben, ein `isolate`, das eine Auswahl von <Term id="element">Elementen</Term> findet.</Row>
+  <Row name="Status 1: Etwas zum Ansehen, oder eine Ablehnung">Ein Lauf, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine Regression mit einer Abweichung; ein Änderungsverzeichnis, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält; ein `isolate`, das abgelehnt wird; eine Revision, die es nicht gibt; ein <Term id="record">Nachweis</Term>, der abgelehnt wird, zum Beispiel weil eine Datei, die er auflistet, verändert wurde. Die Regression des Quick Starts endet absichtlich mit dem Status 1: Sie meldet die Abweichung zwischen den beiden Revisionen, und die folgenden Befehle laufen trotzdem.</Row>
+  <Row name="Status 2: Der Befehl konnte nicht starten">Zum Beispiel: Eine Ausgabe gibt es schon, eine Datei lässt sich nicht lesen, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden oder bietet nicht, was der Befehl braucht, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein Nachweis ist nicht der eines gelungenen Laufs.</Row>
 </RowList>
 
 <HintLink section="start" />
@@ -191,10 +213,11 @@ Die Optionen von <code translate="no">request</code>:
   <Row name="Eine Bezeichnung für das Release" code="--label" tag="Pflicht" option>Ein Name Ihrer Wahl für das Release, zum Beispiel `N`.</Row>
   <Row name="Ein Name für den Lauf" code="--run-id" tag="Pflicht" option>Benennt die Anfrage. Zwei Läufe derselben Anfrage tragen denselben Namen; der Nachweis jedes Laufs hat daneben eine eigene Kennung.</Row>
   <Row name="Wohin die Anfrage geschrieben wird" code="--output" tag="Pflicht" option>Der Pfad der Anfrage, die geschrieben wird.</Row>
+  <Row name="Die Bestandsdaten eines aufgezeichneten Laufs" code="--input-data-from" option>Der Nachweis eines Laufs. Die Anfrage nimmt dann die Bestandsdaten aus diesem Lauf und alles andere aus `--revision`; so lässt sich auch eine Revision rechnen, die keine eigene Tabelle der Modellpunkte hat. Der Lauf muss gelungen sein, zu derselben Stufe gehören und keine eingeschalteten Änderungen haben; er darf auch nur einige Modellpunkte umfassen. Nicht zusammen mit einer eingeschalteten Änderung, die eine ganze Revision ist.</Row>
   <Row name="Die Stufe" code="--stage" option>Die Stufe der Anfrage, eine, die die Engine anbietet. Sie können sie weglassen, wenn die Engine nur eine Stufe anbietet.</Row>
   <Row name="Nur einige Modellpunkte" code="--subset" option>Die Kennungen der Modellpunkte, die gerechnet werden, durch Leerzeichen getrennt, zum Beispiel `--subset RLV-000001 RLV-000002`. Ohne die Option ist der Lauf vollständig: jeder Modellpunkt.</Row>
-  <Row name="Änderungen, die eingeschaltet werden" code="--enable" option>Die Kennungen der Änderungen eines Änderungsverzeichnisses, die der Lauf einschaltet. Geben Sie die Option zusammen mit `--manifest` an.</Row>
-  <Row name="Das Änderungsverzeichnis dieser Änderungen" code="--manifest" option>Das Änderungsverzeichnis, das die Änderungen von `--enable` enthält. Es liegt im Ordner der Anfrage oder darunter.</Row>
+  <Row name="Änderungen, die eingeschaltet werden" code="--enable" option>Die Kennungen der Änderungen eines Änderungsverzeichnisses, die der Lauf einschaltet. Geben Sie die Option zusammen mit `--manifest` an. Eine Änderung, die `derive` auflistet, lässt sich nur zusammen mit allen früheren einschalten.</Row>
+  <Row name="Das Änderungsverzeichnis dieser Änderungen" code="--manifest" option>Das Änderungsverzeichnis, das die Änderungen von `--enable` enthält, wie `derive` oder `elements` es schreibt. Es liegt im Ordner der Anfrage oder darunter.</Row>
   <Row name="Geteilte Optionen">{shared(['--engine', '--engine-path', '--engine-option', '--repositories'])}</Row>
 </RowList>
 
@@ -207,6 +230,7 @@ Die Dateien von <code translate="no">request</code>:
 <RowList label="Liest">
   <Row name="Die Versionsgeschichte des Modells" code="delib-history/">Der Ordner des Pakets, aus dem jeder Befehl die Releases des Referenzmodells liest.</Row>
   <Row name="Ein Änderungsverzeichnis">Die Datei, die `--manifest` nennt. Nur mit dieser Option.</Row>
+  <Row name="Der Nachweis eines Laufs">Die Datei, die `--input-data-from` nennt, und mit ihr die Dateien des Laufs, die der Nachweis auflistet. Nur mit dieser Option.</Row>
 </RowList>
 
 <RowList label="Schreibt">
@@ -221,7 +245,7 @@ Die Dateien von <code translate="no">request</code>:
 
 <code translate="no">run</code> prüft die Anfrage, stellt die Dateien der genannten Revision in einem Arbeitsordner wieder her, projiziert die gewählten Modellpunkte und wertet für jeden die fünf eingebauten Prüfungen des Modells aus. Seine Dateien schreibt es neben die Anfrage.
 
-Ein Lauf endet mit einem von vier Ausgängen. `succeeded`: Es gibt Ergebnisse. `failed`: Ein Modellpunkt hat einen Fehler ausgelöst, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl; es gibt keine Ergebnisse. `error`: Die Anfrage wurde angenommen, aber die Engine konnte den <Term id="state">Stand</Term> nicht wiederherstellen oder nicht lesen; es gibt keine Ergebnisse. `rejected`: Die Anfrage hat eine Regel verletzt, und nichts ist gelaufen. Der Nachweis wird bei jedem Ausgang geschrieben, außer bei einer Datei, die sich nicht als Anfrage für einen Lauf lesen lässt.
+Ein Lauf endet mit einem von vier Ausgängen. `succeeded`: Es gibt Ergebnisse. `failed`: Ein Modellpunkt ließ sich nicht rechnen, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl; es gibt keine Ergebnisse. `error`: Die Anfrage wurde angenommen, aber die Engine konnte den <Term id="state">Stand</Term> nicht wiederherstellen oder nicht lesen, oder ein Fehler hat seine Rechnung abgebrochen; es gibt keine Ergebnisse. `rejected`: Die Anfrage verletzt eine Regel und wurde nicht angenommen; es gibt keine Ergebnisse. Der Nachweis wird bei jedem Ausgang geschrieben, außer bei einer Datei, die sich nicht als Anfrage für einen Lauf lesen lässt.
 
 </Prose>
 
@@ -307,7 +331,7 @@ Die Dateien von <code translate="no">replay</code>:
 
 <code translate="no">compare</code> vergleicht die beiden Läufe, die eine Vergleichsanfrage nennt, Wert für Wert, mit dem Toleranzprofil dieser Anfrage. Lassen sich die beiden Läufe vergleichen, schreibt es die Werte, die abweichen, und eine <Term id="signature-table">Signaturtabelle</Term>, die eine Zeile je <Term id="quantity">Größe</Term> hat, die abweicht.
 
-Sie werden es selten selbst starten: `replay`, `regression`, `walk` und `search` schreiben ihre Vergleichsanfragen selbst und führen sie aus. Die Datei `replay-compare.request.json`, die `replay` schreibt, ist eine solche Anfrage; das Beispiel führt sie noch einmal aus. <a href={`${pageAddress(adapterPage, 'de')}#first-run`}>{adapterPage.name.de}</a> zeigt, wie Sie eine Vergleichsanfrage selbst schreiben.
+Sie werden es selten selbst starten: `replay`, `regression`, `walk`, `search` und `isolate` schreiben ihre Vergleichsanfragen selbst und führen sie aus. Die Datei `replay-compare.request.json`, die `replay` schreibt, ist eine solche Anfrage; das Beispiel führt sie noch einmal aus. <a href={`${pageAddress(adapterPage, 'de')}#first-run`}>{adapterPage.name.de}</a> zeigt, wie Sie eine Vergleichsanfrage selbst schreiben.
 
 </Prose>
 
@@ -329,7 +353,7 @@ Die Dateien von <code translate="no">compare</code>:
   <Row name="Das Ergebnis" code="compare.result.json">Neben die Anfrage geschrieben. Es listet die Modellpunkte auf, die abweichen.</Row>
   <Row name="Die Werte, die abweichen" code="compare.deviations.csv">Eine Zeile je Wert über der Toleranz. Geschrieben, wenn die beiden Läufe verglichen werden.</Row>
   <Row name="Die Signaturtabelle" code="signature-table.json">Je Größe, die abweicht: in wie vielen Modellpunkten und Werten, in welchen <Term id="period">Perioden</Term>, dazu der größte Anstieg und der größte Rückgang. Geschrieben, wenn die beiden Läufe verglichen werden.</Row>
-  <Row name="Der Nachweis des Vergleichs" code="compare.run-record.json">Geschrieben, wenn sich das Release beider Läufe lesen lässt.</Row>
+  <Row name="Der Nachweis des Vergleichs" code="compare.run-record.json">Geschrieben, wenn sich das Release beider Läufe lesen lässt. `breakdown` liest ihn.</Row>
 </RowList>
 
 <SectionHeading id="regression" command="regression"><code translate="no">regression</code>: einen aufgezeichneten Lauf gegen eine neuere Revision prüfen</SectionHeading>
@@ -338,7 +362,7 @@ Die Dateien von <code translate="no">compare</code>:
 
 <Prose>
 
-<code translate="no">regression</code> nimmt als Ausgangspunkt den Nachweis eines gelungenen Laufs, eines vollständigen Laufs ohne eingeschaltete Änderungen. Es rechnet eine neuere Revision, die Sie nennen, für dieselben Modellpunkte wie der aufgezeichnete Lauf und vergleicht die beiden Läufe. Im neuen Lauf sind Code und Parameter die der neueren Revision, und die Bestandsdaten sind die des aufgezeichneten Laufs.
+<code translate="no">regression</code> nimmt als Ausgangspunkt den Nachweis eines gelungenen Laufs ohne eingeschaltete Änderungen; der Lauf darf auch nur einige Modellpunkte umfassen. Es rechnet eine neuere Revision, die Sie nennen, für dieselben Modellpunkte wie der aufgezeichnete Lauf und vergleicht die beiden Läufe. Im neuen Lauf sind Code und Parameter die der neueren Revision, und die Bestandsdaten sind die des aufgezeichneten Laufs.
 
 Es meldet, dass nichts über der Toleranz abweicht, oder es gibt jeden Modellpunkt aus, der abweicht, und die Signaturtabelle. Schlägt der neue Lauf fehl, endet er mit einem Fehler oder wird er abgelehnt, wird nichts verglichen.
 
@@ -376,7 +400,7 @@ Die Dateien von <code translate="no">regression</code>:
 <RowList label="Schreibt">
   <Row name="Eine Kopie des aufgezeichneten Laufs" code="recorded/">Im neuen Ordner, den `--output` nennt.</Row>
   <Row name="Der neue Lauf" code="run/">Der Lauf der neueren Revision mit seinem eigenen `run-record.json`, den `derive`, `walk` und `search` als neueren Nachweis lesen.</Row>
-  <Row name="Der Vergleich" code="compare.request.json">Die Vergleichsanfrage, die <code translate="no">regression</code> selbst schreibt und ausführt, mit den Dateien, die `compare` schreibt: darunter `compare.result.json` und `signature-table.json`.</Row>
+  <Row name="Der Vergleich" code="compare.request.json">Die Vergleichsanfrage, die <code translate="no">regression</code> selbst schreibt und ausführt, mit den Dateien, die `compare` schreibt: darunter `compare.result.json`, `signature-table.json` und `compare.run-record.json`.</Row>
 </RowList>
 
 <SectionHeading id="derive" command="derive"><code translate="no">derive</code>: die Änderungen zwischen zwei aufgezeichneten Läufen auflisten</SectionHeading>
@@ -385,7 +409,7 @@ Die Dateien von <code translate="no">regression</code>:
 
 <Prose>
 
-<code translate="no">derive</code> nimmt als Ausgangspunkt die Nachweise zweier gelungener Läufe, beide vollständig und ohne eingeschaltete Änderungen, den älteren zuerst. Es liest die Versionsgeschichte des Modells zwischen ihren beiden Revisionen und schreibt das Änderungsverzeichnis: eine Änderung je Revision auf der <Term id="main-line">Hauptlinie</Term> der Versionsgeschichte, nach der älteren Revision und bis zur neueren, in der Reihenfolge der Versionsgeschichte. Ein Seitenzweig, der zusammengeführt wurde, ist eine Änderung: die Zusammenführung, der Merge.
+<code translate="no">derive</code> nimmt als Ausgangspunkt die Nachweise zweier gelungener Läufe, beide ohne eingeschaltete Änderungen, den älteren zuerst. Es liest die Versionsgeschichte des Modells zwischen ihren beiden Revisionen und schreibt das Änderungsverzeichnis: eine Änderung je Revision auf der <Term id="main-line">Hauptlinie</Term> der Versionsgeschichte, nach der älteren Revision und bis zur neueren, in der Reihenfolge der Versionsgeschichte. Ein Seitenzweig, der zusammengeführt wurde, ist eine Änderung: die Zusammenführung, der Merge.
 
 Jede Änderung trägt ihre <Term id="class">Einordnung</Term>: Daten, Parameter, Code, mehrere davon oder keine. Was sich zwischen den beiden Nachweisen unterscheidet und zu keiner Revision gehört, eine andere Version des Kerns der Engine, wird als <Term id="remainder">Rest</Term> genannt und gehört zu keiner Änderung. Der Befehl gibt die Änderungen und den Rest aus.
 
@@ -421,6 +445,153 @@ Die Dateien von <code translate="no">derive</code>:
   <Row name="Das Änderungsverzeichnis" code="changes.json">Die Datei, die `--output` nennt.</Row>
 </RowList>
 
+<SectionHeading id="elements" command="elements"><code translate="no">elements</code>: eine Revision in ihre Elemente zerlegen</SectionHeading>
+
+<Synopsis command="elements" />
+
+<Prose>
+
+<code translate="no">elements</code> zerlegt eine Revision in ihre Elemente und schreibt sie als Änderungsverzeichnis auf dem Stand vor der Revision. Ein Element ist eine geänderte Stelle in einer Datei, mit den drei Zeilen davor und danach, oder eine ganze Datei: eine, die die Revision hinzufügt oder löscht, oder eine, die kein Text in UTF-8 ist. Geänderte Stellen, zwischen denen höchstens sechs unveränderte Zeilen liegen, bilden ein Element. Ein Lauf kann jedes Element einschalten; so rechnen Sie, was ein Teil der Revision bewirkt. <code translate="no">elements</code> selbst rechnet nichts.
+
+Mit `--older` und `--newer` anstelle von `--revision` zerlegt es jede Revision nach der älteren, bis einschließlich der neueren, und schreibt alle Elemente in ein Änderungsverzeichnis auf dem älteren Stand, in der Reihenfolge der Versionsgeschichte.
+
+Der Befehl gibt den Stand vor der Revision aus, jedes Element mit seiner Kennung, seiner Einordnung und seinen Zeilen, und was er ausgelassen hat: Dateien ohne Einordnung, Dateien, die die Stufe nicht nutzt, und Dateien, deren Inhalt gleich bleibt. Weder die Ausgabe noch das Änderungsverzeichnis zeigt eine Zeile des Modells. Eine Revision, die keine Datei mit einer Einordnung ändert, zum Beispiel nur Dokumentation, hat kein Element. Mit `--revision` endet der Befehl dann mit dem Exit-Status 2; mit `--older` und `--newer` nennt er eine solche Revision und macht weiter, und er endet nur dann mit dem Exit-Status 2, wenn keine der Revisionen ein Element hat.
+
+Um eine Auswahl der Elemente zu rechnen, nennen Sie in `request` den Stand vor der Revision, wie der Befehl ihn ausgibt, mit `--revision` und mit derselben Bezeichnung wie bei <code translate="no">elements</code>, das Änderungsverzeichnis mit `--manifest` und die Kennungen der Elemente mit `--enable`, und rechnen Sie die Anfrage mit `run`. Das Änderungsverzeichnis muss im Ordner der Anfrage oder darunter liegen, und `run` schreibt seine Dateien neben die Anfrage: Geben Sie deshalb jeder Auswahl einen eigenen Ordner mit einer Kopie des Änderungsverzeichnisses.
+
+Ohne ein Element liefert der Lauf die Ergebnisse des Stands vor der Revision, mit allen Elementen die des Stands nach ihr. Nicht jede Auswahl ist ein lauffähiges Programm: Der Lauf kann dann mit `failed` oder `error` enden. Unter den Elementen mehrerer Revisionen kann eines außerdem ein früheres brauchen. Ist das frühere nicht eingeschaltet, endet der Lauf mit `rejected` und der Diagnose `elements_not_applicable`, und nichts wird gerechnet.
+
+Das Beispiel zerlegt die Änderung {change('54b4bca').number} des Quick Starts, „<span lang="en">{change('54b4bca').description}</span>“. Sie berührt eine Tabelle und die Rechenvorschriften.
+
+</Prose>
+
+<PlatformSwitch place="elements" windows={commands.elements.windows} linux={commands.elements.linux} />
+
+<Prose>
+
+Die Optionen von <code translate="no">elements</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="Die Revision, die zerlegt wird" code="--revision" option>Benannt wie bei `request`. Geben Sie entweder diese Option an oder `--older` und `--newer`.</Row>
+  <Row name="Der ältere von zwei Ständen" code="--older" option>Der Stand, von dem es ausgeht, benannt wie bei `request`. Diese Revision selbst wird nicht zerlegt. Nur zusammen mit `--newer`.</Row>
+  <Row name="Der neuere von zwei Ständen" code="--newer" option>Die letzte Revision, die zerlegt wird. Die ältere muss auf ihrer Hauptlinie liegen. Nur zusammen mit `--older`.</Row>
+  <Row name="Eine Bezeichnung für den Stand davor" code="--label" tag="Pflicht" option>Die Bezeichnung des Stands vor der Revision oder des älteren der beiden Stände. Eine Anfrage, die Elemente einschaltet, nennt diesen Stand mit derselben Bezeichnung.</Row>
+  <Row name="Wohin das Änderungsverzeichnis geschrieben wird" code="--output" tag="Pflicht" option>Der Pfad der Datei, die geschrieben wird. Ihren Ordner muss es schon geben.</Row>
+  <Row name="Die Stufe" code="--stage" option>Wie bei `request`.</Row>
+  <Row name="Geteilte Optionen">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+Die Dateien von <code translate="no">elements</code>:
+
+</Prose>
+
+<RowList label="Liest">
+  <Row name="Die Versionsgeschichte des Modells" code="delib-history/">Die Dateien, die die Revision ändert, vor und nach ihr.</Row>
+</RowList>
+
+<RowList label="Schreibt">
+  <Row name="Das Änderungsverzeichnis" code="elements.json">Die Datei, die `--output` nennt. Dieselbe Revision und dieselbe Bezeichnung ergeben dieselbe Datei, Byte für Byte.</Row>
+</RowList>
+
+<HintLink section="elements" />
+
+<SectionHeading id="model-points" command="model-points"><code translate="no">model-points</code>: die Modellpunkte eines aufgezeichneten Laufs als Tabellen schreiben</SectionHeading>
+
+<Synopsis command="model-points" />
+
+<Prose>
+
+<code translate="no">model-points</code> schreibt auf, was das Modell in einem aufgezeichneten Lauf über seine Modellpunkte wusste: die Tabellen des Stands, den der Lauf gerechnet hat, je Tabelle eine CSV-Datei. Das Referenzmodell hat eine, `model_point_table`, mit der Kennung `policy_id` in der ersten Spalte. Der Befehl nimmt den Nachweis eines gelungenen Laufs, auch eines Laufs für nur einige Modellpunkte oder mit eingeschalteten Änderungen. Er fragt die Engine nach den Tabellen und rechnet nichts. Die Tabellen enthalten jeden Modellpunkt dieses Stands, auch die, die ein Lauf für nur einige Modellpunkte nicht gerechnet hat.
+
+Die Datei `model-points.json` nennt jede Tabelle und die Art jeder ihrer Spalten: `category`, `number`, `date` oder `key`. Ein `key` benennt eine Zeile oder verbindet zwei Tabellen. Jede andere Spalte ist ein Merkmal der Modellpunkte; nach diesen Merkmalen gliedert `breakdown` einen Vergleich auf. Ein leeres Feld ist ein fehlender Wert, beim Referenzmodell zum Beispiel das Eintrittsalter einer zweiten versicherten Person, wo es keine gibt.
+
+Fehlerhaft ist eine Zeile, in der eine Zahl oder ein Datum ungültig ist; in der ersten Tabelle, die eine Zeile je Modellpunkt hat, auch eine, die keine Kennung hat oder deren Kennung noch in einer zweiten Zeile steht. Gehört eine fehlerhafte Zeile zu einem Modellpunkt des Laufs, endet der Befehl mit dem Exit-Status 2. Sonst wird sie ausgelassen; der Befehl gibt aus, wie viele Zeilen das sind, und `model-points.json` nennt sie. Eine Zeile mit zu wenigen oder zu vielen Feldern beendet den Befehl immer.
+
+Das Beispiel schreibt die Tabelle von Release N.
+
+</Prose>
+
+<PlatformSwitch place="model-points" windows={commands['model-points'].windows} linux={commands['model-points'].linux} />
+
+<Prose>
+
+Die Optionen von <code translate="no">model-points</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="Der Ordner, der geschrieben wird" code="--output" tag="Pflicht" option>Ein neuer Ordner; es darf ihn noch nicht geben.</Row>
+  <Row name="Geteilte Optionen">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+Die Dateien von <code translate="no">model-points</code>:
+
+</Prose>
+
+<RowList label="Liest">
+  <Row name="Der Nachweis" code="run-record.json">Der Pfad, den der Befehl erhält, und mit ihm die Dateien des Laufs, die der Nachweis auflistet.</Row>
+  <Row name="Die Versionsgeschichte des Modells" code="delib-history/">Die Tabelle der Modellpunkte des Stands, den der Lauf gerechnet hat.</Row>
+</RowList>
+
+<RowList label="Schreibt">
+  <Row name="Das Verzeichnis der Tabellen" code="model-points.json">Im neuen Ordner, den `--output` nennt.</Row>
+  <Row name="Die Tabellen" code="model_point_table.csv">Je Tabelle eine CSV-Datei mit dem Namen der Tabelle.</Row>
+  <Row name="Eine Kopie der Antwort" code="response.json">Die Antwort des aufgezeichneten Laufs.</Row>
+</RowList>
+
+<SectionHeading id="breakdown" command="breakdown"><code translate="no">breakdown</code>: sehen, was die abweichenden Modellpunkte gemeinsam haben</SectionHeading>
+
+<Synopsis command="breakdown" />
+
+<Prose>
+
+<code translate="no">breakdown</code> gliedert einen aufgezeichneten Vergleich nach den Merkmalen seiner Modellpunkte auf, beim Referenzmodell zum Beispiel nach `issue_age`, dem Eintrittsalter, oder `prem_freq`, der Zahlungsweise. Es nimmt den Nachweis, den `compare`, `regression`, `walk` und `search` zu einem Vergleich schreiben, liest die Tabellen der Modellpunkte beider Stände und rechnet keinen Lauf. Ein `walk` schreibt einen solchen Nachweis zu jedem Schritt, der beiträgt, zum Beispiel `step-03.compare.run-record.json`, und eine Suche zu jeder Änderung, die beiträgt, zum Beispiel `interval-05-06.compare.run-record.json`; die Nummern sind die der Stände.
+
+Größen, die bei denselben Modellpunkten abweichen, bilden eine Gruppe. Zu jeder Gruppe gibt der Befehl eine Zeile je Merkmal aus: die Ausprägungen, die die abweichenden Modellpunkte haben, bei einer Zahl oder einem Datum die Spanne, und wie viele der verglichenen Modellpunkte eine solche Ausprägung haben. Das Merkmal mit den wenigsten Modellpunkten steht zuerst. Ist diese Zahl gleich der Zahl der abweichenden Modellpunkte, treffen die Ausprägungen genau die Modellpunkte, die abweichen. Ein Merkmal, das nichts eingrenzt, weil jeder verglichene Modellpunkt eine solche Ausprägung hat, wird weggelassen; bei manchen Gruppen bleibt keines übrig.
+
+In der Suche des Quick Starts steht zum Beispiel bei den beiden Änderungen an den Ratenzuschlägen `prem_freq` zuerst. Eine solche Zeile ist ein Befund über den Bestand und nennt keine Ursache. Eine Spanne zählt jeden Modellpunkt, der in ihr liegt.
+
+Der Befehl nennt außerdem die Merkmale, deren Ausprägung sich zwischen den beiden Läufen unterscheidet, und gliedert die Modellpunkte auf, die nur einer der beiden Läufe enthält.
+
+Das Beispiel gliedert die Regression von Release N gegen den Stand N+1 auf.
+
+</Prose>
+
+<PlatformSwitch place="breakdown" windows={commands.breakdown.windows} linux={commands.breakdown.linux} />
+
+<Prose>
+
+Die Optionen von <code translate="no">breakdown</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="Wohin die Aufgliederung geschrieben wird" code="--output" tag="Pflicht" option>Der Pfad der Datei, die geschrieben wird. Ihren Ordner muss es schon geben.</Row>
+  <Row name="Ein Merkmal im Einzelnen" code="--attribute" option>Der Name eines Merkmals des älteren Laufs, zum Beispiel `prem_freq`. Zu jeder Gruppe kommt dann eine Zeile je Ausprägung dieses Merkmals dazu: die verglichenen Modellpunkte, die sie haben, die davon, die abweichen, und je Größe die Summe von „neuer minus älter“ über die Werte, die abweichen, über alle Perioden und nicht diskontiert. Eine Spalte der Art `key` ist kein Merkmal. Haben zwei Tabellen ein Merkmal desselben Namens, schreiben Sie `TABLE.COLUMN`.</Row>
+  <Row name="Geteilte Optionen">{shared(['--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+Die Dateien von <code translate="no">breakdown</code>:
+
+</Prose>
+
+<RowList label="Liest">
+  <Row name="Der Nachweis des Vergleichs" code="compare.run-record.json">Der Pfad, den der Befehl erhält, und mit ihm die Vergleichsanfrage, ihr Ergebnis, die Werte, die abweichen, die Signaturtabelle und die Antworten der beiden Läufe.</Row>
+  <Row name="Die Versionsgeschichte des Modells" code="delib-history/">Die Tabellen der Modellpunkte beider Stände.</Row>
+</RowList>
+
+<RowList label="Schreibt">
+  <Row name="Die Aufgliederung">Die Datei, die `--output` nennt; im Beispiel `regression-n.breakdown.json`. Derselbe Vergleich ergibt dieselbe Datei, Byte für Byte.</Row>
+</RowList>
+
 <SectionHeading id="walk" command="walk"><code translate="no">walk</code>: jeden Stand zwischen zwei aufgezeichneten Läufen rechnen</SectionHeading>
 
 <Synopsis command="walk" />
@@ -431,7 +602,7 @@ Die Dateien von <code translate="no">derive</code>:
 
 Dann vergleicht es jeden Stand mit dem Stand davor. Sein Ergebnis sagt für jede Änderung und jede Größe, ob die Änderung beiträgt, und nennt die Summe der Differenzen mit Vorzeichen und die Summe ihrer Beträge. Wo <code translate="no">walk</code> exakt vergleicht, ergeben die Summen mit Vorzeichen einer Größe zusammen genau die Abweichung zwischen den beiden Nachweisen.
 
-Die Bestandsdaten bewegen sich mit den Ständen, wenn jeder Nachweis seine eigene Revision als Bestandsdaten nennt. Sie bleiben bei der älteren Revision, wenn beide Nachweise dieselbe nennen, wie es der Nachweis einer `regression` tut; so ist es im Beispiel. Ein Stand, der nicht läuft, wird gemeldet, und der nächste Stand, der läuft, trägt dessen Änderung mit.
+Die Bestandsdaten bewegen sich mit den Ständen, wenn jeder Nachweis seine eigene Revision als Bestandsdaten nennt. Sie bleiben in jedem Stand dieselben, wenn beide Nachweise dieselbe Revision als Bestandsdaten nennen, wie nach einer `regression` oder nach einem `request` mit `--input-data-from`; im Beispiel ist das die ältere Revision. Der Befehl gibt dann aus, bei wie vielen Revisionen er die Wirkung auf die Bestandsdaten nicht zeigt, und, wenn die Engine es sagen kann, wie viele davon Bestandsdaten ändern, die die Stufe nutzt. Ein Stand, der nicht läuft, wird gemeldet, und der nächste Stand, der läuft, trägt dessen Änderung mit.
 
 Das Ergebnis von <code translate="no">walk</code> ist die Referenz, und <code translate="no">walk</code> rechnet am meisten: einen Stand je Änderung und einen dazu, im Beispiel {counts.states}. <a href={pageAddress(works, 'de')}>{works.name.de}</a> stellt es neben die Suche.
 
@@ -463,7 +634,7 @@ Die Dateien von <code translate="no">walk</code>:
 </RowList>
 
 <RowList label="Schreibt">
-  <Row name="Das Ergebnis" code="walk.result.json">Im neuen Ordner, den `--output` nennt. Dieselben zwei Nachweise ergeben dieselbe Datei, Byte für Byte.</Row>
+  <Row name="Das Ergebnis" code="walk.result.json">Im neuen Ordner, den `--output` nennt. Dieselben zwei Nachweise und dasselbe Toleranzprofil ergeben dieselbe Datei, Byte für Byte, solange jeder Lauf endet wie zuvor.</Row>
   <Row name="Der Nachweis zu diesem Ergebnis" code="walk.run-record.json">Womit das Ergebnis gerechnet wurde.</Row>
   <Row name="Kopien der beiden aufgezeichneten Läufe" code="older/">Der ältere Lauf, und in `newer/` der neuere.</Row>
   <Row name="Die Stände und ihre Vergleiche" code="state-00/">Ein Ordner je Stand, das Änderungsverzeichnis und der Vergleich jedes Schritts, der beiträgt.</Row>
@@ -475,7 +646,7 @@ Die Dateien von <code translate="no">walk</code>:
 
 <Prose>
 
-<code translate="no">search</code> nimmt dieselben zwei Nachweise wie `walk` und prüft dasselbe, bevor es rechnet. Es braucht keinen `walk`. Es rechnet Stand 0 und den letzten Stand, prüft sie gegen die beiden Nachweise und halbiert dann die Versionsgeschichte: Es beurteilt einen <Term id="interval">Abschnitt</Term> der Versionsgeschichte, indem es die Stände an seinen beiden Enden vergleicht, teilt einen Abschnitt nicht weiter, dessen Enden übereinstimmen, und ordnet einem Abschnitt, der nur eine Änderung enthält, eine Abweichung zu. <a href={pageAddress(works, 'de')}>{works.name.de}</a> erklärt das Verfahren und seine Grenzen.
+<code translate="no">search</code> nimmt dieselben zwei Nachweise wie `walk`, prüft dasselbe, bevor es rechnet, und behandelt die Bestandsdaten ebenso. Es braucht keinen `walk`. Es rechnet Stand 0 und den letzten Stand, prüft sie gegen die beiden Nachweise und halbiert dann die Versionsgeschichte: Es beurteilt einen <Term id="interval">Abschnitt</Term> der Versionsgeschichte, indem es die Stände an seinen beiden Enden vergleicht, teilt einen Abschnitt nicht weiter, dessen Enden übereinstimmen, und ordnet einem Abschnitt, der nur eine Änderung enthält, eine Abweichung zu. <a href={pageAddress(works, 'de')}>{works.name.de}</a> erklärt das Verfahren und seine Grenzen.
 
 Mit `--quantity` und `--periods` grenzen Sie die Suche auf ein Ziel ein. Dann werden nur die Werte des Ziels beurteilt und summiert. Das Beispiel sucht im <Term id="bruttobeitrag" /> in den Perioden 0 bis 59, den ersten fünf Projektionsjahren.
 
@@ -522,6 +693,65 @@ Die Dateien von <code translate="no">search</code>:
   <Row name="Die Stände und ihre Vergleiche" code="state-00/">Ein Ordner je Stand, den die Suche gerechnet hat, und der Vergleich jeder Änderung, die beiträgt.</Row>
   <Row name="Die Kopie des Ordners eines walk" code="walk/">Nur mit `--walk`.</Row>
 </RowList>
+
+<SectionHeading id="isolate" command="isolate"><code translate="no">isolate</code>: den Teil einer Revision finden, der ihre Abweichung verursacht</SectionHeading>
+
+<Synopsis command="isolate" />
+
+<Prose>
+
+<code translate="no">isolate</code> sucht innerhalb einer Revision. Es nimmt den Ordner eines `walk` oder einer Suche und eine Revision, der dieser Ordner eine Abweichung zuordnet, zerlegt die Revision wie `elements` in ihre Elemente und sucht eine Auswahl, die allein dieselben Ergebnisse liefert: Ist die Auswahl eingeschaltet, liefert der Stand vor der Revision die Ergebnisse des Stands nach ihr, und kein Element der Auswahl lässt sich weglassen.
+
+Dafür rechnet es eine Auswahl nach der anderen, jede als eigenen Lauf, in jeder Größe und jeder Periode; die beiden Stände vor und nach der Revision nimmt es aus dem Ordner. Es beginnt mit ganzen Dateien, macht mit Gruppen von Elementen einer Datei weiter, die denselben Namen hinzufügen oder entfernen, zum Beispiel den eines Parameters, und nimmt dann einzelne Elemente. Danach gruppiert es die gefundenen Elemente über alle Dateien und versucht, eine solche Gruppe als Ganzes wegzulassen. Es vergleicht mit dem Toleranzprofil des Ordners, bei einem `walk` in jeder Größe, bei einer Suche in ihrem Ziel. Eine Auswahl, die sich nicht anwenden lässt oder nicht läuft, zählt als eine, die die Ergebnisse nicht liefert.
+
+Das Ergebnis nennt die gewählten Elemente mit ihren Kennungen und zeigt keine Zeile des Modells. Es ist eine solche Auswahl; daneben kann es eine andere, kleinere geben. Enthält sie mehr als drei Elemente, können mehrere davon zusammen noch entbehrlich sein.
+
+Hat der `walk` oder die Suche die Bestandsdaten in jedem Stand gleich gelassen, werden die Elemente der Tabelle der Modellpunkte ausgelassen, und das Ergebnis nennt sie. Eine Revision, der der Ordner nichts zuordnet oder nur zusammen mit anderen, wird mit dem Exit-Status 1 abgelehnt.
+
+Um die Auswahl selbst zu rechnen, gehen Sie vor wie bei `elements`, mit der Datei `elements.json`, die <code translate="no">isolate</code> geschrieben hat. `--revision` nennt die Revision vor der durchsuchten, im Beispiel <code translate="no">{change('936e50d').revision}</code>, die Änderung {change('936e50d').number} des Quick Starts, und `--label` die Bezeichnung des älteren Laufs, im Beispiel `N`. Sind die Bestandsdaten in jedem Stand gleich geblieben, geben Sie `request` mit `--input-data-from` auch den älteren Nachweis.
+
+Das Beispiel sucht in der Änderung {change('54b4bca').number} des Quick Starts, im Ordner des `walk` von oben.
+
+</Prose>
+
+<PlatformSwitch place="isolate" windows={commands.isolate.windows} linux={commands.isolate.linux} />
+
+<Prose>
+
+Die Optionen von <code translate="no">isolate</code>:
+
+</Prose>
+
+<RowList>
+  <Row name="Die Revision, in der gesucht wird" code="--revision" tag="Pflicht" option>Ihr vollständiger Hash oder ein Anfang davon, der eine Revision des Ordners benennt.</Row>
+  <Row name="Der Ordner, der geschrieben wird" code="--output" tag="Pflicht" option>Ein neuer Ordner; es darf ihn noch nicht geben.</Row>
+  <Row name="Eigene Gruppen für den Anfang" code="--order" option>Eine Datei in JSON mit Gruppen von Elementen, benannt durch ihre Kennungen. Die Suche beginnt dann mit diesen Gruppen, in ihrer Reihenfolge, und nicht mit den Dateien. Die Form der Datei beschreibt `contracts/v3/localise.md` im Repository, auf Englisch.</Row>
+  <Row name="Geteilte Optionen">{shared(['--workers', '--engine', '--engine-path', '--repositories'])}</Row>
+</RowList>
+
+<Prose>
+
+Die Dateien von <code translate="no">isolate</code>:
+
+</Prose>
+
+<RowList label="Liest">
+  <Row name="Der Ordner eines walk oder einer Suche">Der Pfad, den der Befehl erhält.</Row>
+  <Row name="Die Versionsgeschichte des Modells" code="delib-history/">Die Dateien der Revision und der Stand vor ihr, für jede Auswahl, die gerechnet wird.</Row>
+  <Row name="Eine Datei mit Gruppen">Die Datei, die `--order` nennt. Nur mit dieser Option.</Row>
+</RowList>
+
+<RowList label="Schreibt">
+  <Row name="Das Ergebnis" code="isolate.result.json">Im neuen Ordner, den `--output` nennt.</Row>
+  <Row name="Der Nachweis zu diesem Ergebnis" code="isolate.run-record.json">Womit das Ergebnis gerechnet wurde.</Row>
+  <Row name="Die Elemente der Revision" code="elements.json">Das Änderungsverzeichnis, wie `elements` es schreibt.</Row>
+  <Row name="Die Auswahlen und ihre Vergleiche" code="run-001/">Ein Ordner je Auswahl, die gerechnet wurde, und daneben, wenn der Lauf gelungen ist, ihr Vergleich mit dem Stand nach der Revision.</Row>
+  <Row name="Die Dauer jedes Laufs" code="wall-times.csv">In Sekunden.</Row>
+  <Row name="Die Kopie des Ordners" code="walk/">In `search/`, wenn es der Ordner einer Suche ist.</Row>
+  <Row name="Die Kopie der Datei mit Gruppen" code="order.json">Nur mit `--order`.</Row>
+</RowList>
+
+<HintLink section="isolate" />
 
 <SectionHeading id="quickstart" command="quickstart"><code translate="no">quickstart</code>: der geführte Quick Start</SectionHeading>
 
@@ -593,8 +823,8 @@ Sechs Optionen bedeuten in jedem Befehl, der sie annimmt, dasselbe. Der Abschnit
 </Prose>
 
 <RowList>
-  <Row name="Das Toleranzprofil" code="--tolerance" option>Eine Datei in JSON, die je Größe festlegt, wie weit ein Wert abweichen darf. Ohne die Option ist der Vergleich exakt: Es gibt kein Toleranzprofil, das von selbst gilt. Das Paket enthält eines in seinem Ordner `profiles/`, `tolerance-bruttobeitrag.json`: Es lässt eine Änderung des Bruttobeitrags um höchstens einen Cent je Modellpunkt und Monat durchgehen und vergleicht jede andere Größe exakt. `compare` nimmt das Toleranzprofil seiner Anfrage.</Row>
-  <Row name="Die Zahl der Arbeitsprozesse" code="--workers" option>Wie viele Prozesse die Modellpunkte eines Stands gleichzeitig projizieren: eine ganze Zahl ab 1. Ohne die Option gilt die Zahl, die die Umgebungsvariable `DELTARECON_WORKERS` nennt, sonst ein Prozess je Prozessor. Die Zahl ändert keine Datei, die ein Befehl schreibt.</Row>
+  <Row name="Das Toleranzprofil" code="--tolerance" option>Eine Datei in JSON, die je Größe festlegt, wie weit ein Wert abweichen darf. Ohne die Option ist der Vergleich exakt: Es gibt kein Toleranzprofil, das von selbst gilt. Das Paket enthält eines in seinem Ordner `profiles/`, `tolerance-bruttobeitrag.json`: Es lässt eine Änderung des Bruttobeitrags um höchstens einen Cent je Modellpunkt und Monat durchgehen und vergleicht jede andere Größe exakt. `compare` nimmt das Toleranzprofil seiner Anfrage, `isolate` das seines Ordners.</Row>
+  <Row name="Die Zahl der Arbeitsprozesse" code="--workers" option>Wie viele Prozesse die Modellpunkte eines Stands gleichzeitig projizieren: eine ganze Zahl ab 1. Ohne die Option gilt die Zahl, die die Umgebungsvariable `DELTARECON_WORKERS` nennt, sonst ein Prozess je Prozessor; unter Windows sind es höchstens 61. Die Zahl ändert kein Ergebnis, solange kein Arbeitsprozess abbricht.</Row>
   <Row name="Die Engine" code="--engine" option>Die Engine, die geladen wird, in der Form `MODULE:CLASS`. Ohne die Option nimmt der Befehl die Engine, die die Umgebungsvariable `DELTARECON_ENGINE` nennt, sonst das Referenzmodell.</Row>
   <Row name="Der Ordner der Engine" code="--engine-path" option>Ein Ordner, der auf den Importpfad gesetzt wird, bevor die Engine geladen wird, damit ein Modul darin genannt werden kann. Ohne `--engine` und ohne diese Option nimmt der Befehl den Ordner, den `DELTARECON_ENGINE_PATH` nennt.</Row>
   <Row name="Eine Option der Engine" code="--engine-option" option>Eine Option, die die Engine liest, in der Form `KEY=VALUE`. Sie können sie mehrmals angeben, jeden Schlüssel einmal. Das Referenzmodell kennt nur den Schlüssel `path`, den <Term id="computation-path">Rechenweg</Term>: `path=export`, die Voreinstellung, über den Export des Modells, den modelx schreibt, oder `path=modelx`, über modelx selbst. Ein Lauf weicht nie auf den anderen Weg aus.</Row>
@@ -604,5 +834,7 @@ Sechs Optionen bedeuten in jedem Befehl, der sie annimmt, dasselbe. Der Abschnit
 <Callout tag="Hinweis" title="Die Optionen zur Engine sind für Ihre eigene Engine">
 
 Ohne `--engine` und ohne die Variable `DELTARECON_ENGINE` rechnet jeder Befehl mit dem Referenzmodell, und für diese Seite brauchen Sie keine der drei Optionen zur Engine. Ihre eigene Engine erreicht DeltaRecon über ihren <Term id="adapter">Adapter</Term>, den `--engine` und `--engine-path` auswählen. <a href={pageAddress(enginePage, 'de')}>{enginePage.name.de}</a> beschreibt, was eine Engine mitbringen muss.
+
+Vier Befehle verlangen vom Adapter mehr als die anderen: `elements` und `isolate`, `model-points` und `breakdown`. Ein Adapter darf weglassen, was sie brauchen. Ein solcher Befehl endet dann mit dem Exit-Status 2, und jeder andere Befehl arbeitet.
 
 </Callout>

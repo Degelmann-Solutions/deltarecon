@@ -671,7 +671,9 @@ lines is written `${'`'}`, since the code stands in a template.
 `degelmann/deltarecon/protocol.py` carries `member` with the class,
 `<Row name="Project one model point" code="project" member="Session">`. An
 operation that the protocol describes in a comment and does not declare
-(`project_many`, `project_target`) needs a `tag` on its row, as "optional".
+(`project_many` and `project_target` of a session, `revision_files`,
+`model_point_tables` and `stage_classes` of an engine) needs a `tag` on its
+row, as "optional".
 A row that names an option or a variable of
 `degelmann/deltarecon/engine_selection.py` carries `selection`. On a page
 with such rows a row of another kind (a member of the compare request)
@@ -920,11 +922,12 @@ package:
   links there;
 - every example stands in the section of its command, once per platform,
   and is a line of the guide of the page's language in the package of the
-  platform; the example of `walk`, which no guide holds, starts the launcher
-  of the platform, gives only options of the help of `walk` and is the same
-  on both platforms apart from the launcher and the path separators; so
-  does the example of `compare`, which runs the compare request that the
-  example of `replay` wrote;
+  platform; an example that no guide holds (`NO_GUIDE` in the script: those
+  of `compare`, `elements`, `model-points`, `breakdown`, `walk` and
+  `isolate`) starts the launcher of the platform, gives only options of the
+  help of its command and is the same on both platforms apart from the
+  launcher and the path separators; the example of `compare` runs the
+  compare request that the example of `replay` wrote;
 - the synopsis of a command stands in its section, once, and is the usage
   line of its help, word for word, without `[-h]`.
 
@@ -955,10 +958,11 @@ tag, and change both page files: the row of the option, the tag "required"
 where the usage line of the help shows the option without brackets, the
 list of shared options, and the text and the file rows of a command whose
 description in the README changed (`git diff v<old>..v<new> -- README.md`
-shows them). An example changes with the guides of the package. The example
-of `walk` is run once in the unpacked Linux package, after the six commands
-of the guide, and must end with exit status 0; record commit, command and
-outcome in the plan of the story.
+shows them). An example changes with the guides of the package. The examples
+that no guide holds are run once in the unpacked Linux package, in the order
+of the page and after the commands of the guide they build on, and must end
+with exit status 0; record commit, command and outcome in the plan of the
+story or in the pull request of the renewal.
 
 Record commit, command and outcome of a run where the story or the epic asks
 for it.

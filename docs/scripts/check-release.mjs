@@ -88,10 +88,10 @@
 //   - an example command stands in the section of a command alone, once per
 //     platform; it starts that command (`quickstart` through its starter)
 //     and is a line of the guide of the page's language in the package of
-//     the platform. The examples of `walk` and `compare`, which no guide
-//     holds, start the launcher of the platform, name only options of the
-//     help of their command, and are the same on both platforms apart from
-//     the launcher and the path separators;
+//     the platform. The examples that no guide holds (`NO_GUIDE`) start the
+//     launcher of the platform, name only options of the help of their
+//     command, and are the same on both platforms apart from the launcher
+//     and the path separators;
 //   - the synopsis of a command (`data-synopsis`) stands in its section,
 //     once, and is the usage line of its help, word for word, without
 //     `[-h]`.
@@ -573,7 +573,7 @@ function helpOf(...command) {
 }
 /** The commands the released `deltarecon` has, and the options each takes. */
 const released = new Map();
-for (const command of (/\{([\w,]+)\}/.exec(helpOf())?.[1] ?? '').split(',').filter(Boolean)) {
+for (const command of (/\{([\w,-]+)\}/.exec(helpOf())?.[1] ?? '').split(',').filter(Boolean)) {
   released.set(command, new Set([...helpOf(command).matchAll(/--[a-z][a-z-]*/g)].map(([option]) => option)));
 }
 expect(released.size > 0, `the help of the released deltarecon names no command`);
@@ -587,7 +587,7 @@ const ownPages = allPages.filter((entry) => entry.id === OWN);
 /** The page that describes every command, and what stands in no guide there. */
 const SINGLE = 'single-commands';
 const SHARED_SECTION = 'shared-options';
-const NO_GUIDE = ['walk', 'compare'];
+const NO_GUIDE = ['walk', 'compare', 'elements', 'model-points', 'breakdown', 'isolate'];
 /** The starter of the guided demo, per platform, as the guides write it. */
 const STARTER = { windows: '.\\quickstart.cmd', linux: './quickstart' };
 const singlePages = allPages.filter((entry) => entry.id === SINGLE);

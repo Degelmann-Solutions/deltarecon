@@ -140,7 +140,7 @@ const stepPages = {
     switches: ['first-run'],
     // The number of code excerpts in each step that holds one; a page
     // without `excerpts` must hold none.
-    excerpts: { class: 2, releases: 5, open: 3, session: 7, history: 3 },
+    excerpts: { class: 2, releases: 5, open: 5, session: 7, history: 5 },
     // A code block that is no command: its step and its name per language.
     // A page without `documents` must hold none.
     documents: [

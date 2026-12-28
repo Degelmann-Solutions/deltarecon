@@ -32,8 +32,8 @@ export const excerpts: Record<string, Excerpt> = {
   // How the session of the reference model answers the first two questions.
   'session-questions': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 871,
-    last: 876,
+    first: 1002,
+    last: 1007,
     code: lines`
     def model_point_ids(self) -> list[str]:
         with _readable_formula_errors():
@@ -46,8 +46,8 @@ export const excerpts: Record<string, Excerpt> = {
   // The class of the reference model and its four statements about itself.
   'class-statements': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 997,
-    last: 1005,
+    first: 1129,
+    last: 1137,
     code: lines`
 class ReferenceModel:
     """The engine of the stage ${'`'}${'`'}liability_cashflow${'`'}${'`'}: modelx with the model ${'`'}${'`'}RLV_DE_S${'`'}${'`'},
@@ -55,7 +55,7 @@ class ReferenceModel:
 
     # The stage of the domain reference of the pack, under the pair the pack reserves for it.
     stages = {STAGE: StageDeclaration(LIABILITY_CASHFLOW, tuple(STAGE_QUANTITIES[STAGE]))}
-    realisations = frozenset({changes_contract.TEXT_PATCH, changes_contract.REVISION})
+    realisations = frozenset({changes_contract.TEXT_PATCH, changes_contract.REVISION, REVISION_ELEMENT})
     determines = DETERMINED_KINDS
     holdable = {"input_data": frozenset({"data"})}  # the model point table, the class ${'`'}${'`'}data${'`'}${'`'}
 `,
@@ -63,8 +63,8 @@ class ReferenceModel:
   // How the reference model finds the folder of its histories.
   'repositories-folder': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 411,
-    last: 420,
+    first: 455,
+    last: 461,
     code: lines`
     if repositories is not None:
         return Path(repositories)
@@ -72,17 +72,14 @@ class ReferenceModel:
     if named:
         return Path(named)
     here = Path.cwd()
-    for folder in (here, *here.parents):
-        if (folder / REPOSITORIES_FOLDER / CLONE_NAME).is_dir():
-            return folder / REPOSITORIES_FOLDER
-    return here / REPOSITORIES_FOLDER
+    return _repositories_upward(here) or here / REPOSITORIES_FOLDER
 `,
   },
   // The check of a release: the clone and the files of its state.
   'locate-release': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1050,
-    last: 1058,
+    first: 1182,
+    last: 1190,
     code: lines`
     def _locate(self, release: dict, repositories: Path) -> tuple[Path, dict[str, str]]:
         """The clone and the files of the release state: path and blob id.
@@ -98,8 +95,8 @@ class ReferenceModel:
   // The body of `describe`: options, the commit of the revision, the references.
   'describe-release': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1095,
-    last: 1097,
+    first: 1227,
+    last: 1229,
     code: lines`
         path = path_option(options)
         commit = resolve_revision(revision, repositories)
@@ -109,14 +106,15 @@ class ReferenceModel:
   // The part of `open` that restores the state into a scratch folder.
   'open-scratch': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1148,
-    last: 1158,
+    first: 1364,
+    last: 1375,
     code: lines`
         with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX) as scratch:
             state = Path(scratch) / CLONE_NAME
             state.mkdir()
-            # The model point table of the input-data commit lies over the restored tree.
-            export_tree(clone, files, state)
+            # The model point table of the input-data commit lies over the restored tree, and the
+            # content the enabled elements give over both.
+            export_tree(clone, files, state, changed)
             if patches:
                 changes_contract.apply_changes(state, patches, manifest_dir)
             model = _read_model(state / PRODUCT_FOLDER)
@@ -128,8 +126,8 @@ class ReferenceModel:
   // The quantities of the reference model, in domain order.
   'quantities': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 210,
-    last: 221,
+    first: 254,
+    last: 265,
     code: lines`
 QUANTITIES = (
     ("Anzahl Verträge", "policies", "pols_if", ("pols_if",)),
@@ -148,8 +146,8 @@ QUANTITIES = (
   // The end of `history`: each revision with its message and its classes.
   'history-revisions': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1119,
-    last: 1125,
+    first: 1251,
+    last: 1257,
     code: lines`
         between = line[:line.index(old)][::-1]  # after the older commit, oldest first
         messages = log_messages(clone, between)
@@ -163,8 +161,8 @@ QUANTITIES = (
   // `path_class`: the class of a path of the repository.
   'path-class': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 528,
-    last: 537,
+    first: 624,
+    last: 633,
     code: lines`
 def path_class(path: str) -> str | None:
     """The class of a path of the repository: ${'`'}${'`'}data${'`'}${'`'}, ${'`'}${'`'}parameter${'`'}${'`'}, ${'`'}${'`'}code${'`'}${'`'}, or none."""
@@ -181,8 +179,8 @@ def path_class(path: str) -> str | None:
   // The body of `state_release`: the state after a revision.
   'state-release': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1082,
-    last: 1086,
+    first: 1214,
+    last: 1218,
     code: lines`
         state, input_revision = recorded_identity(base)
         if revision is not None:
@@ -194,8 +192,8 @@ def path_class(path: str) -> str | None:
   // The class is called with the worker count.
   'constructor': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1007,
-    last: 1009,
+    first: 1139,
+    last: 1141,
     code: lines`
     def __init__(self, workers: int | None = None):
         """${'`'}${'`'}workers${'`'}${'`'} is the number of worker processes of a session, see :func:${'`'}worker_count${'`'}."""
@@ -205,8 +203,8 @@ def path_class(path: str) -> str | None:
   // `input_revision` of the reference model.
   'input-revision': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1099,
-    last: 1101,
+    first: 1231,
+    last: 1233,
     code: lines`
     def input_revision(self, release: dict) -> str:
         """The input-data revision of a recorded identity of any engine version, see :func:${'`'}recorded_identity${'`'}."""
@@ -216,8 +214,8 @@ def path_class(path: str) -> str | None:
   // `resolve` of the reference model.
   'resolve-release': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1103,
-    last: 1105,
+    first: 1235,
+    last: 1237,
     code: lines`
     def resolve(self, stage: str, release: dict, repositories: Path) -> None:
         # One stage: the run admits only a stage of ${'`'}${'`'}stages${'`'}${'`'}, so ${'`'}${'`'}stage${'`'}${'`'} selects nothing here.
@@ -227,8 +225,8 @@ def path_class(path: str) -> str | None:
   // The two attributes of the session of the reference model.
   'session-attributes': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 812,
-    last: 814,
+    first: 943,
+    last: 945,
     code: lines`
 class ReferenceModelSession:
     time_basis = TIME_BASIS
@@ -238,8 +236,8 @@ class ReferenceModelSession:
   // `project_many` of the reference model.
   'project-many': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 878,
-    last: 884,
+    first: 1009,
+    last: 1015,
     code: lines`
     def project_many(self, model_point_ids: list[str]) -> list:
         """The outcome of each id in the given order: its periods or its :class:${'`'}ModelPointFailure${'`'}.
@@ -253,8 +251,8 @@ class ReferenceModelSession:
   // `project_target` of the reference model.
   'project-target': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 886,
-    last: 891,
+    first: 1017,
+    last: 1022,
     code: lines`
     def project_target(self, model_point_ids: list[str], quantities: list[str],
                        periods: tuple[int, int] | None) -> list:
@@ -267,8 +265,8 @@ class ReferenceModelSession:
   // The projection of one model point: results, checks, values per period.
   'project-index': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 945,
-    last: 966,
+    first: 1077,
+    last: 1098,
     code: lines`
     def _project_index(self, index: int) -> list[tuple[int, list[float]]]:
         """The periods of the point of row ${'`'}${'`'}index${'`'}${'`'}. Raises :class:${'`'}ModelPointFailure${'`'}."""
@@ -297,8 +295,8 @@ class ReferenceModelSession:
   // The parameter inventory of the reference model.
   'parameters': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 972,
-    last: 994,
+    first: 1104,
+    last: 1126,
     code: lines`
     def _parameters(self) -> list[dict]:
         inventory: dict[str, dict] = {}
@@ -328,8 +326,8 @@ class ReferenceModelSession:
   // `open` refuses a revision of another history source first.
   'open-foreign': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1131,
-    last: 1135,
+    first: 1307,
+    last: 1311,
     code: lines`
         foreign = [c["id"] for c in enabled
                    if c["realisation"]["type"] == changes_contract.REVISION and c["realisation"]["source"] != SOURCE]
@@ -338,24 +336,87 @@ class ReferenceModelSession:
                             f"source than {SOURCE}, which the reference model cannot realise.", change_ids=foreign)
 `,
   },
-  // `open`: the files of the state, after the last enabled revision.
+  // `open`: the files of the release, and the enabled changes by their kind.
   'open-revisions': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1136,
-    last: 1147,
+    first: 1312,
+    last: 1317,
     code: lines`
-        clone, files = self._locate(release, repositories)
-        path = release_path(release)
+        revision, input_revision = identity(release)
+        clone = find_clone(repositories)
+        files = self._files(clone, revision, input_revision)
         revisions = [c["realisation"]["revision"] for c in enabled
                      if c["realisation"]["type"] == changes_contract.REVISION]
-        patches = [c for c in enabled if c["realisation"]["type"] != changes_contract.REVISION]
+        patches = [c for c in enabled if c["realisation"]["type"] == changes_contract.TEXT_PATCH]
+`,
+  },
+  // `open`: the content the enabled elements give, and the files after the last enabled revision.
+  'open-elements': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1319,
+    last: 1331,
+    code: lines`
+        def base_content(name: str) -> bytes | None:
+            return file_contents(clone, files, [name])[name] if name in files else None
+
+        # The content of the files the enabled elements touch; empty without an element.
+        changed = subset_contents(enabled, SOURCE, lambda name: self.revision_files(stage, name, repositories),
+                                  base_content)
         if revisions:  # the state after the last enabled revision; the request's state is the base
-            _, input_revision = parse_identity(release)
             last = revisions[-1]
             try:
                 files = self._files(clone, last, input_revision if "input_data" in hold else last)
             except Rejection as rejection:  # the request is accepted; the state cannot be restored
                 raise RuntimeError(rejection.message) from None
+        return clone, files, changed, patches
+`,
+  },
+  // The kinds of the columns of the model point table, and its placeholders.
+  'column-kinds': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 578,
+    last: 588,
+    code: lines`
+COLUMN_KINDS = {
+    "policy_id": "key", "point_id": "key",
+    "sex": "category", "smoker": "category", "smoker2": "category", "premium_form": "category",
+    "prem_freq": "category", "benefit_schedule_id": "category", "nvg_schedule_id": "category",
+    "surplus_form": "category", "mort_table_id": "category", "lives": "category",
+    "issue_age": "number", "issue_age2": "number", "sum_assured": "number", "policy_term": "number",
+    "prem_term": "number", "rating_factor": "number", "duration_y": "number",
+    "issue_date": "date",
+}
+# The placeholders of an absent second life, by column: given as missing values, as empty text.
+PLACEHOLDERS = {"smoker2": "-", "issue_age2": "0"}
+`,
+  },
+  // The end of `revision_files`: the changed files with their bytes on both sides.
+  'revision-files': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1287,
+    last: 1293,
+    code: lines`
+        before, after = read_tree(clone, parent), read_tree(clone, commit)
+        touched = touched_paths(clone, parent, commit)
+        split = [path for path in touched if path_class(path) is not None and before.get(path) != after.get(path)]
+        old, new = (file_contents(clone, tree, [path for path in split if path in tree]) for tree in (before, after))
+        return RevisionFiles(SOURCE, parent, commit,
+                             tuple(ChangedFile(path, path_class(path), old.get(path), new.get(path)) for path in split),
+                             tuple(path for path in touched if path not in split))
+`,
+  },
+  // The body of `stage_classes`.
+  'stage-classes': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1265,
+    last: 1270,
+    code: lines`
+        history = self.history(older, newer, repositories)
+        clone = find_clone(repositories)
+        ids = [revision.id for revision in history.revisions]
+        classes = {revision: changed_classes(clone, parent, revision)
+                   for parent, revision in zip([history.older] + ids, ids)}
+        return {revision: changed for revision, changed in classes.items() if changed}
 `,
   },
 };
@@ -364,63 +425,64 @@ class ReferenceModelSession:
  * The signature of each member of the protocol, as it stands at the tag: the
  * lines of the file, without the indentation they share. The member card
  * (components/Member.astro) shows it; scripts/check-excerpts.mjs holds it
- * against the tag like an excerpt. The two optional operations of a session
- * have no line of their own in the protocol, which describes them in a
- * comment: their signature is that of the reference model.
+ * against the tag like an excerpt. The optional operations, two of a session
+ * and three of an engine, have no line of their own in the protocol, which
+ * describes them in a comment: their signature is that of the reference
+ * model.
  */
 export const signatures: Record<string, Excerpt> = {
   'Engine.stages': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 167,
-    last: 167,
+    first: 349,
+    last: 349,
     code: lines`
 stages: Mapping[str, StageDeclaration]
 `,
   },
   'Engine.realisations': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 168,
-    last: 168,
+    first: 350,
+    last: 350,
     code: lines`
 realisations: frozenset[str]  # the realisation types of a change the engine can apply
 `,
   },
   'Engine.determines': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 169,
-    last: 169,
+    first: 351,
+    last: 351,
     code: lines`
 determines: frozenset[str]    # the kinds of release reference one revision fixes
 `,
   },
   'Engine.holdable': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 172,
-    last: 172,
+    first: 354,
+    last: 354,
     code: lines`
 holdable: Mapping[str, frozenset[str]]
 `,
   },
   'Engine.repositories_folder': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 174,
-    last: 174,
+    first: 356,
+    last: 356,
     code: lines`
 def repositories_folder(self, given: Path | str | None) -> Path:
 `,
   },
   'Engine.resolve': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 182,
-    last: 182,
+    first: 364,
+    last: 364,
     code: lines`
 def resolve(self, stage: str, release: dict, repositories: Path) -> None:
 `,
   },
   'Engine.describe': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 194,
-    last: 195,
+    first: 376,
+    last: 377,
     code: lines`
 def describe(self, stage: str, label: str, revision: str, options: Mapping[str, str], repositories: Path,
              input_revision: str | None = None) -> dict:
@@ -428,16 +490,16 @@ def describe(self, stage: str, label: str, revision: str, options: Mapping[str, 
   },
   'Engine.input_revision': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 211,
-    last: 211,
+    first: 393,
+    last: 393,
     code: lines`
 def input_revision(self, release: dict) -> str:
 `,
   },
   'Engine.open': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 220,
-    last: 221,
+    first: 402,
+    last: 403,
     code: lines`
 def open(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
          repositories: Path, hold: frozenset[str] = frozenset()) -> ContextManager[Session]:
@@ -445,73 +507,98 @@ def open(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Pat
   },
   'Engine.history': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 247,
-    last: 247,
+    first: 446,
+    last: 446,
     code: lines`
 def history(self, older: dict, newer: dict, repositories: Path) -> History:
 `,
   },
   'Engine.state_release': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 269,
-    last: 270,
+    first: 468,
+    last: 469,
     code: lines`
 def state_release(self, base: dict, revision: str | None, hold: frozenset[str],
                   repositories: Path) -> dict:
 `,
   },
+  'Engine.model_point_tables': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1333,
+    last: 1334,
+    code: lines`
+def model_point_tables(self, stage: str, release: dict, enabled: list[dict], manifest_dir: Path | None,
+                       repositories: Path, hold=frozenset()) -> tuple[ModelPointTable, ...]:
+`,
+  },
+  'Engine.revision_files': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1272,
+    last: 1272,
+    code: lines`
+def revision_files(self, stage: str, revision: str, repositories: Path) -> RevisionFiles:
+`,
+  },
+  'Engine.stage_classes': {
+    file: 'degelmann/deltarecon/engines/reference_model.py',
+    first: 1259,
+    last: 1259,
+    code: lines`
+def stage_classes(self, stage: str, older: dict, newer: dict, repositories: Path) -> dict[str, frozenset[str]]:
+`,
+  },
   'Session.time_basis': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 59,
-    last: 59,
+    first: 156,
+    last: 156,
     code: lines`
 time_basis: str
 `,
   },
   'Session.quantities': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 60,
-    last: 60,
+    first: 157,
+    last: 157,
     code: lines`
 quantities: list[tuple[str, str]]  # name and unit, in export column order
 `,
   },
   'Session.model_point_ids': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 62,
-    last: 62,
+    first: 159,
+    last: 159,
     code: lines`
 def model_point_ids(self) -> list[str]:
 `,
   },
   'Session.project': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 65,
-    last: 65,
+    first: 162,
+    last: 162,
     code: lines`
 def project(self, model_point_id: str) -> list[tuple[int, list[float]]]:
 `,
   },
   'Session.parameters': {
     file: 'degelmann/deltarecon/protocol.py',
-    first: 85,
-    last: 85,
+    first: 187,
+    last: 187,
     code: lines`
 def parameters(self) -> list[dict]:
 `,
   },
   'Session.project_many': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 878,
-    last: 878,
+    first: 1009,
+    last: 1009,
     code: lines`
 def project_many(self, model_point_ids: list[str]) -> list:
 `,
   },
   'Session.project_target': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 886,
-    last: 887,
+    first: 1017,
+    last: 1018,
     code: lines`
 def project_target(self, model_point_ids: list[str], quantities: list[str],
                    periods: tuple[int, int] | None) -> list:
@@ -519,8 +606,8 @@ def project_target(self, model_point_ids: list[str], quantities: list[str],
   },
   'constructor': {
     file: 'degelmann/deltarecon/engines/reference_model.py',
-    first: 1007,
-    last: 1007,
+    first: 1139,
+    last: 1139,
     code: lines`
 def __init__(self, workers: int | None = None):
 `,
@@ -537,8 +624,8 @@ export const files = {
 
 /** The number of lines of each such file at the tag. */
 const lineCounts: Record<string, number> = {
-  [files.connection]: 1170,
-  [files.protocol]: 281,
+  [files.connection]: 1387,
+  [files.protocol]: 520,
 };
 
 /** What is wrong with an excerpt of the register, one sentence per fault. */

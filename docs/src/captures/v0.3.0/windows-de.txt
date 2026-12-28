@@ -5,7 +5,7 @@ Risikolebensversicherung mit 350 Modellpunkten: Release N und den Stand N+1, 32 
 In vier Schritten zeigt sie, wie DeltaRecon eine Abweichung zwischen zwei Releases findet und auf
 die Änderungen zurückführt, die sie verursachen. Die Vorführung legt ihre Dateien in einem eigenen
 Ordner an, und alle Befehle laufen dort:
-  cd runs\quickstart-20261112T111101Z
+  cd runs\quickstart-20261227T085502Z
 
 Schritt 1 von 4: Release N rechnen
 
@@ -138,5 +138,5 @@ zusammen; jede einzelne bleibt darunter. DeltaRecon ordnet diesen Teil der Abwei
 von ihnen zu.
 Ergebnis: search/search.result.json.
 
-Fertig. Alle Dateien liegen in runs\quickstart-20261112T111101Z.
-Drücken Sie eine beliebige Taste . . . 
+Fertig. Alle Dateien liegen in runs\quickstart-20261227T085502Z.
+Press any key to continue . . . 

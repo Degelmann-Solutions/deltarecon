@@ -73,7 +73,7 @@ For one release, opened for <Term id="run">a run</Term>, the connection must be 
 
 <Prose>
 
-One <span data-no-term>class</span> with four statements about itself and seven operations, and a second, small <span data-no-term>class</span> for an opened release. Each part is named here in plain words first; the name in the protocol follows.
+One <span data-no-term>class</span> with four statements about itself and seven operations, and a second, small <span data-no-term>class</span> for an opened release. Each part is named here in plain words first; the name in the protocol follows. A part marked “optional” may be left out; its row says what is missing then.
 
 </Prose>
 
@@ -81,7 +81,7 @@ One <span data-no-term>class</span> with four statements about itself and seven 
 
 <RowList>
   <Row name="The stages it supports, with their quantities" code="stages" member="Engine">For each stage the domain reference, the text that says what its quantities mean, and the names of the quantities in the order of that text.</Row>
-  <Row name="The kinds of change it can apply" code="realisations" member="Engine">For example a revision of its own history.</Row>
+  <Row name="The kinds of change it can apply" code="realisations" member="Engine">For example a revision of its own history, or an <Term id="element">element</Term> of one.</Row>
   <Row name="What one revision fixes" code="determines" member="Engine">The parts of a release that one revision determines. For the reference model these are the code, the parameters and the <Term id="input-data">input data</Term>.</Row>
   <Row name="What it can hold while revisions are applied" code="holdable" member="Engine">The parts of a release that can stay as the request names them while revisions are applied. For the reference model this is the input data.</Row>
 </RowList>
@@ -96,6 +96,9 @@ One <span data-no-term>class</span> with four statements about itself and seven 
   <Row name="Open a release for a run" code="open" member="Engine">Restore the release, apply the enabled changes, and open it for reading.</Row>
   <Row name="List the revisions between two releases" code="history" member="Engine">Each with its message and its <Term id="class">classes</Term>: data, parameter, code.</Row>
   <Row name="Name the state after a revision" code="state_release" member="Engine">The release as the engine would record it after that revision.</Row>
+  <Row name="List the files that a revision changes" code="revision_files" member="Engine" tag="optional">Each with its class and its content before and after the revision. Without it `elements` cannot split a revision and `isolate` cannot search in one.</Row>
+  <Row name="Give the model points as tables" code="model_point_tables" member="Engine" tag="optional">The tables of a state, with the kind of each column. Without it `model-points` and `breakdown` do not work.</Row>
+  <Row name="Say which revisions change a file that the stage uses" code="stage_classes" member="Engine" tag="optional">Each with the classes of these files. Without it `walk` and `search` work as well; where they hold the input data, they then do not say how many revisions change input data that the stage uses.</Row>
 </RowList>
 
 <SubHeading>What an opened release can do</SubHeading>
@@ -130,7 +133,7 @@ The excerpt shows how the reference model answers the first two questions of an 
 
 <Prose>
 
-Seven of the nine commands let you choose the engine: all but `compare`, which computes nothing, and `quickstart`, which always takes the reference model. Each of the seven takes the engine from one of three places, in this order:
+Eleven of the thirteen commands let you choose the engine: all but `compare`, which needs no engine, and `quickstart`, which always takes the reference model. Each of the eleven takes the engine from one of three places, in this order:
 
 </Prose>
 
