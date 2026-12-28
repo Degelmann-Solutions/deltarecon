@@ -387,6 +387,8 @@ async function checkSkipLink(page, name) {
     `${name}: the skip link is not visible on focus`,
   );
   await page.keyboard.press('Enter');
+  // The address changes a moment after the key press returns; the assertion below judges it.
+  await page.waitForURL((address) => address.hash === '#main', { timeout: 5_000 }).catch(() => {});
   expect(new URL(page.url()).hash === '#main', `${name}: the skip link does not lead to #main`);
   await page.keyboard.press('Tab');
   const next = await focused(page);
