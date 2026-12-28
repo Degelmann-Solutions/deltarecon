@@ -204,7 +204,7 @@ Kein Befehl überschreibt eine vorhandene Datei. Ein Befehl, dessen Ausgabe es s
 
 <Hint title="Ein Befehl endet mit dem Exit-Status 1">
 
-Es gibt etwas anzusehen, oder der Befehl hat abgelehnt: ein <Term id="run">Lauf</Term>, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine <Term id="regression">Regression</Term> mit einer Abweichung; ein <Term id="change-manifest">Änderungsverzeichnis</Term>, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält.
+Es gibt etwas anzusehen, oder der Befehl hat abgelehnt: ein <Term id="run">Lauf</Term>, der fehlgeschlagen ist, abgelehnt wurde oder mit einem Fehler geendet hat; ein `replay`, das den Lauf nicht wieder ergibt; ein Vergleich oder eine <Term id="regression">Regression</Term> mit einer Abweichung; ein <Term id="change-manifest">Änderungsverzeichnis</Term>, das sich nicht ableiten lässt; ein `walk` oder eine Suche, die abgelehnt wird oder anhält; ein `isolate`, das abgelehnt wird; eine Revision, die es nicht gibt; ein <Term id="record">Nachweis</Term>, der abgelehnt wird, zum Beispiel weil eine Datei, die er auflistet, verändert wurde.
 
 Bei der Regression des Quick Starts ist der Status 1 erwartet: Sie meldet die Abweichung zwischen den beiden Revisionen, und die folgenden Befehle laufen trotzdem.
 
@@ -212,7 +212,7 @@ Bei der Regression des Quick Starts ist der Status 1 erwartet: Sie meldet die Ab
 
 <Hint title="Ein Befehl endet mit dem Exit-Status 2">
 
-Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein <Term id="record">Nachweis</Term> ist nicht der eines gelungenen Laufs.
+Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, eine Datei lässt sich nicht lesen, die gewählte <Term id="engine">Engine</Term> lässt sich nicht laden oder bietet nicht, was der Befehl braucht, die Datei einer Toleranz oder das <Term id="target">Ziel</Term> einer Suche ist fehlerhaft, oder ein Nachweis ist nicht der eines gelungenen Laufs.
 
 </Hint>
 
@@ -224,9 +224,40 @@ Der Befehl konnte nicht starten. Zum Beispiel: Eine Ausgabe gibt es schon, die g
 <Hint>
 <span slot="title">Ein Lauf endet mit <code translate="no">failed</code>, <code translate="no">error</code> oder <code translate="no">rejected</code></span>
 
-Dann gibt es keine Ergebnisse. `failed`: Ein Modellpunkt hat einen Fehler ausgelöst, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl. `error`: Die <Term id="run-request">Anfrage</Term> wurde angenommen, aber die Engine konnte den Stand nicht wiederherstellen oder nicht lesen. `rejected`: Die Anfrage hat eine Regel verletzt, und nichts ist gelaufen.
+Dann gibt es keine Ergebnisse. `failed`: Ein Modellpunkt ließ sich nicht rechnen, eine Prüfung ist falsch, oder ein Ergebnis ist keine endliche Zahl. `error`: Die <Term id="run-request">Anfrage</Term> wurde angenommen, aber die Engine konnte den Stand nicht wiederherstellen oder nicht lesen, oder ein Fehler hat seine Rechnung abgebrochen. `rejected`: Die Anfrage verletzt eine Regel und wurde nicht angenommen.
 
 Der Nachweis wird bei jedem Ausgang geschrieben, außer bei einer Datei, die sich nicht als Anfrage für einen Lauf lesen lässt.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-elements">
+<span slot="title"><code translate="no">elements</code>: eine Revision in ihre Elemente zerlegen</span>
+
+<Hint>
+<span slot="title">Ein Lauf mit einem Teil der Elemente endet mit <code translate="no">failed</code> oder <code translate="no">error</code></span>
+
+Bei manchen Auswahlen erwartet. Ein Teil einer Revision ist nicht immer ein lauffähiges Programm: Die Rechenvorschriften können zum Beispiel eine Spalte einer Tabelle verlangen, die erst ein anderes <Term id="element">Element</Term> hinzufügt. Schalten Sie dieses Element mit ein.
+
+</Hint>
+
+<Hint>
+<span slot="title">Ein Lauf wird mit <code translate="no">elements_not_applicable</code> abgelehnt</span>
+
+Unter den Elementen mehrerer Revisionen kann eines ein früheres brauchen, zum Beispiel weil es eine Zeile ändert, die das frühere geschrieben hat. Die Meldung nennt das Element, das nicht passt, und seine Datei, aber nicht das frühere; es können mehrere sein. Schalten Sie Elemente dieser Datei aus den früheren Revisionen mit ein, das jüngste zuerst, bis der Lauf nicht mehr abgelehnt wird. Nehmen Sie danach jedes wieder heraus, ohne das er auch nicht abgelehnt wird: Jedes eingeschaltete Element kann die Ergebnisse ändern.
+
+</Hint>
+
+</HintGroup>
+
+<HintGroup id="single-commands-isolate">
+<span slot="title"><code translate="no">isolate</code>: den Teil einer Revision finden, der ihre Abweichung verursacht</span>
+
+<Hint>
+<span slot="title"><code translate="no">isolate</code> lehnt die Revision ab und endet mit dem Exit-Status 1</span>
+
+Der Ordner ordnet dieser Revision keine Abweichung zu oder nur zusammen mit anderen Revisionen; die Zeile `diagnostic:` sagt, was von beidem zutrifft. Eine Suche ordnet nichts zu in einem <Term id="interval">Abschnitt</Term>, dessen Enden übereinstimmen, und auch nichts in einem, der „nicht aufgelöst“ ist. Ein `walk` vergleicht jeden Stand mit dem davor: Lässt eine Suche Ihre Revision aus, rechnen Sie einen `walk` mit denselben zwei Nachweisen und geben Sie `isolate` dessen Ordner.
 
 </Hint>
 

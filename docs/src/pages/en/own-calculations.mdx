@@ -204,7 +204,7 @@ The command computes for a while and prints nothing until it is done. The single
 
 `state 0`, <code translate="no">state {provisionen.walk - 1}</code> The search computed both ends again, and each gave the recorded result.
 
-`held: input_data` The <Term id="input-data">portfolio data</Term> stay at release N in every state. One <Term id="revision">revision</Term> changes the table of the <Term id="model-point">model points</Term>; the search does not show its effect.
+`held: input_data` The <Term id="input-data">portfolio data</Term> stay at release N in every state. One <Term id="revision">revision</Term> changes the table of the <Term id="model-point">model points</Term>; the search does not show its effect. The end of the line says how many of these revisions change portfolio data that the calculation uses: here it is that one.
 
 `contribution from state …` A revision that changes the <span lang="de">Provisionen</span> on its own. The line names the revision in full; the tables of the demo show its first seven characters. The state after the revision has the number of the change in the table of the changes: the largest sum here belongs to change {change(largest.short).number}, “<span data-no-term>{change(largest.short).description}</span>”.
 
@@ -391,7 +391,7 @@ The search now runs between your two states. Its <Term id="target">target</Term>
 
 <div class="step-after">
 
-The output reads as in step 2, with two differences. State 0 is your older state and the last state your newer one, so the states count the changes of step 6: the state after the first change of that list is state 1. And the portfolio data stay at your older state, not at release N.
+The output reads as in step 2, with two differences. State 0 is your older state and the last state your newer one, so the states count the changes of step 6: the state after the first change of that list is state 1. And the portfolio data stay at your older state, not at release N; no change between your two states touches them, so the line `held: input_data` counts none.
 
 </div>
 
