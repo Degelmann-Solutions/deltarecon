@@ -4,6 +4,15 @@ Every published release of DeltaRecon has an entry here, newest first: its tag a
 
 The SHA-256 values are those of `SHA256SUMS` in the release folder `dist/release-v<version>/` that the release was uploaded from; after each upload the archives were downloaded again and matched those values. The commit of `delib-history` is read from the clone inside both archives.
 
+## 0.3.0 — published 2026-12-27
+
+- Tag `v0.3.0`, commit `6763f2c041743bd5d4a3c362479106257bd46420`
+- `delib-history` in the packages: `6a3ca53281ac353963412214cd2b54187facb728`
+- `deltarecon-0.3.0-x86_64-pc-windows-msvc.zip` SHA-256 `6e59bcc7a08020ae11fb481435f70360fa7516a100101ddb83d2b9814e9523da`
+- `deltarecon-0.3.0-x86_64-unknown-linux-gnu.tar.gz` SHA-256 `9b830b712a3bb13e21cd1da49ad6f5127b939b031da648f711e44c54ee5790d2`
+- Release page: published.
+- Changes: four new commands. `elements` splits one revision, or every revision between two states, into its elements, each a hunk of a file or a whole file, and a run applies any selection of them that fits. `isolate` searches the revision that a step of a walk or a contribution of a search carries for a set of its elements that alone reproduces the change of the results. `model-points` writes the model point tables of the state a recorded run read, and `breakdown` breaks a recorded comparison down by the attributes of its model points; neither computes a run. `request --input-data-from` takes the input data from a recorded run. An error an engine raises while it calculates ends that run with the outcome `error`, and a walk or a search goes on when the state lies between its two ends; before, it ended the whole command. A walk and a search say how many of the revisions whose effect on a held input they do not show change a path of that input the stage uses. An engine offers what the new commands need through the optional operations `revision_files` and `model_point_tables` of the protocol, and that number through `stage_classes`. The tool writes contract version 3.7. The oracle is renewed under contract 3.7, those of 3.3 to 3.6 archived unchanged in `oracle/archive/`. The packages are the first that GitHub built and checked, by `.github/workflows/release.yml`.
+
 ## 0.2.0 — published 2026-11-10
 
 - Tag `v0.2.0`, commit `cafb5a702752e926d4cf2bcca25789fe6e40ce4b`
